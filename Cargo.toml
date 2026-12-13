@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/llvm", "crates/syntax", "crates/types", "crates/rt", "crates/codegen", "crates/driver", "crates/testdir"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license-file = "LICENSE"
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+panic = "abort"
+debug = 1

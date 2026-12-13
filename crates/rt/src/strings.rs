@@ -1,0 +1,161 @@
+//! Strings and slices. Oracle: runtime/string.go, runtime/slice.go.
+
+use crate::gc::{alloc_raw, round_up_size};
+use crate::panic::runtime_error;
+use crate::types::*;
+use crate::bytes;
+use std::ptr::{copy, copy_nonoverlapping, null};
+
+pub unsafe fn new_string(b: &[u8]) -> Str {
+    if b.is_empty() {
+        return Str { ptr: null(), len: 0 };
+    }
+    let p = alloc_raw(b.len(), true);
+    copy_nonoverlapping(b.as_ptr(), p, b.len());
+    Str { ptr: p, len: b.len() as i64 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_concat(a: *const u8, an: i64, b: *const u8, bn: i64) -> Str {
+    if an == 0 {
+        return Str { ptr: b, len: bn };
+    }
+    if bn == 0 {
+        return Str { ptr: a, len: an };
+    }
+    let p = alloc_raw((an + bn) as usize, true);
+    copy_nonoverlapping(a, p, an as usize);
+    copy_nonoverlapping(b, p.add(an as usize), bn as usize);
+    Str { ptr: p, len: an + bn }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_strcmp(a: *const u8, an: i64, b: *const u8, bn: i64) -> i32 {
+    bytes(Str { ptr: a, len: an }).cmp(bytes(Str { ptr: b, len: bn })) as i32
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_streq(a: *const u8, b: *const u8, n: i64) -> bool {
+    a == b || bytes(Str { ptr: a, len: n }) == bytes(Str { ptr: b, len: n })
+}
+
+/// Decodes one rune: the rune in the low 32 bits, its width above. Invalid
+/// encodings yield U+FFFD with width 1, as unicode/utf8 specifies.
+#[no_mangle]
+pub unsafe extern "C" fn rt_decode_rune(p: *const u8, n: i64, i: i64) -> i64 {
+    let s = &bytes(Str { ptr: p, len: n })[i as usize..];
+    let w = match s[0] {
+        c @ 0..=0x7f => return c as i64 | 1 << 32,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => 0,
+    };
+    match s.get(..w).and_then(|b| std::str::from_utf8(b).ok()).and_then(|s| s.chars().next()) {
+        Some(c) => c as i64 | (w as i64) << 32,
+        None => 0xfffd | 1 << 32,
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_rune_to_string(r: i64) -> Str {
+    let c = u32::try_from(r).ok().and_then(char::from_u32).unwrap_or('\u{fffd}');
+    new_string(c.encode_utf8(&mut [0; 4]).as_bytes())
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_bytes_to_string(p: *const u8, n: i64) -> Str {
+    new_string(bytes(Str { ptr: p, len: n }))
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_string_to_bytes(out: *mut Slice, p: *const u8, n: i64) {
+    let b = alloc_raw(n as usize, true);
+    copy_nonoverlapping(if n == 0 { b } else { p }, b, n as usize);
+    *out = Slice { ptr: b, len: n, cap: round_up_size(n as usize) as i64 };
+    // The spare capacity must really exist.
+    if (*out).cap > n {
+        let b2 = alloc_raw((*out).cap as usize, true);
+        copy_nonoverlapping(b, b2, n as usize);
+        (*out).ptr = b2;
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_runes_to_string(p: *const i32, n: i64) -> Str {
+    let r = if n == 0 { &[][..] } else { std::slice::from_raw_parts(p, n as usize) };
+    let s: String = r.iter().map(|r| char::from_u32(*r as u32).unwrap_or('\u{fffd}')).collect();
+    new_string(s.as_bytes())
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_string_to_runes(out: *mut Slice, p: *const u8, n: i64) {
+    let (mut i, mut count) = (0, 0);
+    while i < n {
+        i += rt_decode_rune(p, n, i) >> 32;
+        count += 1;
+    }
+    let cap = round_up_size(count * 4) / 4;
+    let b: *mut i32 = alloc_raw(cap * 4, true).cast();
+    (i, count) = (0, 0);
+    while i < n {
+        let r = rt_decode_rune(p, n, i);
+        *b.add(count) = r as i32;
+        i += r >> 32;
+        count += 1;
+    }
+    *out = Slice { ptr: b.cast(), len: count as i64, cap: cap as i64 };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_makeslice(out: *mut Slice, elem: *const RType, len: i64, cap: i64) {
+    let size = (*elem).size as i64;
+    let too_big = |n: i64| n < 0 || n.checked_mul(size).is_none_or(|b| b > 1 << 47);
+    if too_big(len) {
+        runtime_error("makeslice: len out of range".into());
+    }
+    if too_big(cap) || len > cap {
+        runtime_error("makeslice: cap out of range".into());
+    }
+    *out = Slice { ptr: alloc_raw((cap * size) as usize, (*elem).flags & F_NOPTR != 0), len, cap };
+}
+
+/// Grows a slice to hold `extra` more elements; `len` is unchanged.
+/// The capacity follows runtime/slice.go growslice.
+#[no_mangle]
+pub unsafe extern "C" fn rt_growslice(s: *mut Slice, elem: *const RType, extra: i64) {
+    let old = *s;
+    let Some(need) = old.len.checked_add(extra) else {
+        runtime_error("growslice: len out of range".into());
+    };
+    let size = (*elem).size as usize;
+    if size == 0 {
+        (*s).cap = need;
+        if old.ptr.is_null() {
+            (*s).ptr = alloc_raw(0, true);
+        }
+        return;
+    }
+    let mut cap = old.cap;
+    if need > cap * 2 {
+        cap = need;
+    } else if old.cap < 256 {
+        cap *= 2;
+    } else {
+        while cap < need {
+            cap += (cap + 3 * 256) >> 2;
+        }
+    }
+    let Some(b) = (cap as usize).checked_mul(size).filter(|b| *b < 1 << 47) else {
+        runtime_error("growslice: len out of range".into());
+    };
+    let b = round_up_size(b);
+    let p = alloc_raw(b, (*elem).flags & F_NOPTR != 0);
+    if old.len > 0 {
+        copy_nonoverlapping(old.ptr, p, old.len as usize * size);
+    }
+    *s = Slice { ptr: p, len: old.len, cap: (b / size) as i64 };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_copy(dst: *mut u8, dn: i64, src: *const u8, sn: i64, size: i64) -> i64 {
+    let n = dn.min(sn);
+    if n > 0 {
+        copy(src, dst, (n * size) as usize);
+    }
+    n
+}
+

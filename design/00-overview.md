@@ -1,0 +1,57 @@
+# 00. Overview
+
+## Goals
+
+1. **Language**: accept and reject the same programs as go1.27.4, with the same
+   run-time behaviour. `doc/go_spec.html` plus `cmd/compile` define "same".
+2. **cgo**: C code compiled against a cgo package links and runs unchanged, with
+   the same ABI at the Go/C boundary in both directions.
+3. **Code generation through LLVM** only.
+4. **Engine**: the goroutine scheduler and the garbage collector are ports of the
+   official go1.27.4 `src/runtime`, in Rust.
+5. **Always working**: every milestone ends with a compiler that runs real
+   programs, measured by the official tests.
+
+The only target is **`linux/amd64`**. Code may rely on it: x86-64 assembly,
+its memory model, 64-bit words and Linux system calls need no abstraction layer.
+
+## Non-goals
+
+- Compatibility with Go's *internal* ABI (ABIInternal, Plan 9 assembly, `.a`
+  object files, pclntab format). User packages containing Go assembly are
+  unsupported until a decision is made in M8.
+- `asmcheck` tests and tests matching gc-specific optimisation diagnostics
+  (`-m`, `-d=...`). These are recorded as *not applicable*, never as passes.
+- Any architecture other than x86-64 and any system other than Linux, the race detector and `-buildmode=plugin`.
+
+## Decision log
+
+| # | Decision | Reason | Rejected alternative |
+|---|---|---|---|
+| D1 | Emit **textual LLVM IR**, then parse, optimise and emit objects in-process through a small FFI to `libLLVM`'s C API | Needs only the shared library (no dev headers, no `llvm-config`); every module can be dumped and read; exposes all IR features | `inkwell`: typed API, but needs a dev install, and wraps only part of what we need |
+| D2 | Runtime is a **Rust static library** (`dyigo-rt`) linked into each program | Requested; keeps the scheduler and GC out of the language being compiled | Compiling Go's own `runtime` package. It depends on compiler intrinsics, Plan 9 assembly and stack maps that LLVM does not give us |
+| D3 | Standard library is the **official Go source**, compiled by dyigo, with a small overlay | The behaviour is then official by construction | Reimplementation |
+| D4 | Type descriptors follow **`internal/abi` layouts** exactly | `reflect`, `internal/runtime/maps` and others then compile unmodified | Own format |
+| D5 | Goroutine stacks **do not move**. Each is a contiguous, lazily committed reservation; generated code checks for overflow on function entry | LLVM cannot supply the precise maps that copying needs. The same entry check doubles as a preemption poll | Copying stacks; LLVM `split-stack` (forced slow path when calling Rust or C) |
+| D6 | Stacks and registers are scanned **conservatively**, the heap **precisely** | Follows from D5. Go itself does this for asynchronously preempted frames (`scanConservative` in `mgcmark.go`) | LLVM statepoints; kept as a fallback, see R1 |
+| D7 | Generics by **full monomorphisation** | Simple and fast code; the type checker already rejects infinite instantiation | GC-shape stenciling with dictionaries |
+| D8 | Panics unwind through **defer records and a `returns_twice` checkpoint** in functions that defer; `recover` is authorised by an explicit **callee handshake** | Matches Go: deferred calls run on top of the panicking stack. No cost in functions without defer | C++-style landing pads; identifying the caller by return address (broken by tail calls and thunks) |
+| D9 | cgo reuses the official **`cmd/cgo`** generator | The generated C is identical, so the C ABI is identical | Own C header parser |
+| D11 | Reuse the **C and GNU assembly** files of the official tree unchanged: `src/runtime/cgo/*.{c,h,S}` | Identical behaviour at the C boundary at no cost. There is little else in C: gc and the runtime proper are written in Go and Plan 9 assembly, which must be ported or compiled | Rewriting them in Rust |
+| D10 | Type checker is a **port of `types2`**, not a fresh design | Same acceptance, same error text; `errorcheck` tests compare text | New checker |
+
+## Risk register
+
+| # | Risk | Impact | Mitigation |
+|---|---|---|---|
+| R1 | LLVM keeps only a derived pointer outside its object (strength reduction, one-past-the-end), so a conservative scan misses the object | Use-after-free | Interior pointers are recognised; allocations whose end can be addressed get slack; GC stress mode runs in CI. From generation 2 stops happen only at polls and calls, so base pointers can be kept alive there; generation 1 stops at arbitrary instructions and keeps the residual risk. Last resort: statepoints |
+| R2 | Conservative roots retain garbage | Tests of finalizers, `weak` and `AddCleanup` may be flaky | Zero dead stack on reuse; triage such tests individually |
+| R3 | Nil dereference is undefined behaviour in LLVM, and `null_pointer_is_valid` does not help: LLVM still deletes unused loads and stores before a faulting load | Lost panics, wrong state after recovery | Checks stay explicit branches in the IR. Only LLVM's machine-level ImplicitNullChecks pass may remove their cost |
+| R4 | Data races are undefined behaviour for plain LLVM accesses | Racy programs worse than Go allows | Word-sized shared accesses become `unordered` atomics in M5 |
+| R5 | Whole-program builds get slow as the stdlib enters | Slow iteration | One module per package, parallel codegen, then a content-addressed object cache |
+| R6 | Size of the engine port (about 30k lines of Go) | Schedule | The prototype engine stays selectable until the port passes the same tests |
+| R7 | libLLVM version drift | Broken builds | Supported version pinned (18 today); all FFI in one crate |
+| R9 | Asynchronous preemption is unsafe in LLVM code (write barrier sequences, red zone, TLS addresses) | Lost objects, corruption | Cooperative polls at function entry and loop back-edges; signals only request a poll |
+| R10 | LLVM caches thread-local addresses across calls that switch threads | A goroutine uses another M's state | `g` is obtained only through opaque assembly; a disassembly test guards it |
+| R11 | Address space: reserved stacks limit the number of goroutines | Fewer goroutines or shallower recursion than gc | Reservation size shrinks as the number of goroutines grows (04) |
+| R8 | The stdlib reaches into `runtime` through hundreds of linknames | Long tail in M3 | The list is extracted mechanically and kept as a checked manifest (06) |

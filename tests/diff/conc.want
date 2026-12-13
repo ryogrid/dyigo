@@ -1,0 +1,11 @@
+exit 2
+primes 1593
+245520 8191
+4950 100
+default
+2500 b true
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan receive (nil chan)]:
+main.main()
+	/home/ryo/work/diygo/tests/diff/conc.go:116 +0x6a5

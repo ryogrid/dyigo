@@ -1,0 +1,24 @@
+exit 0
+index error: runtime error: index out of range [5] with length 3
+slice error: runtime error: slice bounds out of range [5:3]
+slice2 error: runtime error: slice bounds out of range [:5] with capacity 3
+nilmap error: assignment to entry in nil map
+nilptr error: runtime error: invalid memory address or nil pointer dereference
+nilfield error: runtime error: invalid memory address or nil pointer dereference
+div error: runtime error: integer divide by zero
+assert error: interface conversion: interface {} is string, not int
+assert2 error: interface conversion: string is not main.I: missing method Rec
+nilfunc error: runtime error: invalid memory address or nil pointer dereference
+shift error: runtime error: negative shift amount
+uncomparable error: runtime error: comparing uncomparable type []int
+string string: s
+none other true
+closed error: close of closed channel
+repanic string: first!
+5 5 42 outer recovered
+method true
+method true
+pmethod true
+deferred 2
+deferred 1
+deferred 0

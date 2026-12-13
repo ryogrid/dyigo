@@ -1,0 +1,11 @@
+[package]
+name = "dyigo"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+dyigo-syntax = { path = "../syntax" }
+dyigo-types = { path = "../types" }
+dyigo-codegen = { path = "../codegen" }
+dyigo-llvm = { path = "../llvm" }

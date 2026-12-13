@@ -1,0 +1,9 @@
+[package]
+name = "dyigo-codegen"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+dyigo-syntax = { path = "../syntax" }
+dyigo-types = { path = "../types" }

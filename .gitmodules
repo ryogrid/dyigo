@@ -1,0 +1,4 @@
+[submodule "reference/go"]
+	path = reference/go
+	url = https://go.googlesource.com/go
+	ignore = dirty

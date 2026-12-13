@@ -1,0 +1,241 @@
+//! The syntax tree. Types are expressions, as in the oracle. Every expression
+//! has an id, unique within a program, by which later phases record facts.
+
+use crate::Pos;
+
+pub type ExprId = u32;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ident {
+    pub pos: Pos,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BinOp {
+    Add, Sub, Mul, Div, Rem, And, Or, Xor, AndNot, Shl, Shr,
+    LAnd, LOr, Eq, Ne, Lt, Le, Gt, Ge,
+}
+
+impl BinOp {
+    pub fn is_comparison(self) -> bool {
+        matches!(self, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+    }
+    pub fn is_shift(self) -> bool {
+        matches!(self, BinOp::Shl | BinOp::Shr)
+    }
+    pub fn text(self) -> &'static str {
+        use BinOp::*;
+        match self {
+            Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%", And => "&", Or => "|", Xor => "^",
+            AndNot => "&^", Shl => "<<", Shr => ">>", LAnd => "&&", LOr => "||", Eq => "==", Ne => "!=",
+            Lt => "<", Le => "<=", Gt => ">", Ge => ">=",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp { Neg, Plus, Not, Compl, Addr, Recv, Tilde }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ChanDir { Both, Send, Recv }
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub id: ExprId,
+    pub pos: Pos,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Ident(String),
+    Int(String),
+    Float(String),
+    Imag(String),
+    Char(u32),
+    Str(Vec<u8>),
+    CompositeLit { ty: Option<Box<Expr>>, elems: Vec<Element> },
+    FuncLit { sig: FuncType, body: Block },
+    Paren(Box<Expr>),
+    Selector(Box<Expr>, Ident),
+    Index(Box<Expr>, Vec<Expr>),
+    Slice(Box<Expr>, [Option<Box<Expr>>; 3]),
+    /// `x.(T)`; `None` is `x.(type)`.
+    TypeAssert(Box<Expr>, Option<Box<Expr>>),
+    Call { fun: Box<Expr>, args: Vec<Expr>, spread: bool },
+    Star(Box<Expr>),
+    Unary(UnOp, Box<Expr>),
+    Binary(BinOp, Box<Expr>, Box<Expr>),
+    ArrayType(ArrayLen, Box<Expr>),
+    SliceType(Box<Expr>),
+    StructType(Vec<Field>),
+    FuncType(FuncType),
+    InterfaceType(Vec<InterfaceElem>),
+    MapType(Box<Expr>, Box<Expr>),
+    ChanType(ChanDir, Box<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Element {
+    pub key: Option<Expr>,
+    pub value: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub enum ArrayLen {
+    Expr(Box<Expr>),
+    /// `[...]T`
+    Auto,
+}
+
+#[derive(Clone, Debug)]
+pub struct Field {
+    /// For an embedded field this is the type's base name.
+    pub name: Ident,
+    pub ty: Expr,
+    pub embedded: bool,
+    pub tag: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Param {
+    pub name: Option<Ident>,
+    pub ty: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct FuncType {
+    pub pos: Pos,
+    pub params: Vec<Param>,
+    pub results: Vec<Param>,
+    /// The last parameter's `ty` is the element type.
+    pub variadic: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum InterfaceElem {
+    Method(Ident, FuncType),
+    /// An embedded interface, type or union.
+    Embedded(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub pos: Pos,
+    pub stmts: Vec<Stmt>,
+    pub end: Pos,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub pos: Pos,
+    pub kind: StmtKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct CaseClause {
+    pub pos: Pos,
+    /// `None` is `default`.
+    pub exprs: Option<Vec<Expr>>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CommClause {
+    pub pos: Pos,
+    pub comm: Option<Box<Stmt>>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Empty,
+    Expr(Expr),
+    Send(Expr, Expr),
+    IncDec(Expr, bool),
+    Assign { op: Option<BinOp>, lhs: Vec<Expr>, rhs: Vec<Expr> },
+    Define { lhs: Vec<Expr>, rhs: Vec<Expr> },
+    Go(Expr),
+    Defer(Expr),
+    Return(Vec<Expr>),
+    Break(Option<Ident>),
+    Continue(Option<Ident>),
+    Goto(Ident),
+    Fallthrough,
+    Block(Block),
+    If { init: Option<Box<Stmt>>, cond: Expr, then: Block, els: Option<Box<Stmt>> },
+    Switch { init: Option<Box<Stmt>>, tag: Option<Expr>, cases: Vec<CaseClause> },
+    TypeSwitch { init: Option<Box<Stmt>>, bind: Option<Ident>, x: Expr, cases: Vec<CaseClause> },
+    Select(Vec<CommClause>),
+    For { init: Option<Box<Stmt>>, cond: Option<Expr>, post: Option<Box<Stmt>>, body: Block },
+    Range { key: Option<Expr>, value: Option<Expr>, define: bool, x: Expr, body: Block },
+    Labeled(Ident, Box<Stmt>),
+    Decl(Vec<Decl>),
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeParam {
+    pub name: Ident,
+    pub constraint: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct ValueSpec {
+    pub pos: Pos,
+    pub names: Vec<Ident>,
+    pub ty: Option<Expr>,
+    pub values: Vec<Expr>,
+    /// Position within a const group. Implicit repetition is already expanded.
+    pub iota: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeSpec {
+    pub name: Ident,
+    pub tparams: Vec<TypeParam>,
+    pub alias: bool,
+    pub ty: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct FuncDecl {
+    pub pos: Pos,
+    pub recv: Option<Param>,
+    pub name: Ident,
+    /// Non-empty with `recv` set for the generic methods of Go 1.27.
+    pub tparams: Vec<TypeParam>,
+    pub sig: FuncType,
+    pub body: Option<Block>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Decl {
+    Const(ValueSpec),
+    Var(ValueSpec),
+    Type(TypeSpec),
+    Func(Box<FuncDecl>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+    pub pos: Pos,
+    pub name: Option<Ident>,
+    pub path: String,
+}
+
+/// A `//go:` or `//line` style directive; attached to declarations by position.
+#[derive(Clone, Debug)]
+pub struct Directive {
+    pub pos: Pos,
+    pub text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct File {
+    pub pos: Pos,
+    pub package: Ident,
+    pub imports: Vec<Import>,
+    pub decls: Vec<Decl>,
+    pub directives: Vec<Directive>,
+}

@@ -1,0 +1,18 @@
+dyigo
+=====
+
+This project is derived from the official Go distribution, version go1.27.4
+(https://go.googlesource.com/go, commit 7b2881024c95a11ddb86663a616340aa3a88b67f),
+Copyright 2009 The Go Authors, used under the BSD-style license in LICENSE.
+The unmodified original is referenced as the git submodule reference/go.
+
+PATENTS is the additional patent grant that accompanies the Go distribution. It
+is given by Google for Google's implementation of Go and is reproduced here for
+information; it is not a grant by the dyigo authors.
+
+dyigo is not affiliated with, or endorsed by, Google LLC or the Go project.
+"Go" and the Go logo are trademarks of Google LLC.
+
+At build time and run time the compiler uses LLVM (https://llvm.org), licensed
+under the Apache License v2.0 with LLVM Exceptions. LLVM is not included in this
+repository.

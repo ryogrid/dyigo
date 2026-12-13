@@ -1,0 +1,151 @@
+//! The only crate that talks to LLVM: textual IR in, object file out.
+//! See design/00-overview.md, decision D1.
+
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::path::Path;
+use std::ptr::{null_mut, NonNull};
+use std::sync::Once;
+
+type Ref = *mut c_void;
+
+extern "C" {
+    fn LLVMContextCreate() -> Ref;
+    fn LLVMContextDispose(c: Ref);
+    fn LLVMCreateMemoryBufferWithMemoryRangeCopy(data: *const c_char, len: usize, name: *const c_char) -> Ref;
+    fn LLVMParseIRInContext(ctx: Ref, buf: Ref, module: *mut Ref, msg: *mut *mut c_char) -> c_int;
+    fn LLVMVerifyModule(m: Ref, action: c_int, msg: *mut *mut c_char) -> c_int;
+    fn LLVMDisposeModule(m: Ref);
+    fn LLVMDisposeMessage(m: *mut c_char);
+    fn LLVMPrintModuleToString(m: Ref) -> *mut c_char;
+    fn LLVMInitializeX86TargetInfo();
+    fn LLVMInitializeX86Target();
+    fn LLVMInitializeX86TargetMC();
+    fn LLVMInitializeX86AsmPrinter();
+    fn LLVMInitializeX86AsmParser();
+    fn LLVMGetTargetFromTriple(triple: *const c_char, target: *mut Ref, msg: *mut *mut c_char) -> c_int;
+    fn LLVMCreateTargetMachine(
+        t: Ref, triple: *const c_char, cpu: *const c_char, features: *const c_char,
+        level: c_int, reloc: c_int, model: c_int,
+    ) -> Ref;
+    fn LLVMDisposeTargetMachine(t: Ref);
+    fn LLVMCreatePassBuilderOptions() -> Ref;
+    fn LLVMDisposePassBuilderOptions(o: Ref);
+    fn LLVMRunPasses(m: Ref, passes: *const c_char, tm: Ref, o: Ref) -> Ref;
+    fn LLVMGetErrorMessage(e: Ref) -> *mut c_char;
+    fn LLVMDisposeErrorMessage(m: *mut c_char);
+    fn LLVMTargetMachineEmitToFile(tm: Ref, m: Ref, file: *const c_char, kind: c_uint, msg: *mut *mut c_char) -> c_int;
+}
+
+pub const TRIPLE: &str = "x86_64-unknown-linux-gnu";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OptLevel {
+    None,
+    Default,
+}
+
+fn init() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| unsafe {
+        LLVMInitializeX86TargetInfo();
+        LLVMInitializeX86Target();
+        LLVMInitializeX86TargetMC();
+        LLVMInitializeX86AsmPrinter();
+        LLVMInitializeX86AsmParser();
+    });
+}
+
+unsafe fn take_message(msg: *mut c_char) -> String {
+    if msg.is_null() {
+        return "unknown LLVM error".into();
+    }
+    let s = CStr::from_ptr(msg).to_string_lossy().into_owned();
+    LLVMDisposeMessage(msg);
+    s
+}
+
+struct Guard(NonNull<c_void>, unsafe extern "C" fn(Ref));
+impl Guard {
+    fn new(p: Ref, drop: unsafe extern "C" fn(Ref)) -> Guard {
+        Guard(NonNull::new(p).expect("LLVM returned null"), drop)
+    }
+    fn get(&self) -> Ref {
+        self.0.as_ptr()
+    }
+}
+impl Drop for Guard {
+    fn drop(&mut self) {
+        unsafe { (self.1)(self.0.as_ptr()) }
+    }
+}
+
+/// Parses, verifies and optimises `ir`, and writes an object file to `out`.
+/// With `print`, returns the optimised IR.
+pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: bool) -> Result<Option<String>, String> {
+    init();
+    let cname = CString::new(name).map_err(|e| e.to_string())?;
+    let triple = CString::new(TRIPLE).unwrap();
+    unsafe {
+        let ctx = Guard::new(LLVMContextCreate(), LLVMContextDispose);
+        // LLVMParseIRInContext takes ownership of the buffer.
+        let buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.as_ptr().cast(), ir.len(), cname.as_ptr());
+        let mut module = null_mut();
+        let mut msg = null_mut();
+        if LLVMParseIRInContext(ctx.get(), buf, &mut module, &mut msg) != 0 {
+            return Err(format!("invalid IR: {}", take_message(msg)));
+        }
+        let module = Guard::new(module, LLVMDisposeModule);
+        let failed = LLVMVerifyModule(module.get(), 2, &mut msg) != 0;
+        let text = take_message(msg); // always allocated by the verifier
+        if failed {
+            return Err(format!("IR verification failed: {text}"));
+        }
+
+        let mut target = null_mut();
+        if LLVMGetTargetFromTriple(triple.as_ptr(), &mut target, &mut msg) != 0 {
+            return Err(take_message(msg));
+        }
+        let level = if opt == OptLevel::None { 0 } else { 2 };
+        // reloc 2 = PIC, code model 0 = default
+        let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), c"x86-64".as_ptr(), c"".as_ptr(), level, 2, 0);
+        let tm = Guard::new(tm, LLVMDisposeTargetMachine);
+
+        let passes = if opt == OptLevel::None { c"default<O0>" } else { c"default<O2>" };
+        let opts = Guard::new(LLVMCreatePassBuilderOptions(), LLVMDisposePassBuilderOptions);
+        let err = LLVMRunPasses(module.get(), passes.as_ptr(), tm.get(), opts.get());
+        if !err.is_null() {
+            let m = LLVMGetErrorMessage(err);
+            let s = CStr::from_ptr(m).to_string_lossy().into_owned();
+            LLVMDisposeErrorMessage(m);
+            return Err(s);
+        }
+        let printed = print.then(|| take_message(LLVMPrintModuleToString(module.get())));
+        if let Some(out) = out {
+            let file = CString::new(out.to_str().ok_or("non-UTF-8 output path")?).map_err(|e| e.to_string())?;
+            if LLVMTargetMachineEmitToFile(tm.get(), module.get(), file.as_ptr(), 1, &mut msg) != 0 {
+                return Err(take_message(msg));
+            }
+        }
+        Ok(printed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_and_emits() {
+        let out = std::env::temp_dir().join(format!("dyigo-llvm-{}.o", std::process::id()));
+        let ir = "define i64 @f() {\n %a = add i64 40, 2\n ret i64 %a\n}\n";
+        let text = compile("t", ir, OptLevel::Default, Some(&out), true).unwrap().unwrap();
+        assert!(text.contains("ret i64 42"), "{text}");
+        assert_eq!(&std::fs::read(&out).unwrap()[..4], b"\x7fELF");
+        std::fs::remove_file(out).unwrap();
+    }
+
+    #[test]
+    fn reports_bad_ir() {
+        assert!(compile("t", "define i64 @f() { ret i32 0 }", OptLevel::None, None, false).is_err());
+    }
+}
