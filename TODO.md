@@ -275,7 +275,7 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 |---|---|---|
 | `test/` | 344b151 | 2422 pass, 2 fail (`issue32477.go`, `issue46725.go`: conservative stacks); ratchet holds |
 | 3000 starts of a small program | 344b151 | no crash (before `860fdcf` about 1 % crashed) |
-| `cargo test --workspace` | 344b151 and the fix of `tests/diff/reflect.go` | passes |
+| `cargo test --workspace` | 344b151 and the fix of `tests/diff/reflect.go` | **fails**: `tests/diff/bigresults.go` ended once with exit status 2. Not reproduced in 230 further runs, so a rare crash that is **open**; test binaries after `--test diff` did not run |
 | 1018 `run` tests with a collection at every allocation, `gccheckmark`, `clobberfree` | branch, `ec0bea1` | all pass |
 | Library ratchet, types2 data | branch, `ec0bea1` | no regressions; merged tree not yet |
 | Barrier matrix `tests/gc/run.sh`, 20 lines | branch, `ec0bea1` | 17 pass, `gcstoptheworld=1` on 4 processors over the time limit (slow), 2 not finished. That mode moves almost nothing in 0.05 s, so it shows little |
