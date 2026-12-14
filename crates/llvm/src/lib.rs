@@ -158,7 +158,7 @@ pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool
         let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), cpu.as_ptr(), features.as_ptr(), level, 1, 0);
         let tm = Guard::new(tm, LLVMDisposeTargetMachine);
 
-        let passes = t.passes.as_deref().unwrap_or(if opt == OptLevel::None { "default<O0>" } else { "default<O2>" });
+        let passes = t.passes.as_deref().unwrap_or(if opt == OptLevel::None { "default<O0>" } else { "default<O3>" });
         let passes = CString::new(format!("{passes},function(place-safepoints)")).unwrap();
         let opts = Guard::new(LLVMCreatePassBuilderOptions(), LLVMDisposePassBuilderOptions);
         let err = LLVMRunPasses(module.get(), passes.as_ptr(), tm.get(), opts.get());

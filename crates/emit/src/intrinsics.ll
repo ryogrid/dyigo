@@ -934,3 +934,17 @@ define i64 @"internal/runtime/maps.bitsetShiftOutLowest"(ptr nest %c, i64 %b) {
   %r = lshr i64 %b, 1
   ret i64 %r
 }
+
+define {i64, i64} @"math/big.mulAddWWW_g"(ptr nest %c, i64 %x, i64 %y, i64 %z) {
+  %a = zext i64 %x to i128
+  %b = zext i64 %y to i128
+  %d = zext i64 %z to i128
+  %m = mul nuw i128 %a, %b
+  %n = add nuw i128 %m, %d
+  %h = lshr i128 %n, 64
+  %hi = trunc i128 %h to i64
+  %lo = trunc i128 %n to i64
+  %r = insertvalue {i64, i64} poison, i64 %hi, 0
+  %s = insertvalue {i64, i64} %r, i64 %lo, 1
+  ret {i64, i64} %s
+}
