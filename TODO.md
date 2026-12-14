@@ -144,12 +144,25 @@ Many goroutines on few threads, switched in user space (see [design/04](design/0
 - [x] Prototype collector on the new scheduler
 - [x] Runtime scheduler and channel tests
 
-Left over:
+M5 was closed in a working state; what is left is below. How things work and what was tried is in
+design/04, "State at the end of M5".
 
-- [ ] Data races on plain LLVM accesses (R4)
-- [ ] CPU, block and mutex profiles; execution tracer; `faketime`
-- [ ] First use of a stack costs three to four page faults' worth of work, as page tables are not shared:
-      starting 20000 goroutines that block takes 70 ms (gc: 13 ms), later 18 ms
+Checks of commit 7767ef7: all ratchets, `cargo test --workspace`, and the tests of cgo as before.
+Measured with `tests/bench/mix.go` on a shared machine with 16 processors whose load varied, dyigo / gc:
+chan 40 to 72 / 36 to 65 ms, spawn 77 to 146 / 13 to 20 ms, fib 361 to 542 / 378 to 612 ms, matmul 41 to 57 /
+44 to 77 ms. A million parked goroutines: 4.3 GiB
+resident and 3.9 GiB of page tables (gc: 2.6 GiB), 9.7 s to start them (gc: 1.7 s).
+
+- [ ] Memory of parked goroutines: 8.2 GiB with the page tables, the target was 8 (`rt/src/stack.rs`)
+- [ ] First use of a stack: 20000 goroutines that block take 60 to 110 ms the first time, 15 to 40 ms later
+      (gc: 9 to 14 ms) (`stack.rs`, `free_stacks` in `proc.rs`)
+- [ ] Data races on plain LLVM accesses, R4 (`Emit::load` and `Emit::store` in `crates/emit/src/lib.rs`)
+- [ ] CPU, memory, block and mutex profiles; execution tracer; `faketime` (`overlay/runtime/mprof.go`,
+      `trace.go`). The setters of the block and mutex profiles are accepted without effect
+- [ ] Closures and captured variables in the official files are allocated, for example one per
+      unbuffered send: should go away with escape analysis
+- [ ] A conservative scan can keep garbage: see the list of causes in design/04
+- [ ] Marking uses one thread (M6)
 
 ## M6 GC port
 

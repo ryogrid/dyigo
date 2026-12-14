@@ -112,6 +112,48 @@ mutex profiles, `faketime`, lock ranking, `GODEBUG=asyncpreemptoff` (there is no
 Goroutine profiles stop the world. **Risk R4 is open**: shared accesses of one word are still plain
 LLVM accesses.
 
+### State at the end of M5
+
+**Checks.** The official tests of the scheduler, channels, select, semaphores, timers and crashes run with
+`dyigo test runtime` (07). Without `-short`, `TestPingPongHog` fails: it compares counters of two
+loops, which LLVM turns into single additions. Loops of the tests of `runtime`, `sync`, `time`,
+`context`, `internal/synctest`, `os/signal`, `net` and `os/exec` with GOMAXPROCS 1, 2, 4 and 16 under
+load ran for 5 to 9 minutes at a time. With `DYIGO_GCSTRESS=1`, 399 of 415 run tests from `chan`, `ken` and
+part of `fixedbugs` passed; ten timed out, all with very many allocations. Four of these were run
+with the prototype for 8 s as well and did not finish there, either. `ken/chan.go` took 0.2 s there and takes
+13 s here, probably because the official channel code allocates closures. The others were not compared.
+
+**Races found**, as a hint where to look for others:
+
+- `entersyscallblock` announced the system call before it released the P, so `sysmon` took the P in
+  between ("releasep: invalid p state", once in about 100 runs of the tests of `os/signal` under load).
+- A thread of C code that ends after a callback still has a P: `SyscallingThread::block` must accept
+  the status `Gdeadextra`.
+
+The order of operations in `proc.go` is nearly always significant. Where `proc.rs` deviates, suspect that first.
+
+**What keeps garbage alive** in conservative scans, found with a map from each marked object to the address
+it was found at:
+
+- vector registers with pointers of the goroutine that ran before on the thread: cleared in `rt_gogo`;
+- slots of frames that are never set: `newproc1` clears the first page of a reused stack, and
+  `rt_clear_stack` the area below functions that reach `runtime.GC`;
+- goroutines that have done their work but not ended: `proc::settle`;
+- open: results that are returned through memory, which the caller's frame keeps. This is why
+  `//go:noinline` is honoured only in the runtime (`fixedbugs/issue46725.go`).
+
+**Tried and rejected**: none of the stack layouts considered lets two goroutines share a page of page
+tables, as each stack grows down from the end of its own range. Smaller ranges would do, for shallower
+recursion.
+
+**For M6.** `gc::stop_the_world` and `proc::with_stopped_world` stop the world, `Heap::mark_roots` shows the
+enumeration of roots, `P::mcache` is the place of the `mcache`. Goroutines stop only at calls and polls, so a
+write barrier is never interrupted. To be added: `forEachP` with `runSafePointFn` (called in
+`find_runnable`, `handoffp`, `reentersyscall`), the places in `find_runnable` where the oracle looks for mark
+workers, suspending single goroutines (`suspendG`; the bit `Gscan` is in use for system calls only),
+and the world need not be stopped for `free_stacks`. Writes of pointers by `rt` (`strings.rs`, `gc.rs`,
+`panic.rs`) and the empty barriers in `overlay/runtime/runtime2_dyigo.go` need barriers.
+
 ## Runtime services
 
 - **Maps**: the oracle's `internal/runtime/maps`.
