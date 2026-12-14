@@ -186,14 +186,11 @@ Runs in parallel with M5. Part 1 (escape analysis, allocation, speed) is done as
 
 Open items of part 1, with the places they belong to:
 
-- [ ] Optimisations that gc leaves out: nothing has been tried yet of a larger inlining budget
-      (`MAX_COST` in `crates/inline`), other pass pipelines or processor features (`crates/llvm`),
-      link-time optimisation, profiles
+- [x] Optimisations that gc leaves out: see "O1 Optimisation"
 - [ ] `fixedbugs/issue46725.go`: LLVM keeps a large result of a `//go:noinline` function in a slot of
       the frame, which the conservative scan sees. It passed while `//go:noinline` was ignored. See
       `clear_dead` in `crates/emit/src/lib.rs`
 - [ ] `fmt` allocates a third more than gc in `BenchmarkScanRecursiveInt`; not examined
-- [ ] `bytes.Index` and `Count` use SSE2 only, gc AVX2 (`crates/rt/src/bytealg.rs`)
 - [ ] Compile time: code generation from TIR is a third of a build with all objects in the cache, and
       sequential (`Emit::program`); only putting modules together is parallel
 - [ ] The cache: a package's module contains only the functions that a program reaches, so few modules
@@ -225,6 +222,84 @@ holds an address of a stack, with a collection at every allocation for 1143 test
 after changes of `crates/escape`. It was repeated after the merge with the scheduler, whose channels keep
 addresses of elements on stacks in sudogs: 1169 run tests with a collection at every allocation, and goopg with
 `GOGC=10`. It found sudogs, defer records, strings of the arguments of the program and padding only.
+
+## O1 Optimisation
+
+Aim: faster code than gc's. The measure is TPC-H on goopg, but nothing is made for goopg. How it works is in
+[design/03](design/03-codegen.md), "Processor" to "Profiles", and [design/04](design/04-runtime.md), "Stack checks and polls".
+It was merged at the user's request before all measurements were done.
+
+**What is in, and what it gained.** User cycles and instructions relative to gc (default `GOAMD64`), geometric mean over the 22 queries
+on 1/20 of the data of SF=1, no parallel workers, `GOGC=100`, paired runs, spread 0.5 to 1 %. gc against a copy of itself
+gives 0.998. **All figures are from before the merge with M6**, with the collector of M5, which did next to nothing at this size
+of the data.
+
+| State, each with all above | Cycles | Instructions |
+|---|---|---|
+| M5 | 1.040 | 1.104 |
+| Processor level `zen3`, intrinsics, `swiftcc`, no stack checks in leaves, implicit checks for nil, imports across modules, large structs by address | 0.909 | 0.975 |
+| Devirtualisation, caches for itabs, `rt_bcmp`, cheaper polls, facts for LLVM | 0.861 | 0.933 |
+| Lifetimes of temporaries, `O3` instead of `O2` (that alone: 0.873 to 0.850) | 0.850 | 0.911 |
+| Escape of arguments of interface calls, zeros by words, tail calls in wrappers, literals as data | 0.835 | 0.912 |
+| Combined loads of bytes, small fields packed into registers | 0.825 | 0.904 |
+| Budget of 200 for inlining on TIR | 0.810 | 0.863 |
+| Threshold of 600 for inlining in LLVM | 0.785 | 0.850 |
+| With a CPU profile from a run of gc's program (measured with the state of 0.835) | 0.628 | 0.727 |
+| For comparison: gc with `GOAMD64=v3` | 0.985 | 0.998 |
+| gc with the same profile | 0.890 | 0.912 |
+
+Against gc with `GOAMD64=v3`, a state of 0.802 was 0.812. Local linkage and moving of functions to the only module that uses them
+were measured with `tests/bench/library.go` only: instructions 7417 to 7204 million, 7164 with the final limits (gc:
+9333 to 10098).
+
+Small programs: a call through an interface with one implementation 1.58 to 0.47 ns (gc 2.50), with three types in turn 11.3
+to 2.3 (gc 12.5), `sort.Sort` 1.33 to 0.87 (gc 1.43) (`tests/bench/dispatch.go`); CRC-32 of 32 KB: IEEE 22 GB/s (gc 13),
+Castagnoli 27 (gc 22).
+
+In goopg, 5290 calls of interface methods have the following numbers of possible targets: none 36, one 655, two 243,
+three 201, four 1426, more the rest. The hot ones are calls of `executor.Operator.Next` with 78 targets, so only the profile
+helps there. Of 6161 calls of func values, 2746 have one possible target, 601 two.
+
+**Not measured:**
+
+- The final state on goopg, that is with local linkage, lifetimes of large variables, and everything since the merge
+  with M6, whose effect on the cycles is unknown (@M6)
+- Elapsed time, which needs a machine without other work; parallel workers; `GOGC=off`; SF=1; short queries (`pgbench -S`)
+- `GOAMD64=v1` to `v4` against `zen3` on goopg
+- The tables under "Speed" above, which are from M4
+
+**Cost.** Building goopg without the cache takes gc 42 s. Here it was 116 s with M5, 91 s (502 s of processor time, 5.1 GB) before the
+larger limits for inlining, and 776 s of processor time and 5.8 GB with them. The program grew from 69 to 83 MB.
+
+**Off by default:** profiles, unless `-pgo=file` is given or the main package has a `default.pgo`. Experiments:
+`DYIGO_PASSES` replaces the passes of LLVM, `DYIGO_LLVM_ARGS` adds options, `DYIGO_DEVIRT=1` prints statistics.
+
+**Package runtime** gets less, since it relies on more than the language promises: its functions are neither imported nor moved to other
+modules, those with loops are not inlined elsewhere, and interface calls in it stay.
+
+**Known failures:** @FAIL
+
+**Checks:**
+
+@CHECKS
+
+**Tried without gain:** a higher budget only for calls in loops (0.831 against 0.810 for 200 everywhere); a budget of 500 for
+inlining (969 s of processor time, 8 GB; not measured); `allockind` for the allocator, which crashes InstCombine of LLVM 18; type-based aliasing and
+invariant data of strings, which would be wrong (design/03).
+
+**Open**, and how to resume:
+
+- [ ] Do the measurements listed above. `tools/tpch/README.md` describes the method. Its scripts were cleaned up from
+      those that were used, but have not been run in this form
+- [ ] The inlining limits cost much compile time: find the calls that matter (`MAX_COST` in `crates/inline/src/lib.rs`, `-inline-threshold` in
+      `crates/llvm/src/lib.rs`, `IMPORT` in `crates/emit/src/units.rs`)
+- [ ] Devirtualisation: the types that reach a call are all those with the method that are converted anywhere; a flow
+      analysis by fields and variables would find fewer (`crates/inline/src/devirt.rs`)
+- [ ] Profiles: counts of functions and a summary for LLVM, so that it optimises cold code for size
+- [ ] Allocation functions are Go code now: LLVM does not know that their results alias nothing (`allocate` in `crates/emit/src/barrier.rs`)
+- [ ] `crypto/sha256` and others with the instructions of the processor; hashes of strings with AES
+- [ ] Versions of loops without checks of bounds
+- [ ] R4: plain loads and stores that race (`Emit::load`, `Emit::store`)
 
 ## M5 Scheduler port
 

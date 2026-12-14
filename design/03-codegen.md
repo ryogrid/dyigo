@@ -95,7 +95,7 @@ What the emitter says beyond the plain translation, and why it is true:
   can panic read all memory, since deferred functions may look at it.
 - `inbounds` for fields and for elements whose index has been checked.
 - `!invariant.load` for the type and the methods in itabs.
-- Lifetimes of temporaries, which end with the statement.
+- Lifetimes of temporaries, which end with the statement, and of large variables (`crates/emit/src/lifetime.rs`).
 - `cold` for calls that make errors (`fmt.Errorf`, `errors.New`) or end the program.
 - No second check for nil of variables that never change and hold an address.
 
@@ -198,6 +198,15 @@ local linkage, so LLVM inlines those with a single call and removes what is left
 
 Functions that only call such as do not check the stack, and have small frames, do not check it either
 (`Emit::drop_checks`), so they count as `gc-leaf-function` for the placement of polls.
+
+**The runtime** (`runtime`, `internal/runtime/*`) relies on its loops not being polled (04). So its functions are not imported
+by other modules, do not move, and are not inlined on TIR into other packages if they have loops; the modules of the
+runtime import functions of others without polls. Interface calls in it are not devirtualised.
+
+**Barriers** (04) are part of the code before LLVM sees it. Values stored by words either contain no pointers, or go to the frame or a
+new object, or have had their barrier, as the copies that `late.rs` splits. `crates/llvm/src/keep.rs` runs after everything else,
+since it deals with the addresses that loops compute in the end; unrolled and vectorised loops have more of them, also
+vectors of addresses.
 
 ## Profiles
 

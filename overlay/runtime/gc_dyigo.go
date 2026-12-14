@@ -381,6 +381,10 @@ func rt_free_stacks()
 // Programs expect it to find what goroutines no longer use, even those that have only just been woken
 // or are about to end, since the oracle knows which variables are live. So this first waits for
 // them, see settle in crates/rt/src/proc.rs, and clears the stack below it.
+//
+// The compiler has to see which functions call it (collecting in crates/escape/src/lib.rs).
+//
+//go:noinline
 func GC() {
 	rt_settle()
 	rt_clear_below()
