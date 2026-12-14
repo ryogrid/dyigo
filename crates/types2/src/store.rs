@@ -14,7 +14,7 @@ impl Checker {
             objs: vec![Object { kind: ObjKind::Nil, parent: ScopeId::NIL, pos: 0, pkg: PkgId::NIL, name: "".into(), typ: Ty::NIL, order: 0, scope_pos: 0 }],
             scopes: vec![Scope::default()],
             pkgs: vec![Package::default()],
-            pkg_map: HashMap::new(), import_map: HashMap::new(),
+            pkg_map: HashMap::new(), import_map: HashMap::new(), import_errors: HashMap::new(),
             universe: ScopeId::NIL, unsafe_pkg: PkgId::NIL, any_type: Ty::NIL, error_type: Ty::NIL, comparable_type: Ty::NIL,
             empty_interface: Ty::NIL, pkg: PkgId::NIL, next_id: 1, obj_map: HashMap::new(), obj_list: vec![], files: vec![],
             versions: HashMap::new(), imports: vec![], dot_import_map: HashMap::new(), broken_aliases: Default::default(),

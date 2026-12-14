@@ -382,7 +382,7 @@ impl Lower<'_> {
                 });
                 self.push(Stmt::Loop { label: id, body, post });
             }
-            S::Range { key, value, define, x, body } => self.range(key.as_ref(), value.as_ref(), *define, x, body, label),
+            S::Range { key, value, define, x, body, .. } => self.range(key.as_ref(), value.as_ref(), *define, x, body, label),
             S::Labeled(l, st) => {
                 if l.name != "_" {
                     let id = self.fx.last().unwrap().labels[&l.name];

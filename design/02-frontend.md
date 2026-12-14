@@ -58,6 +58,8 @@ variables that begin with 1.22.
 `crates/types2` has one module per file of the oracle, with the same function
 names, so that the two can be read side by side and updated together. All
 packages of a program share one `Checker`; packages are checked in dependency
-order. Checks that gc makes outside types2 (label and branch checks, duplicate
-suppression, notes on language versions) are in `crates/syntax/src/branches.rs` and
-the driver. The state of conformance is recorded in `TODO.md`.
+order. Checks that gc makes outside types2 are in `crates/gccheck` (directives,
+linknames, anonymous interface cycles, incomplete types, limits of types and stack
+frames), `crates/syntax/src/branches.rs` (labels and branches) and the driver (duplicate
+suppression, notes on language versions). The size of stack frames is only an
+estimate: it counts the large temporaries that gc's walk would create. The state of conformance is recorded in `TODO.md`.

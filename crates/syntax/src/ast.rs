@@ -175,7 +175,8 @@ pub enum StmtKind {
     TypeSwitch { init: Option<Box<Stmt>>, bind: Option<Ident>, x: Expr, cases: Vec<CaseClause> },
     Select(Vec<CommClause>),
     For { init: Option<Box<Stmt>>, cond: Option<Expr>, post: Option<Box<Stmt>>, body: Block },
-    Range { key: Option<Expr>, value: Option<Expr>, define: bool, x: Expr, body: Block },
+    /// `extra` is a third variable, which is an error.
+    Range { key: Option<Expr>, value: Option<Expr>, extra: Option<Expr>, define: bool, x: Expr, body: Block },
     Labeled(Ident, Box<Stmt>),
     Decl(Vec<Decl>),
 }
@@ -269,8 +270,11 @@ pub struct File {
     pub go_version: String,
     pub eof: Pos,
     /// Errors that the oracle's type checker reports about constructs this tree
-    /// cannot express: a third range variable, struct tags that are not strings.
+    /// cannot express: struct tags that are not strings.
     pub check_errors: Vec<crate::Error>,
+    /// The positions of function bodies with syntax errors, whose labels and
+    /// branches are not checked.
+    pub broken_bodies: Vec<Pos>,
 }
 
 impl Expr {

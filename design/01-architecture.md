@@ -6,6 +6,7 @@
 .go files
    | dyigo-syntax    scanner, parser                -> AST with positions
    | dyigo-types2    checker, inference             -> types, objects, recorded facts
+   | dyigo-gccheck   directives, size limits        -> errors only
    | dyigo-lower     monomorphisation, order        -> TIR
    | dyigo-emit      code generation                -> textual LLVM IR
    | dyigo-llvm      parse, verify, optimise, emit  -> .o
@@ -19,6 +20,7 @@
 | `crates/syntax` | Tokens, AST, parser, syntax errors | `cmd/compile/internal/syntax` |
 | `crates/load` | Finding and parsing packages, build constraints | `go/build`, `cmd/go/internal/load` |
 | `crates/types2` | Constants, types, universe, checker; one module per file of the oracle | `types2`, `go/constant` |
+| `crates/gccheck` | Checks of gc outside types2: directives, linknames, size limits | `noder`, `types/size.go`, `ssagen/pgen.go` |
 | `crates/tir` | Concrete interned types and the typed IR | - |
 | `crates/lower` | Checked syntax to TIR | `noder`, `walk`, `rangefunc`, `staticinit` |
 | `crates/emit` | TIR to LLVM IR, type descriptors, layouts | `reflectdata`, `ssagen` |
