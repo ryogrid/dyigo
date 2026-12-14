@@ -23,6 +23,12 @@ wait. The garbage collector (M6) is expected to matter much for its speed.
 5. **Always working**: every milestone ends with a compiler that runs real
    programs, measured by the official tests.
 
+Generated code requires, by default, a processor of the generation of the **Ryzen 7 5700X (Zen 3) or
+later** (decided by the user, 2026-12-14): x86-64-v3 (AVX2, BMI1/2, FMA, LZCNT, MOVBE) with AES, PCLMULQDQ,
+VAES, VPCLMULQDQ, SHA and ADX, scheduled for Zen 3. AVX-512 is not assumed, since Zen 3 lacks it. `GOAMD64=v1`
+to `v4` selects another level, as with gc, whose default is v1. A program started on an
+older processor has to say so and exit, as programs built by gc for a higher level do.
+
 The only target is **`linux/amd64`**. Code may rely on it: x86-64 assembly,
 its memory model, 64-bit words and Linux system calls need no abstraction layer.
 
