@@ -14,7 +14,7 @@ Split items that take more than a day.
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
-With other work on the machine, `stack.go` can time out. `chan/goroutines.go` needs 10000 threads.
+With other work on the machine, `stack.go` can time out.
 
 
 ### Tests of the standard library
@@ -43,8 +43,7 @@ the table. Causes of the failures:
   stacks are scanned conservatively.
 - `os/signal.TestSignalTrace`: there is no execution tracer.
 
-Not run: `internal/synctest.TestWaitGroupManyBubbles` has 10000 goroutines at a time, each a
-thread (M5). The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
+The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
 
 ## M0 Foundation
 
@@ -130,18 +129,24 @@ Runs in parallel with M5.
 
 ## M5 Scheduler port
 
-Replaces the one kernel thread per goroutine of the prototype by M:N scheduling:
-many goroutines on few threads, switched in user space. Runs in parallel with M4.
+Many goroutines on few threads, switched in user space (see [design/04](design/04-runtime.md)).
 
-- [ ] Stop-the-world and root enumeration interface
-- [ ] Opaque `getg`, context switch, system stack thunks, disassembly test
-- [ ] Reserved stacks with entry checks
-- [ ] G, M, P, run queues, work stealing, sysmon, syscalls
-- [ ] Cooperative preemption
-- [ ] Channels, select, semaphores, timers with per-object locks
-- [ ] netpoll with epoll
-- [ ] Prototype collector on the new scheduler
-- [ ] Runtime scheduler and channel tests
+- [x] Stop-the-world and root enumeration interface
+- [x] `getg` without addresses in TLS, context switch, system stack, disassembly test
+- [x] Reserved stacks with entry checks
+- [x] G, M, P, run queues, work stealing, sysmon, syscalls
+- [x] Cooperative preemption
+- [x] Channels, select, semaphores, timers with per-object locks: the official files
+- [x] netpoll with epoll
+- [x] Prototype collector on the new scheduler
+- [x] Runtime scheduler and channel tests
+
+Left over:
+
+- [ ] Data races on plain LLVM accesses (R4)
+- [ ] CPU, block and mutex profiles; execution tracer; `faketime`
+- [ ] First use of a stack costs three to four page faults' worth of work, as page tables are not shared:
+      starting 20000 goroutines that block takes 70 ms (gc: 13 ms), later 18 ms
 
 ## M6 GC port
 
@@ -156,7 +161,7 @@ many goroutines on few threads, switched in user space. Runs in parallel with M4
 
 - [ ] Export data, so that packages can be checked and lowered separately (needed by
       the `compile` tool protocol)
-- [ ] Complete cgo contract: `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
+- [ ] Complete cgo contract (the failing tests of `crash_cgo_test.go`): `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
 - [ ] cgo in the standard library (`net`, `os/user`), SWIG
 - [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`
 - [ ] `c-archive`, `c-shared`

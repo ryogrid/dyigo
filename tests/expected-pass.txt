@@ -749,6 +749,7 @@ fixedbugs/issue15084.go
 fixedbugs/issue15141.go
 fixedbugs/issue15175.go
 fixedbugs/issue15252.go
+fixedbugs/issue15277.go
 fixedbugs/issue15303.go
 fixedbugs/issue15311.go
 fixedbugs/issue15329.go
@@ -1042,6 +1043,7 @@ fixedbugs/issue27278.go
 fixedbugs/issue27289.go
 fixedbugs/issue27356.go
 fixedbugs/issue27518a.go
+fixedbugs/issue27518b.go
 fixedbugs/issue27595.go
 fixedbugs/issue27695.go
 fixedbugs/issue27695b.go
@@ -1473,6 +1475,7 @@ fixedbugs/issue53982.go
 fixedbugs/issue54220.go
 fixedbugs/issue54280.go
 fixedbugs/issue54307.go
+fixedbugs/issue54343.go
 fixedbugs/issue54348.go
 fixedbugs/issue54467.go
 fixedbugs/issue54632.go
@@ -1778,6 +1781,7 @@ fixedbugs/issue7867.go
 fixedbugs/issue7884.go
 fixedbugs/issue78892.go
 fixedbugs/issue79182.go
+fixedbugs/issue79186.go
 fixedbugs/issue79197.go
 fixedbugs/issue79236.go
 fixedbugs/issue79236b.go
@@ -1896,6 +1900,7 @@ funcdup2.go
 gc.go
 gc1.go
 gc2.go
+gcgort.go
 gcstring.go
 genmeth.go
 genmeth1.go
@@ -2067,7 +2072,9 @@ slice3err.go
 slicecap.go
 solitaire.go
 stack.go
+stackobj.go
 stackobj2.go
+stackobj3.go
 strcopy.go
 strength.go
 string_lit.go

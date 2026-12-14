@@ -369,9 +369,9 @@ impl Heap {
             let r = &*prog.roots.add(i);
             self.scan(r.ptr as usize, r.ptr as usize + r.size);
         }
-        // Timers, sudogs.
+        // Timers, sudogs. They are in the Go part.
         for pp in proc::each_p() {
-            self.scan(pp as usize, pp as usize + size_of::<P>());
+            self.scan(pp as usize, pp as usize + std::mem::offset_of!(P, schedtick));
         }
         let mut mp = proc::allm();
         while !mp.is_null() {
