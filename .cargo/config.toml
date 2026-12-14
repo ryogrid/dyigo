@@ -1,0 +1,3 @@
+# crates/rt walks stacks by frame pointer, through its own code as well.
+[build]
+rustflags = ["-Cforce-frame-pointers=yes"]

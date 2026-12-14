@@ -59,8 +59,9 @@ makes them pass. The number in `TODO.md` always comes from this file.
 
 - Rust unit tests per crate.
 - **Differential tests**: programs in `tests/diff/` are run with both dyigo and
-  an official toolchain, comparing stdout, stderr (modulo addresses and
-  traceback frames) and exit status. The oracle is go1.27.4 built from
+  an official toolchain, comparing stdout, stderr and exit status. Of
+  tracebacks, goroutines with their states, functions and lines are compared, but
+  not addresses, arguments, or files and lines of the runtime. The oracle is go1.27.4 built from
   `reference/go`, since an installed Go may be a different version.
 - **GC stress**: `DYIGO_GCSTRESS=1` collects at every allocation.
 - **LLVM verifier** runs on every module in every test.

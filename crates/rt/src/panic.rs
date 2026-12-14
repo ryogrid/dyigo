@@ -130,10 +130,6 @@ pub unsafe extern "C" fn rt_recover(token: *mut Panic) -> Eface {
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_panic(ty: *const Type, data: *mut u8) -> ! {
-    if ty.is_null() {
-        // Since Go 1.21 this raises a *runtime.PanicNilError.
-        (program().hooks.panic_nil)();
-    }
     unwind(Panic { value: Eface { ty, data }, recovered: false, goexit: false, repanicked: false, prev: null_mut() })
 }
 #[no_mangle]
@@ -177,6 +173,7 @@ unsafe fn unwind(mut p: Panic) -> ! {
                 q = (*q).prev;
             }
             (*g).panics = q;
+            (*g).signal = [0; 4];
             if goexit {
                 rt_goexit();
             }

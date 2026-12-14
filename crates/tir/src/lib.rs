@@ -66,10 +66,16 @@ impl Var {
 #[derive(Debug, Default)]
 pub struct Func {
     pub symbol: String,
+    /// The name gc gives it, for tracebacks and runtime.Func. Not unique.
+    pub name: String,
+    /// Made by the compiler; tracebacks leave it out.
+    pub wrapper: bool,
     /// Import path of the package it is compiled with.
     pub package: String,
     /// 0 for generated functions.
     pub pos: u32,
+    /// The closing brace.
+    pub end: u32,
     pub params: Vec<VarId>,
     pub results: Vec<VarId>,
     /// Variables of enclosing functions, in closure object order. Captured by
@@ -83,6 +89,7 @@ pub struct Func {
     pub token: Option<VarId>,
     /// Declared without body: implemented elsewhere.
     pub external: bool,
+    /// The outermost functions of the main goroutine, which tracebacks show as such.
     pub noinline: bool,
     /// For method wrappers: the method behind it, to forward the handshake.
     pub wrapper_of: Option<FuncId>,
@@ -118,6 +125,8 @@ pub enum Data {
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub ty: Ty,
+    /// Where a panic happens; 0 for that of the expression or statement around it.
+    pub pos: u32,
     pub kind: ExprKind,
 }
 
@@ -274,24 +283,24 @@ pub enum Stmt {
 
 impl Expr {
     pub fn new(ty: Ty, kind: ExprKind) -> Expr {
-        Expr { ty, kind }
+        Expr { ty, pos: 0, kind }
     }
     pub fn int(ty: Ty, v: i64) -> Expr {
-        Expr { ty, kind: ExprKind::Int(v.into()) }
+        Expr { ty, pos: 0, kind: ExprKind::Int(v.into()) }
     }
     pub fn bool(v: bool) -> Expr {
-        Expr { ty: Basic::Bool.ty(), kind: ExprKind::Bool(v) }
+        Expr { ty: Basic::Bool.ty(), pos: 0, kind: ExprKind::Bool(v) }
     }
     pub fn zero(ty: Ty) -> Expr {
-        Expr { ty, kind: ExprKind::Zero }
+        Expr { ty, pos: 0, kind: ExprKind::Zero }
     }
     pub fn field(self, types: &Types, i: usize) -> Expr {
         let Kind::Struct(f) = types.ukind(self.ty) else { panic!("field of a non-struct") };
-        Expr { ty: f[i].ty, kind: ExprKind::Field(Box::new(self), i) }
+        Expr { ty: f[i].ty, pos: 0, kind: ExprKind::Field(Box::new(self), i) }
     }
     pub fn deref(self, types: &Types) -> Expr {
         let ty = types.elem(self.ty);
-        Expr { ty, kind: ExprKind::Deref(Box::new(self)) }
+        Expr { ty, pos: 0, kind: ExprKind::Deref(Box::new(self)) }
     }
     /// Evaluation has no effect and gives the same value at any time.
     pub fn is_const(&self) -> bool {

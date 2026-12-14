@@ -9,4 +9,5 @@ name = "dyigo_rt"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+addr2line = { version = "0.27.1", default-features = false }
 libc = "0.2"

@@ -23,8 +23,9 @@ fn try_acquire(a: &AtomicU32) -> bool {
     a.try_update(SeqCst, SeqCst, |v| v.checked_sub(1)).is_ok()
 }
 
+/// `reason` is one of waitReason in overlay/runtime/sema.go.
 #[no_mangle]
-pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool) {
+pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool, reason: u32) {
     lock();
     // Releases look for waiters under the lock, after adding to the semaphore.
     if try_acquire(&*addr) {
@@ -40,7 +41,8 @@ pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool) {
         }
     }
     *link = addr_of_mut!(w);
-    park(); // rt_semrelease acquires on our behalf
+    let reasons = ["semacquire", "sync.Mutex.Lock", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.WaitGroup.Wait"];
+    park(reasons[reason as usize]); // rt_semrelease acquires on our behalf
 }
 
 #[no_mangle]
@@ -86,7 +88,7 @@ pub unsafe extern "C" fn rt_notify_wait(l: *mut NotifyList, ticket: u32) {
         (*l.tail).next = w;
     }
     l.tail = w;
-    park();
+    park("sync.Cond.Wait");
 }
 
 #[no_mangle]

@@ -127,7 +127,7 @@ pub unsafe extern "C" fn rt_timer_next(seq: *mut usize, delta: *mut i64) -> *mut
             return t;
         }
         WAITING = getg();
-        sched::park_until(if LEN > 0 { (*at(0)).when } else { i64::MAX });
+        sched::park_until(if LEN > 0 { (*at(0)).when } else { i64::MAX }, "sleep");
         lock();
         WAITING = null_mut();
         unlock();

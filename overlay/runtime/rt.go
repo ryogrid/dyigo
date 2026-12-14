@@ -94,7 +94,7 @@ func rt_proc_unpin()
 func rt_gomaxprocs(n int) int
 
 //go:linkname rt_coro_new rt_coro_new
-func rt_coro_new(c, fn unsafe.Pointer)
+func rt_coro_new(c, fn unsafe.Pointer, pc uintptr)
 
 //go:linkname rt_coro_switch rt_coro_switch
 func rt_coro_switch(c unsafe.Pointer) bool
@@ -111,7 +111,7 @@ func rt_mutex_lock(key *uint32)
 func rt_mutex_unlock(key *uint32)
 
 //go:linkname rt_semacquire rt_semacquire
-func rt_semacquire(addr *uint32, lifo bool)
+func rt_semacquire(addr *uint32, lifo bool, reason uint32)
 
 //go:linkname rt_semrelease rt_semrelease
 func rt_semrelease(addr *uint32)
@@ -201,3 +201,29 @@ func rt_sigpipe()
 
 //go:linkname rt_signals_block rt_signals_block
 func rt_signals_block(how int)
+
+// Panics, functions and tracebacks.
+
+//go:linkname rt_panic rt_panic
+func rt_panic(typ, data unsafe.Pointer)
+
+//go:linkname rt_signal_info rt_signal_info
+func rt_signal_info() *signalInfo
+
+//go:linkname rt_lock_thread rt_lock_thread
+func rt_lock_thread(n int32)
+
+//go:linkname rt_callers rt_callers
+func rt_callers(skip int, pcs *uintptr, max int) int
+
+//go:linkname rt_pc_frames rt_pc_frames
+func rt_pc_frames(pc uintptr) (p *frameInfo, n int)
+
+//go:linkname rt_traceback_init rt_traceback_init
+func rt_traceback_init(s *tracebackSettings)
+
+//go:linkname rt_traceback rt_traceback
+func rt_traceback(buf *byte, max int, skip int, mode int) int
+
+//go:linkname rt_outer_pc rt_outer_pc
+func rt_outer_pc(pc uintptr, depth int) uintptr

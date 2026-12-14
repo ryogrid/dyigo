@@ -1,7 +1,8 @@
 //! Signal handlers. Oracle: runtime/signal_unix.go, sigqueue.go.
 
 use crate::sched::{self, getg};
-use crate::{fatal, write_stderr};
+use crate::symtab::fatal_signal;
+use crate::write_stderr;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
 
@@ -28,13 +29,14 @@ pub unsafe fn init() {
 // Continues on the stack of the faulting goroutine as if it had called
 // rtSigpanic at the faulting instruction.
 std::arch::global_asm!(
-    "rt_sigpanic:", "push rbp", "mov rbp, rsp", "and rsp, -16", "call {f}", "ud2", f = sym sigpanic,
+    ".globl rt_sigpanic", ".globl rt_sigpanic_end", "rt_sigpanic:", "push rbp", "mov rbp, rsp", "and rsp, -16", "call {f}", "ud2", "rt_sigpanic_end:", f = sym sigpanic,
 );
 extern "C" {
-    fn rt_sigpanic();
+    pub fn rt_sigpanic();
+    pub fn rt_sigpanic_end();
 }
-extern "C" fn sigpanic(sig: u32, addr: usize) -> ! {
-    (crate::program().hooks.sigpanic)(sig, addr)
+extern "C" fn sigpanic(sig: u32, code: usize, addr: usize, pc: usize) -> ! {
+    (crate::program().hooks.sigpanic)(sig, code, addr, pc)
 }
 
 extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
@@ -42,15 +44,17 @@ extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         let g = getg();
         let addr = (*info).si_addr() as usize;
         if !g.is_null() && addr < (*g).stack_lo + 65536 && addr + (1 << 20) > (*g).stack_lo {
-            write_stderr(b"runtime: goroutine stack exceeds 1000000000-byte limit\n");
-            fatal("stack overflow");
+            let (sp, lo, hi) = ((*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RSP as usize], (*g).stack_lo, (*g).stack_hi);
+            let text = format!("runtime: goroutine stack exceeds 1000000000-byte limit\nruntime: sp={sp:#x} stack=[{lo:#x}, {hi:#x}]\n");
+            write_stderr(text.as_bytes());
+            fatal_signal("stack overflow", uc.cast());
         }
         let regs = &mut (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs;
         let sp = regs[libc::REG_RSP as usize] as usize;
         let pc = regs[libc::REG_RIP as usize];
         if g.is_null() || sp < (*g).stack_lo || sp >= (*g).stack_hi || sched::lock_held() {
             write_stderr(format!("unexpected fault address {addr:#x} at pc={pc:#x}\n").as_bytes());
-            fatal(&format!("fault (signal {sig})"));
+            fatal_signal(&format!("fault (signal {sig})"), uc.cast());
         }
         let mut set = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -59,7 +63,9 @@ extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         *(sp as *mut i64) = pc;
         regs[libc::REG_RSP as usize] = sp as i64;
         regs[libc::REG_RDI as usize] = sig as i64;
-        regs[libc::REG_RSI as usize] = addr as i64;
+        regs[libc::REG_RSI as usize] = (*info).si_code as i64;
+        regs[libc::REG_RDX as usize] = addr as i64;
+        regs[libc::REG_RCX as usize] = pc;
         regs[libc::REG_RIP as usize] = rt_sigpanic as *const () as i64;
     }
 }

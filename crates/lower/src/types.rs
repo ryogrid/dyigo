@@ -436,7 +436,8 @@ impl Lower<'_> {
     /// A function taking the receiver itself as first argument.
     fn direct_method(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
-        let f = self.new_func(&format!("{}.{name}$direct", self.p.types.name(t)));
+        let f = self.new_func(&format!("{}.{name}$direct", self.p.types.name(t)), &self.method_name(t, name));
+        self.p.funcs[f as usize].wrapper = true;
         self.place(f, &[t]);
         self.enter(f, false);
         let recv = self.new_var("", t);
@@ -453,7 +454,8 @@ impl Lower<'_> {
     /// A function calling method `name` of `t` with the interface data word as receiver.
     fn wrapper(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
-        let f = self.new_func(&format!("{}.{name}$iface", self.p.types.name(t)));
+        let f = self.new_func(&format!("{}.{name}$iface", self.p.types.name(t)), &self.method_name(t, name));
+        self.p.funcs[f as usize].wrapper = true;
         self.place(f, &[t]);
         self.enter(f, false);
         let word = self.new_var("", Basic::UnsafePointer.ty());

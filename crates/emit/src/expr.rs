@@ -24,6 +24,12 @@ const SLICE: &str = "{ptr, i64, i64}";
 impl Emit {
     /// A condition as i1.
     pub(crate) fn cond(&mut self, e: &Expr) -> String {
+        let outer = self.set_pos(e.pos);
+        let v = self.cond_at(e);
+        self.set_pos(outer);
+        v
+    }
+    fn cond_at(&mut self, e: &Expr) -> String {
         match &e.kind {
             ExprKind::Bool(b) => b.to_string(),
             ExprKind::Unary(UnOp::Not, x) => {
@@ -76,6 +82,12 @@ impl Emit {
     }
 
     pub(crate) fn expr(&mut self, e: &Expr) -> String {
+        let outer = self.set_pos(e.pos);
+        let v = self.expr_at(e);
+        self.set_pos(outer);
+        v
+    }
+    fn expr_at(&mut self, e: &Expr) -> String {
         let t = e.ty;
         match &e.kind {
             ExprKind::Zero => self.zero(t),
@@ -278,6 +290,12 @@ impl Emit {
 
     /// The address of a place. Other expressions are copied to a temporary.
     pub(crate) fn addr(&mut self, e: &Expr) -> String {
+        let outer = self.set_pos(e.pos);
+        let v = self.addr_at(e);
+        self.set_pos(outer);
+        v
+    }
+    fn addr_at(&mut self, e: &Expr) -> String {
         match &e.kind {
             ExprKind::Var(v) => {
                 // Plain reads are fine; assignments ask `is_volatile`.

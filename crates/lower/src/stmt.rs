@@ -245,7 +245,11 @@ impl Lower<'_> {
     }
 
     pub(crate) fn stmt(&mut self, s: &'static ast::Stmt, label: Option<&str>) {
-        self.push(Stmt::At(s.pos));
+        let outer = std::mem::replace(&mut self.at, s.pos);
+        self.stmt_at(s, label);
+        self.at = outer;
+    }
+    fn stmt_at(&mut self, s: &'static ast::Stmt, label: Option<&str>) {
         match &s.kind {
             S::Empty => {}
             S::Expr(e) => {
@@ -574,6 +578,9 @@ impl Lower<'_> {
         let dsts: Vec<_> = out.iter().map(|c| c.dst).collect();
         let (chosen, ok) = (self.dst(Basic::Int.ty()), self.dst(Basic::Bool.ty()));
         let default = cases.iter().position(|c| c.comm.is_none());
+        if let ([_], Some(c)) = (&out[..], cases.iter().find_map(|c| c.comm.as_ref())) {
+            self.at = c.pos; // gc makes it a plain operation
+        }
         self.push(Stmt::Select { cases: out, default: default.is_some(), chosen, ok });
         // Index of each clause among the communications.
         let mut n = 0;

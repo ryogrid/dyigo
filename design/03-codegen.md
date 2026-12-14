@@ -109,9 +109,37 @@ receives the outer frame record, as gc does with `deferrangefunc`.
 
 ## Debug information and tracebacks
 
-`runtime.Callers`, panic traces and `log` line numbers need PC to line mapping.
-LLVM IR cannot express such a table, so it is built after linking from the
-`.debug_line` and inline records that LLVM emits, and appended as a section. Stacks
-are walked by frame pointer (`"frame-pointer"="all"`). Tail calls would remove
-frames that Go shows, so generated functions carry `"disable-tail-calls"`. This is
-M3 work because `testing` depends on `runtime.Callers`.
+`runtime.Callers`, panic traces and `log` line numbers need a mapping from code
+addresses to functions and lines. It is read **from the DWARF of the executable at
+run time**, when it is first wanted (`crates/rt/src/symtab.rs`, with the crates
+`gimli` and `addr2line`). The alternative, a compact table built after linking,
+would cost time in every build, needs a second link or a file format of its own, and
+would be derived from the same DWARF.
+
+- Opening `/proc/self/exe` and the first lookup take 1 to 2 ms. Everything found is
+  cached for ever by address; `runtime.Callers` then costs about as much as in gc.
+- Like gc's, `runtime.Callers` returns one address per call in the source. How many
+  calls were inlined at a return address is only known from the DWARF, so the first
+  sight of each return address is a lookup even there.
+- Calls around inlined ones have no address of their own (gc inserts instructions
+  that do nothing). They get *virtual addresses* from 2^62 on, which `FuncForPC` and
+  `CallersFrames` understand. So do return addresses behind which the code of
+  another function begins, after calls that do not return.
+- The memory is that of Rust and holds no pointers to Go objects. Nothing is looked up
+  while the world is stopped, because a stopped thread may hold the lock of `malloc`:
+  for tracebacks of all goroutines only the return addresses are collected then.
+- A stripped executable has no tracebacks; names are then empty.
+
+Each function has a `DISubprogram` with gc's name for it (`Func::name` in TIR), which
+differs from the symbol where symbols must be unique. `artificial` marks wrappers,
+which tracebacks leave out as in gc, and the linkage name ends in `(...)` if the
+function has parameters, whose values are not shown.
+
+Every call has a position, that of the operator as in gc: the parenthesis of a call,
+the dot of a selector. Expressions of TIR that may panic carry it, too. Calls are
+marked `nomerge`, since merged calls have no line.
+
+Stacks are walked by frame pointer: generated functions have
+`"frame-pointer"="all"`, and `.cargo/config.toml` sets the same for `crates/rt`, whose
+frames lie between a panic and the deferred functions. Tail calls would remove
+frames that Go shows, so generated functions carry `"disable-tail-calls"`.

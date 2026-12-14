@@ -10,8 +10,17 @@ pub(crate) struct Def {
     pub text: String,
     /// What other modules declare.
     decl: String,
-    /// Function scope of debug locations: name, file, line.
-    scope: Option<(String, String, usize)>,
+    scope: Option<Scope>,
+}
+
+/// What the debug information says about a function.
+pub(crate) struct Scope {
+    pub name: String,
+    pub linkage_name: String,
+    pub file: String,
+    pub line: usize,
+    /// Made by the compiler.
+    pub artificial: bool,
 }
 
 /// Functions per module; larger packages are split by file, so that most of
@@ -75,7 +84,7 @@ impl Emit {
         let decl = format!("{sym} = external hidden {kind}i8\n");
         self.defs.insert(k, Def { unit: "data".into(), text, decl, scope: None });
     }
-    pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: (String, String, usize)) {
+    pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: Scope) {
         *self.unit_sizes.entry(package.to_string()).or_default() += 1;
         let unit = package.to_string();
         self.defs.insert(key(sym), Def { unit, text, decl, scope: Some(scope) });
@@ -84,12 +93,12 @@ impl Emit {
     pub(crate) fn modules(self) -> Vec<Module> {
         let mut units: BTreeMap<String, Vec<(&String, &Def)>> = BTreeMap::new();
         let mut file_sizes: HashMap<&str, usize> = HashMap::new();
-        for (_, file, _) in self.defs.values().filter_map(|d| d.scope.as_ref()) {
+        for Scope { file, .. } in self.defs.values().filter_map(|d| d.scope.as_ref()) {
             *file_sizes.entry(file).or_default() += 1;
         }
         for (k, d) in &self.defs {
             let mut unit = d.unit.clone();
-            if let Some((_, file, _)) = &d.scope {
+            if let Some(Scope { file, .. }) = &d.scope {
                 let n = self.unit_sizes[&unit].div_ceil(MAX_FUNCS) as u128;
                 // Generated files can be huge.
                 let by = if file_sizes[file.as_str()] > 2 * MAX_FUNCS { k } else { file };
@@ -112,7 +121,7 @@ impl Emit {
             let mut next = 10;
             for (_, d) in &defs {
                 references(&d.text, &mut work);
-                let Some((func, file, line)) = &d.scope else {
+                let Some(Scope { name: func, linkage_name, file, line, artificial }) = &d.scope else {
                     ir += &d.text;
                     continue;
                 };
@@ -123,10 +132,11 @@ impl Emit {
                     next
                 });
                 next += 1;
+                let flags = if *artificial { ", flags: DIFlagArtificial" } else { "" };
                 writeln!(
                     meta,
-                    "!{next} = distinct !DISubprogram(name: \"{func}\", linkageName: \"{func}\", scope: !{f}, file: !{f}, line: {line}, type: !3, \
-                     spFlags: DISPFlagDefinition, unit: !1)"
+                    "!{next} = distinct !DISubprogram(name: \"{func}\", linkageName: \"{linkage_name}\", scope: !{f}, file: !{f}, line: {line}, type: !3, \
+                     scopeLine: {line}{flags}, spFlags: DISPFlagDefinition, unit: !1)"
                 )
                 .unwrap();
                 ir += &d.text.replace(SCOPE, &format!("!{next}"));
@@ -158,7 +168,7 @@ impl Emit {
                     ir,
                     "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
                      !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
-                     emissionKind: LineTablesOnly)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
+                     emissionKind: FullDebug)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
                      !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
                 )
                 .unwrap();

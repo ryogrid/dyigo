@@ -87,7 +87,7 @@ impl Checker {
         let ExprKind::FuncLit { sig: ftyp, body } = &e.kind else { panic!("not a function literal") };
         // The type of a literal is not an expression of its own in the syntax
         // tree. The copy has the same positions and expression ids.
-        let texpr = Expr { id: ExprId::MAX, pos: e.pos, end: e.end, kind: ExprKind::FuncType(ftyp.clone()) };
+        let texpr = Expr { id: ExprId::MAX, pos: e.pos, op: e.pos, end: e.end, kind: ExprKind::FuncType(ftyp.clone()) };
         let sig = self.typ(Box::leak(Box::new(texpr)));
         let Type::Signature(s) = self.ty(sig) else {
             self.error(e.start(), format!("invalid syntax tree: invalid function literal {}", self.es(e)));
