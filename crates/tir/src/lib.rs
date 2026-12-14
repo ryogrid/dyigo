@@ -265,7 +265,7 @@ pub enum ExprKind {
     /// Pointer and length; checked.
     UnsafeSlice(Box<Expr>, Box<Expr>),
     UnsafeString(Box<Expr>, Box<Expr>),
-    /// Data pointer of a slice or string.
+    /// Data pointer of a slice or string, data word of an interface value.
     DataPtr(Box<Expr>),
 }
 

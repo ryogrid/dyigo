@@ -64,6 +64,8 @@ struct FuncState {
     /// variables in the frame.
     calls: HashSet<String>,
     frame_size: u64,
+    /// Variables that never change and are not nil.
+    not_nil: HashSet<VarId>,
     /// The number of caches for itabs.
     sites: u32,
 }
@@ -315,7 +317,7 @@ impl Emit {
         let (attributes, gc) = if f.nosplit { (self.attrs().replace(" \"split-stack\"", ""), "") } else { (self.attrs(), GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {CC} {} {symbol}(ptr nest %ctx{out}{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {CC} {} {symbol}(ptr nest noalias readonly %ctx{out}{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SUBPROGRAM, s.allocas, s.body
         );
         let (name, linkage_name) = debug_names(f);
@@ -688,7 +690,25 @@ impl Emit {
         self.alloca_ll(&ll, a)
     }
     fn offset(&mut self, p: &str, off: u64) -> String {
-        if off == 0 { p.to_string() } else { self.val(&format!("getelementptr i8, ptr {p}, i64 {off}")) }
+        // Other modules do not know the size of a global.
+        let inbounds = if p.starts_with('@') { "" } else { "inbounds " };
+        if off == 0 { p.to_string() } else { self.val(&format!("getelementptr {inbounds}i8, ptr {p}, i64 {off}")) }
+    }
+    /// Is the pointer certainly not nil?
+    fn not_nil(&self, e: &Expr) -> bool {
+        match &e.kind {
+            // What it is part of has been checked.
+            ExprKind::Addr(_) | ExprKind::New(_) | ExprKind::Func(_) | ExprKind::Closure(_) => true,
+            ExprKind::Var(v) => self.f.not_nil.contains(v),
+            ExprKind::Convert(x) => matches!(self.p.types.ukind(x.ty), Kind::Pointer(_)) && self.not_nil(x),
+            _ => false,
+        }
+    }
+    /// Checks `p`, the value of `e`.
+    fn check_pointer(&mut self, e: &Expr, p: &str) {
+        if !self.not_nil(e) {
+            self.nil_check(p);
+        }
     }
     fn nil_check(&mut self, p: &str) {
         if p.starts_with('@') {

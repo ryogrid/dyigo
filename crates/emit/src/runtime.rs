@@ -17,7 +17,7 @@ pub const GC: &str = "gc \"statepoint-example\"";
 /// jump are one operation for the processor. `rt_poll` saves all registers.
 pub const POLL: &str = r#"declare preserve_allcc void @rt_poll()
 define weak_odr hidden void @gc.safepoint_poll() nounwind section ".text.go.poll" {
-  %v = call i8 asm sideeffect "cmpq %fs:0x70, %rsp", "={@ccbe},~{dirflag},~{fpsr}"()
+  %v = call i8 asm sideeffect "cmpq %fs:0x70, %rsp", "={@ccbe},~{dirflag},~{fpsr},~{flags}"()
   %c = icmp ne i8 %v, 0
   br i1 %c, label %preempt, label %done, !prof !{!"branch_weights", i32 1, i32 1000000}
 preempt:
@@ -28,18 +28,20 @@ done:
 }
 "#;
 
+/// What these functions do with memory of the program: a collection changes nothing that the program
+/// sees. Those that can panic at least read it, since deferred functions may look at everything.
 pub const RUNTIME: &str = r#"
 @rt_zerobase = external global i64
 @rt_small_ints = external constant [256 x i64]
-declare ptr @rt_conv16(i16 zeroext)
-declare ptr @rt_conv32(i32)
-declare ptr @rt_conv64(i64)
-declare ptr @rt_conv_string(ptr, i64)
-declare ptr @rt_conv_slice(ptr, i64, i64)
+declare nonnull ptr @rt_conv16(i16 zeroext) memory(inaccessiblemem: readwrite) willreturn nounwind
+declare nonnull ptr @rt_conv32(i32) memory(inaccessiblemem: readwrite) willreturn nounwind
+declare nonnull ptr @rt_conv64(i64) memory(inaccessiblemem: readwrite) willreturn nounwind
+declare nonnull ptr @rt_conv_string(ptr, i64) memory(inaccessiblemem: readwrite) willreturn nounwind
+declare nonnull ptr @rt_conv_slice(ptr, i64, i64) memory(inaccessiblemem: readwrite) willreturn nounwind
 declare void @rt_start(ptr, i32, ptr) noreturn
-declare noalias nonnull ptr @rt_alloc(i64, i8 zeroext)
-declare i8 @rt_eq(ptr, ptr, ptr)
-declare i8 @rt_iface_eq(ptr, ptr, ptr, ptr)
+declare noalias nonnull ptr @rt_alloc(i64, i8 zeroext) allocsize(0) memory(inaccessiblemem: readwrite) willreturn nounwind
+declare i8 @rt_eq(ptr, ptr, ptr) memory(read) nounwind
+declare i8 @rt_iface_eq(ptr, ptr, ptr, ptr) memory(read) nounwind
 declare void @rt_go(ptr)
 declare void @rt_frame_push(ptr)
 declare i32 @rt_checkpoint(ptr) returns_twice
@@ -66,17 +68,17 @@ declare void @rt_print_iface(ptr, ptr)
 declare void @rt_print_slice(ptr, i64, i64)
 declare {ptr, i64} @rt_concat(ptr, ptr, i64, ptr, i64)
 declare {ptr, i64} @rt_concat_n(ptr, ptr, i64)
-declare i32 @rt_strcmp(ptr, i64, ptr, i64)
-declare i32 @memcmp(ptr, ptr, i64)
+declare i32 @rt_strcmp(ptr nocapture, i64, ptr nocapture, i64) memory(argmem: read) willreturn nounwind
+declare i32 @memcmp(ptr nocapture, ptr nocapture, i64) memory(argmem: read) willreturn nounwind
 declare {double, double} @rt_complex_div(double, double, double, double)
-declare i64 @rt_decode_rune(ptr, i64, i64)
+declare i64 @rt_decode_rune(ptr nocapture, i64, i64) memory(argmem: read) willreturn nounwind
 declare {ptr, i64} @rt_rune_to_string(ptr, i64)
 declare {ptr, i64} @rt_bytes_to_string(ptr, ptr, i64)
 declare {ptr, i64} @rt_runes_to_string(ptr, ptr, i64)
 declare void @rt_string_to_bytes(ptr, ptr, ptr, i64)
 declare void @rt_string_to_runes(ptr, ptr, ptr, i64)
 declare void @rt_makeslice(ptr, ptr, i64, i64)
-declare {ptr, i64} @rt_growslice(ptr, i64, i64, ptr, i64)
+declare {ptr, i64} @rt_growslice(ptr, i64, i64, ptr, i64) memory(read, inaccessiblemem: readwrite) nounwind
 declare i64 @rt_copy(ptr, i64, ptr, i64, i64)
 declare void @rt_entersyscall()
 declare preserve_allcc void @rt_clear_stack()

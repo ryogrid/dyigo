@@ -98,7 +98,7 @@ impl Emit {
                 };
                 args += &format!(", {} {v}", self.llparam(*t));
             }
-            let vals = self.call_values(&sig.results, &code, "%fn", &args);
+            let vals = self.call_values(&sig.results, &code, "%fn", &args, &[]);
             for ((v, t), off) in vals.iter().zip(&sig.results).zip(&results) {
                 let p = self.offset(&base, *off);
                 self.store(*t, v, &p);

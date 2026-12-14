@@ -1,6 +1,7 @@
 //! Statements.
 
 use crate::{null, Emit};
+use dyigo_syntax::hash::HashSet;
 use dyigo_tir::*;
 
 const SLICE: &str = "{ptr, i64, i64}";
@@ -16,6 +17,14 @@ const ZERO_VAL: u64 = 1024;
 /// A constant zero as a value of type `ll`.
 fn null_for(ll: &str, v: &str) -> String {
     if ll == "ptr" { null(v).into() } else { v.into() }
+}
+
+/// All variables in an expression.
+fn variables(e: &Expr, out: &mut HashSet<VarId>) {
+    if let ExprKind::Var(v) = e.kind {
+        out.insert(v);
+    }
+    e.children(&mut |x| variables(x, out));
 }
 
 impl Emit {
@@ -35,13 +44,13 @@ impl Emit {
                     return (self.symbol(f), "null".into(), None);
                 }
                 let f = self.expr(e);
-                self.nil_check(&f);
+                self.check_pointer(e, &f);
                 let f = null(&f).to_string();
                 (self.val(&format!("load ptr, ptr {f}")), f, None)
             }
             Callee::Known(f, e) => {
                 let v = self.expr(e);
-                self.nil_check(&v);
+                self.check_pointer(e, &v);
                 (self.symbol(*f), null(&v).to_string(), None)
             }
             Callee::Method(e, i) => {
@@ -49,7 +58,7 @@ impl Emit {
                 let (itab, data) = self.parts(e.ty, &v);
                 self.nil_check(&itab);
                 let slot = self.offset(&itab, 24 + 8 * *i as u64);
-                (self.val(&format!("load ptr, ptr {slot}")), "null".into(), Some(data))
+                (self.val(&format!("load ptr, ptr {slot}, !invariant.load !{{}}")), "null".into(), Some(data))
             }
         }
     }
@@ -89,16 +98,43 @@ impl Emit {
             list.insert(0, format!(", ptr {r}"));
         }
         self.clear_dead(s);
-        let vals = self.call_values(&results, &code, &ctx, &list.concat());
-        for (d, v) in dsts.iter().zip(vals) {
-            self.set_dst(*d, &v);
+        // Large results can go to their variables, unless the function could see that.
+        let mut used = HashSet::default();
+        args.iter().chain(match callee {
+            Callee::Value(e) | Callee::Known(_, e) | Callee::Method(e, _) => Some(e),
+            Callee::Static(_) => None,
+        }).for_each(|e| variables(e, &mut used));
+        let mut out = vec![];
+        for (d, t) in dsts.iter().zip(&results) {
+            let direct = d.filter(|v| {
+                let x = &self.p.vars[*v as usize];
+                self.is_out(*t) && x.ty == *t && !x.by_ref() && !x.captured && self.f.dead.is_none() && used.insert(*v)
+            });
+            out.push(match direct.map(|v| self.loc(v)) {
+                Some(crate::Loc::Stack { ptr, volatile: false }) => Some(ptr),
+                _ => None,
+            });
+        }
+        let vals = self.call_values(&results, &code, &ctx, &list.concat(), &out);
+        if code == "@\"rt_panic_nil\"" {
+            return self.term("unreachable");
+        }
+        for ((d, v), out) in dsts.iter().zip(vals).zip(out) {
+            if out.is_none() {
+                self.set_dst(*d, &v);
+            }
         }
     }
 
-    /// Calls a Go function and returns its results.
-    pub(crate) fn call_values(&mut self, results: &[Ty], code: &str, ctx: &str, args: &str) -> Vec<String> {
-        // Memory for results that do not fit registers.
-        let mut vals: Vec<_> = results.iter().map(|t| if self.is_out(*t) { self.alloca(*t) } else { String::new() }).collect();
+    /// Calls a Go function and returns its results. Those that do not fit registers are stored at the
+    /// addresses `out`, if given.
+    pub(crate) fn call_values(&mut self, results: &[Ty], code: &str, ctx: &str, args: &str, out: &[Option<String>]) -> Vec<String> {
+        let place = |(i, t): (usize, &Ty)| match out.get(i) {
+            Some(Some(p)) => p.clone(),
+            _ if self.is_out(*t) => self.alloca(*t),
+            _ => String::new(),
+        };
+        let mut vals: Vec<_> = results.iter().enumerate().map(place).collect();
         let (ret, out) = (self.llty_results(results), self.out_params(results, |i| format!(" {}", vals[i])));
         // Paths on which errors are made are cold.
         let cold = if ["@\"fmt.Errorf\"", "@\"errors.New\""].contains(&code) { " cold" } else { "" };
@@ -159,6 +195,10 @@ impl Emit {
                 self.set_pos(*pos);
             }
             Stmt::Declare(v, e) => {
+                let var = &self.p.vars[*v as usize];
+                if !var.reassigned && !var.by_ref() && self.not_nil(e) {
+                    self.f.not_nil.insert(*v);
+                }
                 let x = self.expr(e);
                 self.declare(*v, &x);
             }
@@ -167,6 +207,9 @@ impl Emit {
             }
             Stmt::Assign(Some(p), e) => {
                 let v = self.expr(e);
+                if let Some(word) = self.word_of_field(p) {
+                    return self.store_field(word, &v, p.ty);
+                }
                 let a = self.addr(p);
                 let volatile = self.is_volatile(p);
                 self.store_volatile(p.ty, &v, &a, volatile);

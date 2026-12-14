@@ -153,12 +153,21 @@ impl Emit {
                 self.extract(&ll, &v, *i)
             }
             ExprKind::Global(_) | ExprKind::Deref(_) | ExprKind::Field(..) | ExprKind::Index(..) => {
+                if let Some((a, shift)) = self.word_of_field(e) {
+                    let w = self.val(&format!("load i64, ptr {a}, align 8"));
+                    return self.from_word(&w, shift, t);
+                }
                 let a = self.addr(e);
                 self.load(t, &a)
             }
             ExprKind::Addr(x) => self.addr(x),
             ExprKind::Func(f) => self.static_closure(*f),
             ExprKind::Closure(f) => self.make_closure(*f, e.mem),
+            ExprKind::CodePtr(x) if matches!(x.kind, ExprKind::Func(_)) => {
+                let ExprKind::Func(f) = x.kind else { unreachable!() };
+                let code = self.symbol(f);
+                self.val(&format!("ptrtoint ptr {code} to i64"))
+            }
             ExprKind::CodePtr(x) => {
                 let f = self.expr(x);
                 let code = self.val(&format!("load ptr, ptr {f}"));
@@ -314,9 +323,49 @@ impl Emit {
             }
             ExprKind::DataPtr(x) => {
                 let v = self.expr(x);
-                self.parts(x.ty, &v).0
+                let p = self.parts(x.ty, &v);
+                if self.p.types.is_interface(x.ty) { p.1 } else { p.0 }
             }
         }
+    }
+
+    /// The word that has a small field of a variable, and the position in bits. Variables that have no
+    /// address for the program are read and written by words, as `flush` stores them: so LLVM
+    /// keeps the words in registers, and processors need not wait for parts.
+    pub(crate) fn word_of_field(&mut self, e: &Expr) -> Option<(String, u64)> {
+        let (size, types) = (self.p.types.size_align(e.ty).0, &self.p.types);
+        if !(1..8).contains(&size) || !(types.is_integer(e.ty) || matches!(types.basic(e.ty), Some(Basic::Bool | Basic::Float32))) {
+            return None;
+        }
+        let (mut x, mut off) = (e, 0);
+        while let ExprKind::Field(y, i) = &x.kind {
+            off += types.struct_layout(y.ty).0[*i];
+            x = y;
+        }
+        let ExprKind::Var(v) = x.kind else { return None };
+        let word = off / 8 * 8;
+        if !self.big(x.ty) || types.size_align(x.ty).1 < 8 || word + 8 > types.size_align(x.ty).0 || self.p.vars[v as usize].by_ref() {
+            return None;
+        }
+        let crate::Loc::Stack { ptr, volatile: false } = self.loc(v) else { return None };
+        Some((self.offset(&ptr, word), (off - word) * 8))
+    }
+    fn from_word(&mut self, w: &str, shift: u64, t: Ty) -> String {
+        let bits = self.p.types.size_align(t).0 * 8;
+        let w = if shift == 0 { w.to_string() } else { self.val(&format!("lshr i64 {w}, {shift}")) };
+        let v = self.val(&format!("trunc i64 {w} to i{bits}"));
+        if self.p.types.is_float(t) { self.val(&format!("bitcast i32 {v} to float")) } else { v }
+    }
+    /// Stores `v` to the field that `word_of_field` has found.
+    pub(crate) fn store_field(&mut self, (a, shift): (String, u64), v: &str, t: Ty) {
+        let bits = self.p.types.size_align(t).0 * 8;
+        let v = if self.p.types.is_float(t) { self.val(&format!("bitcast float {v} to i32")) } else { v.to_string() };
+        let v = self.val(&format!("zext i{bits} {v} to i64"));
+        let v = if shift == 0 { v } else { self.val(&format!("shl i64 {v}, {shift}")) };
+        let w = self.val(&format!("load i64, ptr {a}, align 8"));
+        let rest = self.val(&format!("and i64 {w}, {}", !(((1u64 << bits) - 1) << shift) as i64));
+        let w = self.val(&format!("or i64 {rest}, {v}"));
+        self.emit(&format!("store i64 {w}, ptr {a}, align 8"));
     }
 
     /// The component type of a complex type.
@@ -356,7 +405,7 @@ impl Emit {
             ExprKind::Global(g) => global_name(&self.p.globals[*g as usize]),
             ExprKind::Deref(x) => {
                 let p = self.expr(x);
-                self.nil_check(&p);
+                self.check_pointer(x, &p);
                 null(&p).to_string()
             }
             ExprKind::Field(x, i) => {
@@ -379,7 +428,8 @@ impl Emit {
                 let c = self.val(&format!("icmp uge i64 {i}, {n}"));
                 self.check(&c, &format!("@rt_panic_index(ptr nest null, i64 {i}, i64 {n}, i8 zeroext {})", signed as u8));
                 let ll = self.llty(e.ty);
-                self.val(&format!("getelementptr {ll}, ptr {p}, i64 {i}"))
+                let inbounds = if p.starts_with('@') { "" } else { "inbounds " };
+                self.val(&format!("getelementptr {inbounds}{ll}, ptr {p}, i64 {i}"))
             }
             _ => {
                 let v = self.expr(e);
@@ -414,7 +464,7 @@ impl Emit {
         let (p, len, cap, fixed) = match *self.p.types.ukind(x.ty) {
             Kind::Pointer(a) => {
                 let Kind::Array(n, _) = *self.p.types.ukind(a) else { unreachable!() };
-                self.nil_check(&v);
+                self.check_pointer(x, &v);
                 (null(&v).to_string(), n.to_string(), n.to_string(), true)
             }
             Kind::Slice(_) => {
@@ -463,7 +513,8 @@ impl Emit {
         let off = self.val(&format!("mul i64 {lo}, {size}"));
         let z = self.val(&format!("icmp eq i64 {}, 0", if is_string { &newlen } else { &newcap }));
         let off = self.val(&format!("select i1 {z}, i64 0, i64 {off}"));
-        let q = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
+        let inbounds = if p.starts_with('@') { "" } else { "inbounds " };
+        let q = self.val(&format!("getelementptr {inbounds}i8, ptr {p}, i64 {off}"));
         if is_string {
             return self.aggregate("{ptr, i64}", &[("ptr", &q), ("i64", &newlen)]);
         }
@@ -556,7 +607,7 @@ impl Emit {
         self.cond_br(&c, &b, &a);
         self.label(&a);
         let t = self.offset(&w, 8);
-        let t = self.val(&format!("load ptr, ptr {t}"));
+        let t = self.val(&format!("load ptr, ptr {t}, !invariant.load !{{}}"));
         self.label(&b);
         self.val(&format!("phi ptr [null, %{from}], [{t}, %{a}]"))
     }

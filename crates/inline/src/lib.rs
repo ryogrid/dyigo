@@ -3,6 +3,8 @@
 //! methods become static where the dynamic type is known.
 //! Oracle: cmd/compile/internal/inline/inl.go and devirtualize/devirtualize.go.
 
+mod devirt;
+
 use dyigo_tir::*;
 use dyigo_tir::hash::{HashMap, HashSet};
 
@@ -19,6 +21,7 @@ const MAX_COPIES: u32 = 16;
 /// Inlines calls in all functions. Code generation implements the functions `known` itself.
 /// Returns the functions that could be inlined, and their costs.
 pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
+    devirt::direct_calls(p);
     let mut funcs = std::mem::take(&mut p.funcs);
     let cheap = |f: &Func| {
         let name = f.symbol.rsplit_once('.').map_or("", |n| n.1);
