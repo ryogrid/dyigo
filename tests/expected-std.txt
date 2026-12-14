@@ -3305,6 +3305,7 @@ runtime TestAbortedPanic
 runtime TestBigGOMAXPROCS
 runtime TestBlockLocked
 runtime TestBreakpoint
+runtime TestCgoCallbackGC
 runtime TestCgoCheckBytes
 runtime TestCgoCrashHandler
 runtime TestCgoCrashTracebackGo
