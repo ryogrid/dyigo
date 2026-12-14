@@ -7,7 +7,7 @@ use crate::types::*;
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Pos;
 use num_bigint::BigInt;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 use std::rc::Rc;
 
 // Statement contexts (stmtContext): the permitted control flow statements, and

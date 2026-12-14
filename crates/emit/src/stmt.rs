@@ -4,6 +4,19 @@ use crate::{null, Emit};
 use dyigo_tir::*;
 
 const SLICE: &str = "{ptr, i64, i64}";
+/// MapGroupSlots and MapCtrlEmpty of internal/abi.
+const GROUP_SLOTS: i64 = 8;
+const CTRL_EMPTY: i64 = 0x8080808080808080u64 as i64;
+/// The size in bytes of the arrays in the frame for slices whose size is not constant.
+/// Oracle: base.Debug.VariableMakeThreshold.
+const MAX_VARIABLE: u64 = 32;
+/// The size of runtime.zeroVal.
+const ZERO_VAL: u64 = 1024;
+
+/// A constant zero as a value of type `ll`.
+fn null_for(ll: &str, v: &str) -> String {
+    if ll == "ptr" { null(v).into() } else { v.into() }
+}
 
 impl Emit {
     pub(crate) fn stmts(&mut self, v: &[Stmt]) {
@@ -26,6 +39,11 @@ impl Emit {
                 let f = null(&f).to_string();
                 (self.val(&format!("load ptr, ptr {f}")), f, None)
             }
+            Callee::Known(f, e) => {
+                let v = self.expr(e);
+                self.nil_check(&v);
+                (self.symbol(*f), null(&v).to_string(), None)
+            }
             Callee::Method(e, i) => {
                 let v = self.expr(e);
                 let (itab, data) = self.parts(e.ty, &v);
@@ -40,7 +58,7 @@ impl Emit {
         let results = match callee {
             // As the caller declares them: for a function found by its linkname that can be
             // uintptr instead of a pointer.
-            Callee::Static(f) => {
+            Callee::Static(f) | Callee::Known(f, _) => {
                 let own = self.results[*f as usize].iter().zip(dsts);
                 own.map(|(t, d)| d.map_or(*t, |v| self.p.vars[v as usize].ty)).collect()
             }
@@ -93,12 +111,38 @@ impl Emit {
         }
     }
 
-    /// The descriptor of the map type and the address of a key.
-    fn map_key(&mut self, map: &Expr, key: &Expr) -> (String, String, String) {
+    /// Calls a function of the runtime for a map and a key: the variant for the key type, if there
+    /// is one. Oracle: mapfast in cmd/compile/internal/walk/walk.go.
+    fn map_call(&mut self, ret: &str, f: &str, map: &Expr, key: &Expr) -> String {
         let m = self.expr(map);
         let k = self.expr(key);
-        let kp = self.spill(key.ty, &k);
-        (self.rtype(map.ty), null(&m).to_string(), kp)
+        let rt = self.rtype(map.ty);
+        let types = &self.p.types;
+        let (size, pointers) = (types.size_align(key.ty).0, types.has_pointers(key.ty));
+        let small = types.size_align(types.elem(map.ty)).0 <= 128;
+        let (suffix, arg) = match size {
+            _ if small && types.is_string(key.ty) => ("_faststr", format!("{{ptr, i64}} {k}")),
+            4 | 8 if small && self.regular_memory(key.ty) => {
+                let ptr = pointers && f == "mapassign";
+                let ll = if ptr { "ptr".to_string() } else { format!("i{}", size * 8) };
+                let v = if self.llty(key.ty) == ll {
+                    null_for(&ll, &k)
+                } else if self.llty(key.ty) == "ptr" {
+                    self.val(&format!("ptrtoint ptr {} to i64", null(&k)))
+                } else {
+                    let p = self.spill(key.ty, &k);
+                    self.val(&format!("load {ll}, ptr {p}, align {}", self.p.types.size_align(key.ty).1))
+                };
+                (if ptr { "_fast64ptr" } else if size == 4 { "_fast32" } else { "_fast64" }, format!("{ll} {v}"))
+            }
+            _ => ("", format!("ptr {}", self.spill(key.ty, &k))),
+        };
+        let call = format!("call {ret} @\"runtime.{f}{suffix}\"(ptr nest null, ptr {rt}, ptr {}, {arg})", null(&m));
+        if ret == "void" {
+            self.emit(&call);
+            return String::new();
+        }
+        self.val(&call)
     }
 
     fn stmt(&mut self, s: &Stmt) {
@@ -119,7 +163,7 @@ impl Emit {
                 let volatile = self.is_volatile(p);
                 self.store_volatile(p.ty, &v, &a, volatile);
             }
-            Stmt::Call { dsts, callee, args } => self.call(s, dsts, callee, args),
+            Stmt::Call { dsts, callee, args, .. } => self.call(s, dsts, callee, args),
             Stmt::If(c, a, b) => {
                 let c = self.cond(c);
                 let (t, f, end) = (self.new_label("then"), self.new_label("else"), self.new_label("endif"));
@@ -148,14 +192,20 @@ impl Emit {
                 self.stmts(body);
                 self.label(&format!("L{label}.brk"));
             }
+            Stmt::Inlined { func, body } => self.inlined(*func, body),
             Stmt::Break(l) => self.br(&format!("L{l}.brk")),
             Stmt::Continue(l) => self.br(&format!("L{l}.cont")),
             Stmt::Label(l) => self.label(&format!("L{l}.go")),
             Stmt::Goto(l) => self.br(&format!("L{l}.go")),
             Stmt::Return => self.br(if self.f.has_frame { "deferreturn" } else { "return" }),
-            Stmt::Defer { frame, closure, direct } => {
+            Stmt::Defer { frame, closure, direct, mem } => {
                 let c = self.expr(closure);
                 let f = self.load_var(*frame);
+                if *mem == Storage::Stack {
+                    let d = self.alloca_ll("[3 x i64]", 8);
+                    self.emit(&format!("call void @rt_defer_in(ptr {d}, ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
+                    return;
+                }
                 self.emit(&format!("call void @rt_defer(ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
             }
             Stmt::DeferCallee(c) => {
@@ -212,19 +262,13 @@ impl Emit {
                 self.emit(&format!("call void @\"runtime.closechan\"(ptr nest null, ptr {})", null(&c)));
             }
             Stmt::TypeAssert { dst, ok, x } => self.type_assert(*dst, *ok, x),
-            Stmt::MakeSlice { dst, len, cap } => {
-                let t = self.p.vars[*dst as usize].ty;
-                let rt = self.rtype(self.p.types.elem(t));
+            Stmt::MakeSlice { dst, len, cap, mem } => {
                 let (n, c) = (self.int(len), self.int(cap));
-                let out = self.alloca(t);
-                self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {c})"));
-                let v = self.take_slice(t, &out);
+                let v = self.make_slice(self.p.vars[*dst as usize].ty, &n, &c, *mem);
                 self.set_dst(Some(*dst), &v);
             }
-            Stmt::MakeMap { dst, hint } => {
-                let rt = self.rtype(self.p.vars[*dst as usize].ty);
-                let n = hint.as_ref().map_or("0".into(), |n| self.int(n));
-                let v = self.val(&format!("call ptr @\"runtime.makemap\"(ptr nest null, ptr {rt}, i64 {n}, ptr null)"));
+            Stmt::MakeMap { dst, hint, mem } => {
+                let v = self.make_map(self.p.vars[*dst as usize].ty, hint.as_ref(), *mem);
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MakeChan { dst, size } => {
@@ -234,8 +278,14 @@ impl Emit {
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MapGet { dst, ok, map, key } => {
-                let (rt, m, kp) = self.map_key(map, key);
-                let r = self.val(&format!("call {{ptr, i8}} @\"runtime.mapaccess2\"(ptr nest null, ptr {rt}, ptr {m}, ptr {kp})"));
+                let t = self.p.types.elem(map.ty);
+                if ok.is_none() && self.p.types.size_align(t).0 <= ZERO_VAL {
+                    // If the key is missing this is the address of runtime.zeroVal.
+                    let p = self.map_call("ptr", "mapaccess1", map, key);
+                    let v = self.load(t, &p);
+                    return self.set_dst(*dst, &v);
+                }
+                let r = self.map_call("{ptr, i8}", "mapaccess2", map, key);
                 let p = self.extract("{ptr, i8}", &r, 0);
                 let found = self.extract("{ptr, i8}", &r, 1);
                 let found = self.val(&format!("icmp ne i8 {found}, 0"));
@@ -257,13 +307,15 @@ impl Emit {
             }
             Stmt::MapSet { map, key, value } => {
                 let v = self.expr(value);
-                let (rt, m, kp) = self.map_key(map, key);
-                let p = self.val(&format!("call ptr @\"runtime.mapassign\"(ptr nest null, ptr {rt}, ptr {m}, ptr {kp})"));
+                let p = self.map_call("ptr", "mapassign", map, key);
                 self.store(value.ty, &v, &p);
             }
+            Stmt::MapSlot { dst, map, key } => {
+                let p = self.map_call("ptr", "mapassign", map, key);
+                self.set_dst(Some(*dst), &p);
+            }
             Stmt::MapDelete { map, key } => {
-                let (rt, m, kp) = self.map_key(map, key);
-                self.emit(&format!("call void @\"runtime.mapdelete\"(ptr nest null, ptr {rt}, ptr {m}, ptr {kp})"));
+                self.map_call("void", "mapdelete", map, key);
             }
             Stmt::Clear(x) => {
                 let v = self.expr(x);
@@ -277,7 +329,8 @@ impl Emit {
                     self.emit(&format!("call void @\"runtime.mapclear\"(ptr nest null, ptr {rt}, ptr {})", null(&v)));
                 }
             }
-            Stmt::Append { dst, slice, elems, spread } => self.append(*dst, slice, elems, spread.as_ref()),
+            Stmt::Append { dst, slice, elems, spread, mem } => self.append(*dst, slice, elems, spread.as_ref(), *mem),
+            Stmt::Extend { dst, slice, by } => self.extend_slice(*dst, slice, by),
             Stmt::KeepAlive(v) => {
                 for x in v {
                     let v = self.expr(x);
@@ -323,9 +376,20 @@ impl Emit {
                 let v = self.expr(s);
                 let (p, n) = self.parts(s.ty, &v);
                 let i = self.expr(pos);
+                let q = self.val(&format!("getelementptr i8, ptr {p}, i64 {i}"));
+                let c = self.val(&format!("load i8, ptr {q}"));
+                let c0 = self.val(&format!("zext i8 {c} to i32"));
+                let ascii = self.val(&format!("icmp ult i8 {c}, 128"));
+                let (slow, done) = (self.new_label("rune"), self.new_label("done"));
+                let from = self.f.block.clone();
+                self.cond_br(&ascii, &done, &slow);
+                self.label(&slow);
                 let r = self.val(&format!("call i64 @rt_decode_rune(ptr {p}, i64 {n}, i64 {i})"));
-                let w = self.val(&format!("lshr i64 {r}, 32"));
-                let r = self.val(&format!("trunc i64 {r} to i32"));
+                let w1 = self.val(&format!("lshr i64 {r}, 32"));
+                let r1 = self.val(&format!("trunc i64 {r} to i32"));
+                self.label(&done);
+                let w = self.val(&format!("phi i64 [1, %{from}], [{w1}, %{slow}]"));
+                let r = self.val(&format!("phi i32 [{c0}, %{from}], [{r1}, %{slow}]"));
                 self.set_dst(Some(*rune), &r);
                 self.set_dst(Some(*width), &w);
             }
@@ -371,7 +435,88 @@ impl Emit {
         self.label(&done);
     }
 
-    fn append(&mut self, dst: VarId, slice: &Expr, elems: &[Expr], spread: Option<&Expr>) {
+    /// Oracle: walkMakeSlice in cmd/compile/internal/walk/builtin.go.
+    fn make_slice(&mut self, t: Ty, n: &str, c: &str, mem: Storage) -> String {
+        let el = self.p.types.elem(t);
+        let rt = self.rtype(el);
+        let size = self.p.types.size_align(el).0;
+        // In the frame: an array of the constant size, or a small one for small sizes.
+        let fixed = c.parse::<u64>().ok();
+        let room = fixed.unwrap_or(MAX_VARIABLE / size.max(1));
+        if mem != Storage::Stack || room == 0 {
+            let out = self.alloca(t);
+            self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {c})"));
+            return self.take_slice(t, &out);
+        }
+        let array = self.p.types.mk(Kind::Array(room as i64, el));
+        let (stack, heap, done) = (self.new_label("stack"), self.new_label("heap"), self.new_label("done"));
+        let mut ok = self.val(&format!("icmp ule i64 {n}, {c}"));
+        if fixed.is_none() {
+            let small = self.val(&format!("icmp ule i64 {c}, {room}"));
+            ok = self.val(&format!("and i1 {ok}, {small}"));
+        }
+        self.cond_br(&ok, &stack, &heap);
+        self.label(&stack);
+        let p = self.object(array, mem);
+        let from = self.f.block.clone();
+        self.br(&done);
+        self.label(&heap);
+        let out = self.alloca(t);
+        self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {c})"));
+        let q = if fixed.is_some() {
+            self.term("unreachable"); // it has panicked
+            None
+        } else {
+            let v = self.take_slice(t, &out);
+            Some(self.extract(SLICE, &v, 0))
+        };
+        self.label(&done);
+        let p = match q {
+            Some(q) => self.val(&format!("phi ptr [{p}, %{from}], [{q}, %{heap}]")),
+            None => p,
+        };
+        self.aggregate(SLICE, &[("ptr", &p), ("i64", n), ("i64", c)])
+    }
+
+    /// Oracle: walkMakeMap in cmd/compile/internal/walk/builtin.go.
+    fn make_map(&mut self, t: Ty, hint: Option<&Expr>, mem: Storage) -> String {
+        let n = hint.map_or("0".into(), |n| self.int(n));
+        let small = n.parse::<i64>().map(|n| n <= GROUP_SLOTS);
+        if mem != Storage::Stack {
+            if small == Ok(true) {
+                return self.val("call ptr @\"runtime.makemap_small\"(ptr nest null)");
+            }
+            let rt = self.rtype(t);
+            return self.val(&format!("call ptr @\"runtime.makemap\"(ptr nest null, ptr {rt}, i64 {n}, ptr null)"));
+        }
+        // internal/runtime/maps.Map: used, seed, dirPtr and others.
+        let m = self.alloca_ll("[6 x i64]", 8);
+        self.clear(&m, 48);
+        if small != Ok(false) {
+            let (group, done) = (self.new_label("group"), self.new_label("done"));
+            let c = self.val(&format!("icmp sle i64 {n}, {GROUP_SLOTS}"));
+            self.cond_br(&c, &group, &done);
+            self.label(&group);
+            let Kind::Map(k, v) = *self.p.types.ukind(t) else { unreachable!() };
+            let g = self.map_group(k, v).1;
+            let g = self.object(g, mem);
+            self.emit(&format!("store i64 {CTRL_EMPTY}, ptr {g}"));
+            let dir = self.offset(&m, 16);
+            self.emit(&format!("store ptr {g}, ptr {dir}"));
+            self.label(&done);
+        }
+        if small == Ok(true) {
+            let seed = self.val("call i64 @\"runtime.rand\"(ptr nest null)");
+            let p = self.offset(&m, 8);
+            self.emit(&format!("store i64 {seed}, ptr {p}"));
+        } else {
+            let rt = self.rtype(t);
+            self.emit(&format!("call ptr @\"runtime.makemap\"(ptr nest null, ptr {rt}, i64 {n}, ptr {m})"));
+        }
+        m
+    }
+
+    fn append(&mut self, dst: VarId, slice: &Expr, elems: &[Expr], spread: Option<&Expr>, mem: Storage) {
         let t = slice.ty;
         let s = self.expr(slice);
         let el = self.p.types.elem(t);
@@ -395,6 +540,30 @@ impl Emit {
         self.cond_br(&c, &grow, &ok);
         self.label(&grow);
         let rt = self.rtype(el);
+        // The first array can be in the frame: once, and for one append per slice.
+        let room = MAX_VARIABLE / size.max(1);
+        let first = match slice.kind {
+            ExprKind::Var(v) => self.f.appended.insert(v),
+            _ => true,
+        };
+        if mem == Storage::Stack && size > 0 && room >= elems.len() as u64 && spread.is_none() && first {
+            let used = self.alloca_ll("i8", 1);
+            self.f.allocas.push_str(&format!("  store i8 0, ptr {used}\n"));
+            let (stack, heap) = (self.new_label("stack"), self.new_label("heap"));
+            let empty = self.val(&format!("icmp eq i64 {len}, 0"));
+            let u = self.val(&format!("load i8, ptr {used}"));
+            let unused = self.val(&format!("icmp eq i8 {u}, 0"));
+            let c = self.val(&format!("and i1 {empty}, {unused}"));
+            self.cond_br(&c, &stack, &heap);
+            self.label(&stack);
+            let array = self.p.types.mk(Kind::Array(room as i64, el));
+            let p = self.object(array, mem);
+            self.emit(&format!("store ptr {p}, ptr {ptr_slot}"));
+            self.emit(&format!("store i64 {room}, ptr {cap_slot}"));
+            self.emit(&format!("store i8 1, ptr {used}"));
+            self.br(&ok);
+            self.label(&heap);
+        }
         let new = self.val(&format!("call {{ptr, i64}} @rt_growslice(ptr {base}, i64 {len}, i64 {cap}, ptr {rt}, i64 {extra})"));
         let (p, c) = (self.extract("{ptr, i64}", &new, 0), self.extract("{ptr, i64}", &new, 1));
         self.emit(&format!("store ptr {p}, ptr {ptr_slot}"));
@@ -487,6 +656,40 @@ impl Emit {
         };
         self.set_dst(Some(ok), &received.unwrap_or("0".into()));
         self.set_dst(Some(chosen), &index);
+    }
+
+    fn extend_slice(&mut self, dst: VarId, slice: &Expr, by: &Expr) {
+        let t = slice.ty;
+        let s = self.expr(slice);
+        let n = self.int(by);
+        let el = self.p.types.elem(t);
+        let (size, rt) = (self.p.types.size_align(el).0, self.rtype(el));
+        let (bad, good) = (self.new_label("bad"), self.new_label("good"));
+        let c = self.val(&format!("icmp slt i64 {n}, 0"));
+        self.cond_br(&c, &bad, &good);
+        self.label(&bad);
+        let out = self.alloca(t);
+        self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {n})"));
+        self.term("unreachable"); // it has panicked
+        self.label(&good);
+        let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
+        let need = self.val(&format!("add i64 {len}, {n}"));
+        let c = self.val(&format!("icmp ugt i64 {need}, {cap}"));
+        let (grow, ok) = (self.new_label("grow"), self.new_label("ok"));
+        let from = self.f.block.clone();
+        self.cond_br(&c, &grow, &ok);
+        self.label(&grow);
+        let new = self.val(&format!("call {{ptr, i64}} @rt_growslice(ptr {base}, i64 {len}, i64 {cap}, ptr {rt}, i64 {n})"));
+        let (p1, c1) = (self.extract("{ptr, i64}", &new, 0), self.extract("{ptr, i64}", &new, 1));
+        self.label(&ok);
+        let p = self.val(&format!("phi ptr [{base}, %{from}], [{p1}, %{grow}]"));
+        let cap = self.val(&format!("phi i64 [{cap}, %{from}], [{c1}, %{grow}]"));
+        let off = self.val(&format!("mul i64 {len}, {size}"));
+        let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
+        let bytes = self.val(&format!("mul i64 {n}, {size}"));
+        self.emit(&format!("call void @llvm.memset.p0.i64(ptr {to}, i8 0, i64 {bytes}, i1 false)"));
+        let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
+        self.set_dst(Some(dst), &v);
     }
 
     fn print_text(&mut self, s: &[u8]) {

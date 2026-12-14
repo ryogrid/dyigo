@@ -21,6 +21,7 @@ const SLACK: usize = 512 << 10;
 const INITIAL: usize = 64 << 10;
 
 static mut BASE: usize = 0;
+static mut SIZE: usize = 0;
 /// Maximum number of goroutines.
 static mut MAX: usize = 0;
 
@@ -33,7 +34,7 @@ pub unsafe fn init() {
             libc::madvise(p, size, libc::MADV_DONTDUMP);
             // A huge page for each stack would be too much.
             libc::madvise(p, size, libc::MADV_NOHUGEPAGE);
-            BASE = p as usize;
+            (BASE, SIZE) = (p as usize, size);
             MAX = if size <= LARGE * NLARGE { size / LARGE } else { NLARGE + (size - LARGE * NLARGE) / SMALL };
             return;
         }
@@ -45,6 +46,11 @@ pub unsafe fn init() {
 }
 pub unsafe fn max() -> usize {
     MAX
+}
+/// Is the address in the stack of any goroutine, or in the one in use?
+pub unsafe fn contains(p: usize) -> bool {
+    let g = getg();
+    p.wrapping_sub(BASE) < SIZE || !g.is_null() && ((*g).stack.lo..(*g).stack.hi).contains(&p)
 }
 
 /// The stack of the goroutine with index `i` in the list of all goroutines, which keeps it for ever.

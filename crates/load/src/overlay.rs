@@ -1,5 +1,6 @@
 //! The overlay adapts packages of the standard library to dyigo without copies of
-//! whole files. For a package with import path p:
+//! whole files, and packages of other modules that contain assembly. For a package with
+//! import path p (without vendor/):
 //!
 //! - a file in overlay/p is added, or replaces the original of the same name;
 //! - a declaration in such a file replaces those of the same name in the
@@ -11,7 +12,7 @@
 //!   distribution, in place of a file that is generated when that is built.
 
 use dyigo_syntax::ast::{Decl, Expr, ExprKind, File};
-use std::collections::{HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
 use std::path::Path;
 
 #[derive(Clone, Default)]
@@ -29,7 +30,7 @@ pub struct Rules(HashMap<String, Rule>);
 impl Rules {
     pub fn read(path: &Path) -> Result<Rules, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut rules = HashMap::new();
+        let mut rules = HashMap::default();
         for line in text.lines().map(|l| l.split('#').next().unwrap().trim()).filter(|l| !l.is_empty()) {
             let (pkg, words) = line.split_once(':').ok_or_else(|| format!("{}: malformed line {line:?}", path.display()))?;
             let mut rule = Rule::default();

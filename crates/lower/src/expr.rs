@@ -238,7 +238,7 @@ impl Lower<'_> {
             Kind::Map(k, v) => {
                 let m = self.dst(t);
                 let hint = Some(TE::int(Basic::Int.ty(), elems.len() as i64));
-                self.push(Stmt::MakeMap { dst: m, hint });
+                self.push(Stmt::MakeMap { dst: m, hint, mem: Storage::Heap });
                 for e in elems {
                     let key = self.expr_as(e.key.as_ref().unwrap(), k);
                     let value = self.expr_as(&e.value, v);

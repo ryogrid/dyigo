@@ -17,7 +17,7 @@ use dyigo_syntax::{Error, Pos};
 use dyigo_tir::*;
 use dyigo_types2 as t2;
 use dyigo_types2::{Checker, ObjId, ObjKind};
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 use std::rc::Rc;
 
 /// A checked package, as input of the lowering.
@@ -79,6 +79,8 @@ pub(crate) struct FuncCtx {
     real: usize,
     targets: Vec<Target>,
     labels: HashMap<String, LabelId>,
+    /// The number of loops around the current point.
+    depth: u32,
     /// File version before 1.22: loop variables are shared by all iterations.
     old_loops: bool,
 }
@@ -86,7 +88,7 @@ pub(crate) struct FuncCtx {
 pub struct Lower<'a> {
     c: &'a mut Checker,
     /// Functions without body that code generation implements.
-    known: &'a std::collections::HashSet<String>,
+    known: &'a dyigo_syntax::hash::HashSet<String>,
     p: Program,
     errors: Vec<Error>,
     env: Rc<Env>,
@@ -125,6 +127,8 @@ pub struct Lower<'a> {
     fx: Vec<FuncCtx>,
     /// Variables of the outermost function and its closures.
     vars: HashMap<ObjId, VarId>,
+    /// For each variable, the `FuncCtx::depth` of its declaration.
+    var_depths: Vec<u32>,
     /// Position of the statement or expression being lowered.
     at: Pos,
     next_label: LabelId,
@@ -135,14 +139,18 @@ struct GoFile {
     old_loops: bool,
 }
 
-/// Lowers a program. `packages` are in dependency order; the last one is main.
-pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::HashSet<String>) -> Result<Program, Vec<Error>> {
+/// Lowers a program. `packages` are in dependency order; the last one is main, or a `library`
+/// of which all functions are wanted.
+pub fn lower(c: &mut Checker, packages: &[Package], known: &dyigo_syntax::hash::HashSet<String>, library: bool) -> Result<Program, Vec<Error>> {
     let mut l = Lower {
-        c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
-        named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, decls: HashMap::new(), init_numbers: HashMap::new(), instances: HashMap::new(), queue: vec![],
-        globals: HashMap::new(), iface_queue: vec![], type_gens: HashMap::new(), live: Default::default(), direct_methods: HashMap::new(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), at: 0, next_label: 0,
+        c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::default(), type_cache: HashMap::default(),
+        named: HashMap::default(), named_info: vec![], symbols: HashMap::default(), closure_counts: HashMap::default(), package_order: HashMap::default(), statics: 0, decls: HashMap::default(), init_numbers: HashMap::default(), instances: HashMap::default(), queue: vec![],
+        globals: HashMap::default(), iface_queue: vec![], type_gens: HashMap::default(), live: Default::default(), direct_methods: HashMap::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::default(), var_depths: vec![], at: 0, next_label: 0,
     };
-    l.program(packages);
+    l.program(packages, library);
+    if library {
+        l.errors.clear(); // functions that only compilers implement
+    }
     if l.errors.is_empty() { Ok(l.p) } else { Err(l.errors) }
 }
 
@@ -154,7 +162,7 @@ impl Lower<'_> {
         }
     }
 
-    fn program(&mut self, packages: &[Package]) {
+    fn program(&mut self, packages: &[Package], library: bool) {
         for p in packages {
             let mut inits = 0..;
             for f in &p.files {
@@ -191,14 +199,25 @@ impl Lower<'_> {
         self.enter(start, false);
         for f in inits {
             self.p.funcs[f as usize].noinline = true;
-            self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![] });
+            self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![], link: Link::Known });
         }
         let main = packages.last().expect("no packages");
-        let scope = self.c.package(main.id).scope;
-        let m = self.c.scope_lookup(scope, "main");
-        let m = self.func_instance(m, vec![]);
-        self.p.funcs[m as usize].noinline = true;
-        self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(m), args: vec![] });
+        if library {
+            for d in main.files.iter().flat_map(|f| &f.decls) {
+                let ast::Decl::Func(d) = d else { continue };
+                let Some(o) = self.c.info.defs.get(&d.name.pos).copied() else { continue };
+                let sig = self.c.sig(self.c.obj_type(o));
+                if sig.rparams.len() + sig.tparams.len() == 0 && d.body.is_some() {
+                    self.func_instance(o, vec![]);
+                }
+            }
+        } else {
+            let scope = self.c.package(main.id).scope;
+            let m = self.c.scope_lookup(scope, "main");
+            let m = self.func_instance(m, vec![]);
+            self.p.funcs[m as usize].noinline = true;
+            self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(m), args: vec![], link: Link::Known });
+        }
         self.leave();
 
         // Functions reachable from there, and methods reachable through interfaces.
@@ -223,7 +242,7 @@ impl Lower<'_> {
         };
         let mut types: Vec<_> = self.c.info.defs.iter().filter(|d| local(d.1)).map(|(pos, o)| (*pos, *o)).collect();
         types.sort();
-        let mut next: HashMap<t2::PkgId, u32> = HashMap::new();
+        let mut next: HashMap<t2::PkgId, u32> = HashMap::default();
         for (_, o) in types {
             let n = next.entry(self.c.obj(o).pkg).or_default();
             *n += 1;
@@ -415,7 +434,7 @@ impl Lower<'_> {
     }
 
     pub(crate) fn enter(&mut self, id: FuncId, old_loops: bool) {
-        self.fx.push(FuncCtx { id, blocks: vec![vec![]], at: 0, range: None, real: self.fx.len(), targets: vec![], labels: HashMap::new(), old_loops });
+        self.fx.push(FuncCtx { id, blocks: vec![vec![]], at: 0, range: None, real: self.fx.len(), targets: vec![], labels: HashMap::default(), depth: 0, old_loops });
     }
     pub(crate) fn leave(&mut self) {
         let mut f = self.fx.pop().unwrap();
@@ -443,6 +462,8 @@ impl Lower<'_> {
         self.p.funcs[id as usize].c_frame = self.links.c_frames.contains(&d.pos);
         self.p.funcs[id as usize].noinline |= self.links.noinline.contains(&d.pos);
         self.p.funcs[id as usize].nosplit = self.links.nosplit.contains(&d.pos);
+        self.p.funcs[id as usize].noescape = self.links.noescape.contains(&d.pos);
+        self.p.funcs[id as usize].uintptr_escapes = self.links.uintptr_escapes.contains(&d.pos);
         self.p.funcs[id as usize].end = d.body.as_ref().map_or(d.pos, |b| b.end);
         self.at = d.pos;
         self.enter(id, gf.old_loops);
@@ -530,12 +551,22 @@ impl Lower<'_> {
 
     pub(crate) fn new_var(&mut self, name: &str, ty: Ty) -> VarId {
         let owner = self.cur();
-        self.p.vars.push(Var { name: name.into(), ty, owner, addr_taken: false, captured: false, reassigned: false });
+        self.p.vars.push(Var { name: name.into(), ty, owner, addr_taken: false, captured: false, reassigned: false, changed: false, heap: false });
+        self.var_depths.push(self.fx.last().map_or(0, |f| f.depth));
         self.p.vars.len() as VarId - 1
     }
     /// A reference to a variable, capturing it if it belongs to an enclosing function.
     pub(crate) fn var(&mut self, v: VarId) -> TE {
         let owner = self.p.vars[v as usize].owner;
+        if owner != self.cur() && !self.p.vars[v as usize].captured {
+            // Assignments before the first capture do not matter, unless the code can run again.
+            // Oracle: OCLOSURE in cmd/compile/internal/escape/expr.go, flowClosure.
+            if let Some(f) = self.fx.iter().find(|f| f.id == owner) {
+                let x = &mut self.p.vars[v as usize];
+                x.changed &= f.depth != self.var_depths[v as usize] || !f.labels.is_empty();
+                x.changed |= self.p.types.size_align(x.ty).0 > 128;
+            }
+        }
         for f in self.fx.iter().rev().take_while(|f| f.id != owner) {
             self.p.vars[v as usize].captured = true;
             let caps = &mut self.p.funcs[f.id as usize].captures;
@@ -545,9 +576,13 @@ impl Lower<'_> {
         }
         TE::new(self.p.vars[v as usize].ty, ExprKind::Var(v))
     }
-    pub(crate) fn set_var(&mut self, v: VarId, e: TE) {
+    pub(crate) fn reassigned(&mut self, v: VarId) {
         self.p.vars[v as usize].reassigned = true;
+        self.p.vars[v as usize].changed = true;
+    }
+    pub(crate) fn set_var(&mut self, v: VarId, e: TE) {
         let place = self.var(v);
+        self.reassigned(v);
         self.push(Stmt::Assign(Some(place), e));
     }
     /// A temporary that a single statement writes as its destination.

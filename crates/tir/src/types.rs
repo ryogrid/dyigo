@@ -1,7 +1,7 @@
 //! Concrete interned types: identity is index equality (named types are nominal).
 
 use dyigo_syntax::scanner::quote;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 pub type Ty = u32;
 
@@ -126,7 +126,7 @@ impl Default for Types {
 
 impl Types {
     pub fn new() -> Types {
-        let mut t = Types { kinds: vec![], index: HashMap::new(), named: vec![], packages: HashMap::new() };
+        let mut t = Types { kinds: vec![], index: HashMap::default(), named: vec![], packages: HashMap::default() };
         t.mk(Kind::Invalid);
         for (b, _) in BASICS {
             assert_eq!(t.mk(Kind::Basic(b)), b.ty());

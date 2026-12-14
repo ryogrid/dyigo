@@ -1,0 +1,8 @@
+[package]
+name = "dyigo-escape"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+dyigo-tir = { path = "../tir" }

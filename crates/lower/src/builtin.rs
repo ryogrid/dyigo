@@ -22,6 +22,16 @@ impl Lower<'_> {
         match b {
             B::Append if spread => {
                 let slice = self.expr_as(&args[0], rt.unwrap());
+                if let A::Call { fun, args: make, .. } = &unparen(&args[1]).kind {
+                    // Oracle: extendSlice in cmd/compile/internal/walk/assign.go.
+                    if make.len() == 2 && self.builtin_of(fun) == Some(B::Make) {
+                        let slice = self.temp(slice);
+                        let by = self.size_arg(&make[1]);
+                        let dst = self.dst(slice.ty);
+                        self.push(Stmt::Extend { dst, slice, by });
+                        return Some(self.var(dst));
+                    }
+                }
                 let from = self.expr(&args[1]);
                 let from = self.convert_nil(from, rt.unwrap());
                 return Some(self.append(slice, vec![], Some(from)));
@@ -35,9 +45,9 @@ impl Lower<'_> {
                         let len = sizes.next().unwrap();
                         let len = self.temp(len);
                         let cap = sizes.next().unwrap_or_else(|| len.clone());
-                        Stmt::MakeSlice { dst, len, cap }
+                        Stmt::MakeSlice { dst, len, cap, mem: Storage::Heap }
                     }
-                    Kind::Map(..) => Stmt::MakeMap { dst, hint: sizes.next() },
+                    Kind::Map(..) => Stmt::MakeMap { dst, hint: sizes.next(), mem: Storage::Heap },
                     Kind::Chan(..) => Stmt::MakeChan { dst, size: sizes.next() },
                     k => unreachable!("make of {k:?}"),
                 };
@@ -140,7 +150,7 @@ impl Lower<'_> {
 
     fn append(&mut self, slice: TE, elems: Vec<TE>, spread: Option<TE>) -> TE {
         let dst = self.dst(slice.ty);
-        self.push(Stmt::Append { dst, slice, elems, spread });
+        self.push(Stmt::Append { dst, slice, elems, spread, mem: Storage::Heap });
         self.var(dst)
     }
 

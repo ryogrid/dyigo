@@ -12,8 +12,10 @@
 #![allow(non_upper_case_globals)]
 
 pub mod asm;
+pub mod bytealg;
 pub mod cgo;
 pub mod gc;
+pub mod iface;
 pub mod lock;
 pub mod netpoll;
 pub mod os;

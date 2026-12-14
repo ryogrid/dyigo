@@ -7,27 +7,7 @@
 //! the call.
 
 use dyigo_tir::*;
-use std::collections::{HashMap, HashSet};
-
-/// The functions that call runtime.GC, by static calls.
-pub fn collecting(funcs: &[Func]) -> HashSet<FuncId> {
-    let mut callers: HashMap<FuncId, Vec<FuncId>> = HashMap::new();
-    for (i, f) in funcs.iter().enumerate() {
-        walk(&f.body, &mut |s| {
-            if let Stmt::Call { callee: Callee::Static(c), .. } = s {
-                callers.entry(*c).or_default().push(i as FuncId);
-            }
-        });
-    }
-    let mut queue: Vec<_> = funcs.iter().position(|f| f.symbol == "runtime.GC").into_iter().map(|i| i as FuncId).collect();
-    let mut found = HashSet::new();
-    while let Some(f) = queue.pop() {
-        if found.insert(f) {
-            queue.extend(callers.get(&f).into_iter().flatten());
-        }
-    }
-    found
-}
+use dyigo_syntax::hash::{HashMap, HashSet};
 
 #[derive(Default)]
 struct Uses {
@@ -56,7 +36,7 @@ pub fn dead_variables(p: &Program, f: &Func, collecting: &HashSet<FuncId>) -> Op
     let vars: HashSet<VarId> = u.uses.keys().chain(u.declared.keys()).chain(&f.params).copied().collect();
     let keep = |v: &VarId| f.results.contains(v) || f.captures.contains(v) || f.frame == Some(*v) || f.token == Some(*v);
     let none = vec![];
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (call, at) in &u.calls {
         let dead = |v: &VarId| {
             let uses = u.uses.get(v).unwrap_or(&none);
@@ -77,10 +57,10 @@ impl Uses {
     fn stmts(&mut self, p: &Program, list: &[Stmt], collecting: &HashSet<FuncId>) {
         for s in list {
             self.at += 1;
-            let boxed = |v: VarId| p.vars[v as usize].boxed();
-            each_expr(s, &mut |e| match (s, &e.kind) {
+            let by_ref = |v: VarId| p.vars[v as usize].by_ref();
+            s.exprs(&mut |e| match (s, &e.kind) {
                 // Only overwritten.
-                (Stmt::Assign(Some(place), _), ExprKind::Var(v)) if std::ptr::eq(place, e) && !boxed(*v) => {}
+                (Stmt::Assign(Some(place), _), ExprKind::Var(v)) if std::ptr::eq(place, e) && !by_ref(*v) => {}
                 _ => self.expr(p, e),
             });
             if let Stmt::Declare(v, _) = s {
@@ -91,9 +71,9 @@ impl Uses {
                 Stmt::Goto(l) => self.gotos.push((*l, self.at)),
                 _ => {}
             }
-            each_dst(s, &mut |v| {
+            s.dsts(&mut |v| {
                 self.declared.entry(v).or_default().push(self.at);
-                if boxed(v) {
+                if by_ref(v) {
                     self.uses.entry(v).or_default().push(self.at);
                 }
             });
@@ -116,7 +96,7 @@ impl Uses {
                     self.stmts(p, post, collecting);
                     self.loops.push((start, self.at));
                 }
-                Stmt::Block { body, .. } => self.stmts(p, body, collecting),
+                Stmt::Block { body, .. } | Stmt::Inlined { body, .. } => self.stmts(p, body, collecting),
                 _ => {}
             }
         }
@@ -132,111 +112,6 @@ impl Uses {
             _ => {}
         }
         e.children(&mut |x| self.expr(p, x));
-    }
-}
-
-fn walk(list: &[Stmt], f: &mut dyn FnMut(&Stmt)) {
-    for s in list {
-        f(s);
-        match s {
-            Stmt::If(_, a, b) => {
-                walk(a, f);
-                walk(b, f);
-            }
-            Stmt::Loop { body, post, .. } => {
-                walk(body, f);
-                walk(post, f);
-            }
-            Stmt::Block { body, .. } => walk(body, f),
-            _ => {}
-        }
-    }
-}
-
-/// The expressions of a statement itself.
-fn each_expr(s: &Stmt, f: &mut dyn FnMut(&Expr)) {
-    let callee = |c: &Callee, f: &mut dyn FnMut(&Expr)| if let Callee::Value(e) | Callee::Method(e, _) = c { f(e) };
-    match s {
-        Stmt::At(_) | Stmt::Loop { .. } | Stmt::Block { .. } | Stmt::Break(_) | Stmt::Continue(_) | Stmt::Label(_) | Stmt::Goto(_)
-        | Stmt::Return | Stmt::Recover { .. } | Stmt::MapIterNext { .. } => {}
-        Stmt::Declare(_, e) | Stmt::If(e, ..) | Stmt::Go(e) | Stmt::Panic(e) | Stmt::Close(e) | Stmt::Clear(e) | Stmt::PanicRangeState(e) => f(e),
-        Stmt::Defer { closure, .. } => f(closure),
-        Stmt::Assign(place, e) => {
-            place.iter().for_each(&mut *f);
-            f(e);
-        }
-        Stmt::Call { callee: c, args, .. } => {
-            args.iter().for_each(&mut *f);
-            callee(c, f);
-        }
-        Stmt::DeferCallee(c) => callee(c, f),
-        Stmt::Print { args, .. } | Stmt::KeepAlive(args) => args.iter().for_each(f),
-        Stmt::Send(a, b) => {
-            f(a);
-            f(b);
-        }
-        Stmt::Recv { chan, .. } => f(chan),
-        Stmt::Select { cases, .. } => {
-            for c in cases {
-                f(&c.chan);
-                c.send.iter().for_each(&mut *f);
-            }
-        }
-        Stmt::TypeAssert { x, .. } => f(x),
-        Stmt::MakeSlice { len, cap, .. } => {
-            f(len);
-            f(cap);
-        }
-        Stmt::MakeMap { hint, .. } => hint.iter().for_each(f),
-        Stmt::MakeChan { size, .. } => size.iter().for_each(f),
-        Stmt::MapGet { map, key, .. } | Stmt::MapDelete { map, key } => {
-            f(map);
-            f(key);
-        }
-        Stmt::MapSet { map, key, value } => {
-            f(map);
-            f(key);
-            f(value);
-        }
-        Stmt::Append { slice, elems, spread, .. } => {
-            f(slice);
-            elems.iter().for_each(&mut *f);
-            spread.iter().for_each(f);
-        }
-        Stmt::Copy { to, from, .. } => {
-            f(to);
-            f(from);
-        }
-        Stmt::MapIterInit { map, .. } => f(map),
-        Stmt::DecodeRune { s, pos, .. } => {
-            f(s);
-            f(pos);
-        }
-    }
-}
-
-/// Variables that a statement sets.
-fn each_dst(s: &Stmt, f: &mut dyn FnMut(VarId)) {
-    match s {
-        Stmt::Call { dsts, .. } => dsts.iter().flatten().for_each(|v| f(*v)),
-        Stmt::Recv { dst, ok, .. } | Stmt::TypeAssert { dst, ok, .. } | Stmt::MapGet { dst, ok, .. } => dst.iter().chain(ok).for_each(|v| f(*v)),
-        Stmt::Recover { dst, .. } | Stmt::Copy { dst, .. } => dst.iter().for_each(|v| f(*v)),
-        Stmt::Select { cases, chosen, ok, .. } => {
-            cases.iter().filter_map(|c| c.dst).for_each(&mut *f);
-            f(*chosen);
-            f(*ok);
-        }
-        Stmt::MakeSlice { dst, .. } | Stmt::MakeMap { dst, .. } | Stmt::MakeChan { dst, .. } | Stmt::Append { dst, .. } => f(*dst),
-        Stmt::MapIterInit { it, .. } => f(*it),
-        Stmt::MapIterNext { more, key, value, .. } => {
-            f(*more);
-            key.iter().chain(value).for_each(|v| f(*v));
-        }
-        Stmt::DecodeRune { rune, width, .. } => {
-            f(*rune);
-            f(*width);
-        }
-        _ => {}
     }
 }
 

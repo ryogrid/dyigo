@@ -12,6 +12,7 @@ extern "C" {
     fn LLVMParseCommandLineOptions(argc: c_int, argv: *const *const c_char, overview: *const c_char);
     fn LLVMContextCreate() -> Ref;
     fn LLVMContextDispose(c: Ref);
+    fn LLVMContextSetDiscardValueNames(c: Ref, discard: c_int);
     fn LLVMCreateMemoryBufferWithMemoryRangeCopy(data: *const c_char, len: usize, name: *const c_char) -> Ref;
     fn LLVMParseIRInContext(ctx: Ref, buf: Ref, module: *mut Ref, msg: *mut *mut c_char) -> c_int;
     fn LLVMVerifyModule(m: Ref, action: c_int, msg: *mut *mut c_char) -> c_int;
@@ -99,6 +100,9 @@ pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: b
             return Err(format!("invalid IR: {}", take_message(msg)));
         }
         let module = Guard::new(module, LLVMDisposeModule);
+        if !print {
+            LLVMContextSetDiscardValueNames(ctx.get(), 1); // those of new values
+        }
         let failed = LLVMVerifyModule(module.get(), 2, &mut msg) != 0;
         let text = take_message(msg); // always allocated by the verifier
         if failed {

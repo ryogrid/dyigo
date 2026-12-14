@@ -24,6 +24,10 @@ A **minimal cgo path** (calling a C function, no callbacks) is
 tried at the end of M3, because it validates D9 early; its cost was small while
 `cgocall` could simply call C on the thread's own stack.
 
+**Priority** (decided after M3): M4 and M5 are merged when they work, even where targets are not
+reached; `TODO.md` says how to resume. Then goopg has to compile and run (modules, crypto,
+`golang.org/x/sys/unix`), and M6 follows. Speed is measured on goopg.
+
 ## Way of working
 
 1. Take the first unchecked item in `TODO.md`. Split it if it exceeds a day.

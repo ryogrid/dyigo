@@ -44,7 +44,7 @@ fn go_list(pkg: &str) -> Option<BTreeSet<String>> {
         return None;
     }
     let out = Command::new(goroot.join("bin/go"))
-        .args(["list", "-deps", "-f", "{{.ImportPath}} {{.GoFiles}} {{.SFiles}}", pkg])
+        .args(["list", "-tags", "purego", "-deps", "-f", "{{.ImportPath}} {{.GoFiles}} {{.SFiles}}", pkg])
         .envs([("GOTOOLCHAIN", "local"), ("GOFLAGS", "-mod=mod"), ("CGO_ENABLED", "0"), ("GOENV", "off")])
         .output()
         .unwrap();

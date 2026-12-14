@@ -14,9 +14,11 @@ func rt_alloc(size uintptr, noscan bool) unsafe.Pointer
 func rt_persistentalloc(size, align uintptr) unsafe.Pointer
 
 //go:linkname rt_object rt_object
+//go:noescape
 func rt_object(p unsafe.Pointer) (base, size uintptr)
 
 //go:linkname rt_is_static rt_is_static
+//go:noescape
 func rt_is_static(p unsafe.Pointer) bool
 
 // rt_crashing has the output of the current goroutine from now on also go to the descriptor
@@ -38,9 +40,11 @@ func rt_abort()
 func rt_breakpoint()
 
 //go:linkname rt_write rt_write
+//go:noescape
 func rt_write(fd uintptr, p unsafe.Pointer, n int32) int32
 
 //go:linkname rt_read rt_read
+//go:noescape
 func rt_read(fd int32, p unsafe.Pointer, n int32) int32
 
 //go:linkname rt_nanotime rt_nanotime
@@ -50,6 +54,7 @@ func rt_nanotime() int64
 func rt_walltime() (sec, nsec int64)
 
 //go:linkname rt_getrandom rt_getrandom
+//go:noescape
 func rt_getrandom(p unsafe.Pointer, n uintptr) int
 
 //go:linkname rt_numcpu rt_numcpu
@@ -209,6 +214,7 @@ func rt_gc_limit(limit uintptr)
 func rt_gc_release()
 
 //go:linkname rt_memstats rt_memstats
+//go:noescape
 func rt_memstats(s *rtMemStats)
 
 //go:linkname rt_special_add rt_special_add
@@ -261,9 +267,11 @@ func rt_cgo_init(extraMInUse *atomic.Uint32)
 func rt_setenv(k, v unsafe.Pointer)
 
 //go:linkname rt_is_global rt_is_global
+//go:noescape
 func rt_is_global(p unsafe.Pointer) bool
 
 //go:linkname rt_object_noscan rt_object_noscan
+//go:noescape
 func rt_object_noscan(p unsafe.Pointer) bool
 
 // Panics, functions and tracebacks.
@@ -278,15 +286,18 @@ func rt_current_panic() *_panic
 func rt_signal_info() *signalInfo
 
 //go:linkname rt_callers rt_callers
+//go:noescape
 func rt_callers(skip int, pcs *uintptr, max int) int
 
 //go:linkname rt_pc_frames rt_pc_frames
 func rt_pc_frames(pc uintptr) (p *frameInfo, n int)
 
 //go:linkname rt_traceback_init rt_traceback_init
+//go:noescape
 func rt_traceback_init(s *tracebackSettings, runningPanicDefers *atomic.Uint32)
 
 //go:linkname rt_traceback rt_traceback
+//go:noescape
 func rt_traceback(buf *byte, max int, skip int, mode int) int
 
 //go:linkname rt_outer_pc rt_outer_pc

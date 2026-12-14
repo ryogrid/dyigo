@@ -24,29 +24,84 @@ are not counted; `tests/expected-std.txt` lists those that pass.
 
 | Packages | Number | Pass | Fail |
 |---|---|---|---|
-| `errors`, `cmp`, `maps`, `slices`, `sort`, `strconv`, `unicode/...`, `iter`, `unique`, `weak` | 12 | 379 | 9 |
-| `strings`, `bytes`, `bufio`, `container/...`, `index/suffixarray`, `text/...`, `regexp/...`, `html/...` | 14 | 658 | 13 |
-| `math/...` | 6 | 458 | 1 |
-| `sync/...`, `context`, `time`, `runtime/debug` | 5 | 377 | 5 |
-| `io/...`, `os/...`, `path/...`, `syscall`, `net`, `embed/...` | 13 | 814 | 6 |
-| `fmt`, `flag`, `log/...`, `expvar`, `testing/...` | 14 | 329 | 9 |
-| `encoding/...`, `hash/...`, `compress/...`, `archive/...`, `image/...`, `mime/...`, `database/sql` | 30 | 651 | 4 |
+| `errors`, `cmp`, `maps`, `slices`, `sort`, `strconv`, `unicode/...`, `iter`, `unique`, `weak` | 12 | 387 | 1 |
+| `strings`, `bytes`, `bufio`, `container/...`, `index/suffixarray`, `text/...`, `regexp/...`, `html/...` | 15 | 724 | 0 |
+| `math/...` | 6 | 459 | 0 |
+| `sync/...`, `context`, `time`, `runtime/debug` | 5 | 382 | 0 |
+| `io/...`, `os/...`, `path/...`, `syscall`, `net`, `embed/...` | 12 | 819 | 1 |
+| `fmt`, `flag`, `log/...`, `expvar`, `testing/...` | 14 | 338 | 0 |
+| `encoding/...`, `hash/...`, `compress/...`, `archive/...`, `image/...`, `mime/...`, `database/sql` | 34 | 999 | 0 |
+| `reflect` | 1 | 220 | 0 |
 | `go/...` | 16 | 375 | 0 |
 | `internal/...` without `coverage` and `fuzz` | 37 | 258 | 1 |
 | `runtime`, the test files listed in `overlay/MANIFEST` | 1 | 152 | 20 |
 | Total | 148 | 4451 | 68 |
+| `internal/...` without `coverage` and `fuzz` | 37 | 282 | 0 |
+| Total | 152 | 4985 | 2 |
 
-`text/template`, `encoding/{json,gob,xml,binary}`, `reflect` and `internal/reflectlite` are not in
-the table. Causes of the failures:
+Causes of the failures:
 
-- 45 count allocations, which needs escape analysis (M4).
-- `unique.TestHandle` and `TestNestedHandle`: temporaries on the stack keep objects alive, since
-  stacks are scanned conservatively.
+- `unique.TestNestedHandle`: temporaries on the stack keep objects alive, since stacks are scanned
+  conservatively.
 - `os/signal.TestSignalTrace`: there is no execution tracer.
 - `runtime`: 11 need profiles or the tracer, 4 the rest of the cgo contract (M7), one escape analysis, and
   `TestCgoCallbackX15`, `TestFakeTime`, `TestRuntimePanic` and `TestBadTraceback` are about gc's own means.
 
 The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
+
+### Speed
+
+Milliseconds, the best of 14 runs taken in turn: `tests/bench/mix.go` and `library.go`. "M3" is
+the compiler before escape analysis.
+
+| Program | M3 | dyigo | gc |
+|---|---|---|---|
+| fib | 346 | 346 | 348 |
+| matmul | 39.0 | 39.0 | 41.0 |
+| tree | 322 | 319 | 148 |
+| map | 581 | 336 | 358 |
+| sort | 204 | 150 | 154 |
+| strings | 222 | 189 | 124 |
+| chan | 93.0 | 75.0 | 34.0 |
+| marshal | 29.6 | 15.2 | 16.3 |
+| unmarshal | 41.6 | 21.3 | 22.7 |
+| regexp | 3.6 | 3.0 | 3.0 |
+| heap | 15.8 | 15.9 | 16.1 |
+| list | 6.1 | 6.1 | 3.2 |
+| words | 5.2 | 0.9 | 0.9 |
+| sortslice | 2.0 | 2.0 | 2.3 |
+| sprintf | 21.3 | 13.5 | 12.7 |
+| buffer | 2.3 | 2.0 | 1.6 |
+| split | 1.3 | 0.8 | 0.9 |
+
+`tree` and `list` are the allocator, `chan` the scheduler; a part of `strings` is `sync.Pool`.
+
+Official benchmarks with `-cpu 1`, the best of 4 runs taken in turn: the geometric mean of the
+time relative to gc, and the sum of allocations per operation.
+
+| Package | Benchmarks | Time / gc | Allocations, dyigo / gc |
+|---|---|---|---|
+| `sort` | 29 | 0.88 | 56 / 56 |
+| `strconv` | 6 | 1.17 | 5 / 5 |
+| `encoding/json` | 23 | 0.91 | 155724 / 156084 |
+| `regexp` | 58 | 1.04 | 26 / 27 |
+| `container/heap` | 1 | 0.85 | 0 / 0 |
+| `encoding/binary` | 50 | 0.54 | 29 / 29 |
+| `fmt` | 25 | 1.08 | 6426 / 4816 |
+| `strings` | 332 | 1.41 | 296 / 296 |
+| `bytes` | 269 | 0.93 | 167 / 167 |
+
+In `strings`, `RepeatLarge` is up to 12 times slower: large objects always get fresh pages.
+
+Seconds to build a program, with an empty cache and with all objects in it, 16 threads:
+
+| Imports | M3 | dyigo | dyigo, release build |
+|---|---|---|---|
+| `fmt` | 2.1 / 0.65 | 2.0 / 0.62 | 2.0 / 0.52 |
+| `fmt`, `net/http` | 11.9 / 2.8 | 11.9 / 2.7 | 11.1 / 2.2 |
+
+A program with `fmt`, `sort`, `strings` and `encoding/json` built after one with `fmt` finds 16 of
+its 59 modules in the cache (M3: 30 of 80), and compiles 43 instead of 50.
 
 ## M0 Foundation
 
@@ -123,12 +178,51 @@ Left over, without a failing test:
 
 ## M4 Quality of code
 
-Runs in parallel with M5.
+Runs in parallel with M5. Part 1 (escape analysis, allocation, speed) is done as far as listed here.
 
-- [ ] Port escape analysis
-- [ ] Benchmarks against gc; bounds check elimination
-- [ ] DWARF
-- [ ] `net`, `crypto/*`, `net/http`
+- [x] Port escape analysis (`crates/escape`); inlining and devirtualisation before it (`crates/inline`)
+- [x] Map functions by key type, inline comparisons, temporary strings without copies
+- [x] Compare benchmarks with gc (tables above)
+- [ ] DWARF for debuggers
+- [ ] `crypto/*`, `net/http`: run their tests
+
+Open items of part 1, with the places they belong to:
+
+- [ ] Allocation is the largest cost left (`tree`, `list`): `alloc_raw` in `crates/rt/src/gc.rs`. Then
+      `sync.Pool` (`rt_proc_pin`) and large objects, which always get fresh pages (`RepeatLarge`)
+- [ ] Optimisations that gc leaves out: nothing has been tried yet of a larger inlining budget
+      (`MAX_COST` in `crates/inline`), other pass pipelines or processor features (`crates/llvm`),
+      link-time optimisation, profiles
+- [ ] `fixedbugs/issue46725.go`: LLVM keeps a large result of a `//go:noinline` function in a slot of
+      the frame, which the conservative scan sees. It passed while `//go:noinline` was ignored. See
+      `clear_dead` in `crates/emit/src/lib.rs`
+- [ ] `fmt` allocates a third more than gc in `BenchmarkScanRecursiveInt`; not examined
+- [ ] `bytes.Index` and `Count` use SSE2 only, gc AVX2 (`crates/rt/src/bytealg.rs`)
+- [ ] Compile time: code generation from TIR is a third of a build with all objects in the cache, and
+      sequential (`Emit::program`); only putting modules together is parallel
+- [ ] The cache: a package's module contains only the functions that a program reaches, so few modules
+      are the same in two programs
+
+Tried without gain: telling LLVM with `llvm.assume` that lengths are not negative (1 % more compile time,
+no change in loops with checks of bounds, which LLVM removes by itself).
+
+Known deviations from gc:
+
+- `move2heap` is not ported: an appended slice that escapes in the end is on the heap from the start.
+- `s := string(b); m[s]` copies; `m[string(b)]` does not.
+- The inliner's costs are those of gc only approximately: of 926 functions in 17 packages that gc
+  inlines, 106 were too expensive here, and 31 others are inlined only here. Closures are not inlined
+  into their callers by us, only by LLVM. There are no heuristics by call site (`inlheur`).
+- Functions that reach `runtime.GC` by static calls have no objects on the stack.
+- `tools/compare-escape.py` over some 40 packages: 7272 allocations, 3 of which are on the stack
+  only here and none only with gc; 11675 parameters, 50 of which escape less here and 23 more. Those
+  that escape less are of kinds that were examined (contents of maps, comparison of strings in Go
+  instead of assembly, monomorphic generic code, the overlay); the 23 were not looked at one by one.
+
+How it was validated beyond the tests: a temporary check in `Heap::drain` that no object on the heap
+holds an address of a stack, with a collection at every allocation for 1143 tests of `test/`, and with
+`GOGC=1` for the library. It found only wait queues, defer records and padding. It is worth repeating
+after changes of `crates/escape`.
 
 ## M5 Scheduler port
 
@@ -163,6 +257,16 @@ resident and 3.9 GiB of page tables (gc: 2.6 GiB), 9.7 s to start them (gc: 1.7 
       unbuffered send: should go away with escape analysis
 - [ ] A conservative scan can keep garbage: see the list of causes in design/04
 - [ ] Marking uses one thread (M6)
+
+## G1 goopg compiles and runs
+
+The first large target, see [design/00](design/00-overview.md). Comes before the rest of M4 and M5.
+
+- [x] Modules: `require`, `replace` and `vendor` of `go.mod`, module cache
+- [x] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
+- [x] `cmd/goopg` builds (1:56 min cold; gc 0:42)
+- [ ] `initdb`, start, simple queries; its tests against the binary
+- [ ] Benchmark (TPC-H runner, pgbench-like load) against gc, with profiles
 
 ## M6 GC port
 

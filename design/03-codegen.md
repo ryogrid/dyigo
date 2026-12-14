@@ -66,12 +66,59 @@ between programs and the object cache would be useless.
 | Evaluation order of calls, receives, operators | Fixed by the lowering before LLVM sees it |
 | Comparing interfaces may panic | Runtime call through the type's `Equal` |
 
-## Escape analysis
+## Inlining and escape analysis
 
-Prototype: a variable that is captured or has its address taken is heap
-allocated, as are all composite literals whose address is taken, `make` and
-`new`. M4 ports `cmd/compile/internal/escape` to TIR. Escape only affects
-performance, with the exception of tests that count allocations.
+Two passes over TIR run between the lowering and code generation.
+
+**`crates/inline`** expands calls of small functions, since many allocations are only
+found to be local after that: those of constructors, iterators and functions that return
+closures. It follows `inl.go`: the same budget and, as far as TIR permits, the same costs
+(`dyigo inline -pkg p` prints them, for comparison with `-gcflags=-m=2`). Closures with captured
+variables are copied with the function around them. An inlined body keeps its function and the
+position of the call in `Stmt::Inlined`, from which the debug information of inlined calls
+comes, so tracebacks and `runtime.Callers` do not change. Interface calls become static where a
+variable is assigned once, with a value of known type. Functions to which nothing refers
+afterwards are not compiled. There is no inlining with `-O0`. LLVM inlines further.
+
+**`crates/escape`** is a port of `cmd/compile/internal/escape`: a graph of locations with
+dereference counts, loop depths, and summaries of what functions do with their parameters.
+The whole program is there, so there is no export of summaries, but they are computed
+bottom-up over the strongly connected components of calls and references, and depend on
+nothing else. So the code of a library function is the same in all programs that contain
+it, which the object cache needs. The result is `Var::heap` and a `Storage` for each
+allocation. Where TIR is not like gc's syntax tree:
+
+- A `for` loop declares its variables anew for each iteration, with the old value. A
+  hidden location outside of the loop carries the value, as gc's rewriting does.
+- A variable is captured by reference (`Var::by_ref`) if its address is taken or if it is
+  assigned after the first capture. That is decided by the lowering and independent of where
+  the variable lives.
+- A call through a declaration without body (`Link`) counts as a call of an external
+  function: its arguments escape unless the declaration has `//go:noescape`. Otherwise
+  pointers that the definition hides as `uintptr` would not be seen.
+- Func values that can only be one function are called directly (`Callee::Known`).
+
+Objects on the stack are allocas of the function, one for each place in the code. An
+operation in a loop gets the same memory each time, which the loop depth makes safe. The
+collector scans stacks completely, so nothing has to be registered, and no pointer from the
+heap to a stack exists. Functions that call `runtime.GC` (`Program::collecting`) have
+nothing on the stack but plain variables, because a dead object there would keep others alive.
+
+Sizes are those of gc: 128 KB for variables, 64 KB for other objects, 32 bytes for the first
+array of slices of unknown size and for results of string operations, a map header with one
+group. Not ported: moving the array of an appended slice to the heap when it escapes
+(`move2heap`), and `string(b)` assigned to a variable whose only use is a map lookup.
+
+`tools/compare-escape.py` compares all decisions with `go build -gcflags='-m -l'`. Accepted
+differences: dyigo knows more where generic code is monomorphic and where the overlay replaces
+assembly or the runtime; it ignores the contents of maps, which are always on the heap.
+
+### Temporary strings
+
+`string(b)` uses the memory of `b` (`Storage::Shared`) in comparisons, map lookups,
+concatenations with a constant part, and switches with constant cases; `[]byte(s)` that of `s`
+if nothing modifies the result. Constants, zero values and integers below 256 in interfaces
+point to static data.
 
 ## Panics, defer and recover
 
@@ -92,7 +139,9 @@ return to the checkpoint, and promotes allocas even in functions that call
 recovery path, which means *all result slots, named or not*, is accessed with
 `volatile`. `return x` in such a function first stores to the result slot. A
 regression test covers `r = 5; mayPanic(); r = 6` and an unnamed `return 5`
-followed by a panicking and recovering defer (gc returns 5 in both).
+followed by a panicking and recovering defer (gc returns 5 in both). Other variables of
+the frame are only read by deferred closures, through their address, so LLVM keeps stores to
+them before every call.
 
 **Who may recover.** The rule is that `recover` works only in the function called
 directly by the panic sequence, ignoring compiler-made wrappers. Return

@@ -20,7 +20,7 @@ use dyigo_syntax::ast::File;
 use dyigo_syntax::Error;
 use dyigo_types2::typestring::quote;
 use dyigo_types2::{Checker, ObjId, Ty};
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 pub struct Options<'a> {
     /// The language version of the package, e.g. "go1.27".
