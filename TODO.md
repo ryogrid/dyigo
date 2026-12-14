@@ -143,6 +143,16 @@ many goroutines on few threads, switched in user space. Runs in parallel with M4
 - [ ] Prototype collector on the new scheduler
 - [ ] Runtime scheduler and channel tests
 
+## G1 goopg compiles and runs
+
+The first large target, see [design/00](design/00-overview.md). Comes before the rest of M4 and M5.
+
+- [ ] Modules: `require`, `replace` and `vendor` of `go.mod`, module cache
+- [ ] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
+- [ ] `cmd/goopg` builds
+- [ ] `initdb`, start, simple queries; its tests against the binary
+- [ ] Benchmark (TPC-H runner, pgbench-like load) against gc, with profiles
+
 ## M6 GC port
 
 - [ ] Size classes, mheap, mcentral, mcache, heap bitmaps

@@ -1,5 +1,16 @@
 # 00. Overview
 
+## Purpose
+
+Binaries that run **faster than those of the official compiler**, through LLVM and
+through optimisations that gc leaves out to keep its compile times short. Longer
+compile times are accepted unless they are extreme.
+
+The first large program to compile and to measure is **goopg**, a PostgreSQL clone in
+Go (about 280 packages with its dependencies, among them `net/http`, `crypto/tls`, `golang.org/x/sys`
+and `golang.org/x/text`). What it needs goes first; parts of the standard library it does not use may
+wait. The garbage collector (M6) is expected to matter much for its speed.
+
 ## Goals
 
 1. **Language**: accept and reject the same programs as go1.27.4, with the same
