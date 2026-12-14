@@ -26,6 +26,8 @@ pub type LabelId = u32;
 pub struct Program {
     /// Go functions that the runtime calls, in the order it expects them.
     pub hooks: Vec<FuncId>,
+    /// Functions that generated code or C code calls by their symbols.
+    pub called: Vec<FuncId>,
     pub types: Types,
     /// Local variables of all functions.
     pub vars: Vec<Var>,
@@ -127,6 +129,8 @@ pub struct Func {
     pub token: Option<VarId>,
     /// Declared without body: implemented elsewhere.
     pub external: bool,
+    /// Nothing refers to it any more, since it has been inlined everywhere.
+    pub unused: bool,
     /// `//go:noinline`, and the outermost functions of the main goroutine, which tracebacks show
     /// as such.
     pub noinline: bool,

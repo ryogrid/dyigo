@@ -140,7 +140,7 @@ impl Emit {
                 wrapper: f.wrapper, ..Func::default()
             })
             .collect();
-        for (i, f) in funcs.iter().enumerate() {
+        for (i, f) in funcs.iter().enumerate().filter(|f| !f.1.unused) {
             self.func(i as FuncId, f);
         }
         self.flush_rtypes();

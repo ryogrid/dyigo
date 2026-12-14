@@ -150,14 +150,13 @@ impl Lower<'_> {
             let o = *self.links.defs.get(*s).unwrap_or_else(|| panic!("the runtime lacks {s}"));
             self.func_instance(o, vec![])
         };
-        CALLED.iter().for_each(|s| {
-            get(s);
-        });
+        let mut called: Vec<_> = CALLED.iter().map(&mut get).collect();
         let exported = std::mem::take(&mut self.links.exported);
         for s in &exported {
             let o = *self.links.defs.get(s).unwrap_or_else(|| panic!("exported function {s} is not defined"));
-            self.func_instance(o, vec![]);
+            called.push(self.func_instance(o, vec![]));
         }
+        self.p.called = called;
         let get = |s: &&str| self.func_instance(self.links.defs[*s], vec![]);
         self.p.hooks = HOOKS.iter().map(get).collect();
     }

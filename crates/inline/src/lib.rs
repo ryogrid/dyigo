@@ -48,7 +48,49 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
         }
     }
     p.funcs = std::mem::take(&mut i.funcs);
+    find_unused(p);
     all
+}
+
+/// Marks the functions that nothing refers to.
+fn find_unused(p: &mut Program) {
+    fn data(d: &Data, out: &mut Vec<FuncId>) {
+        match d {
+            Data::Func(f) => out.push(*f),
+            Data::Aggregate(v) => v.iter().for_each(|x| data(&x.1, out)),
+            Data::Iface(_, x) => data(x, out),
+            _ => {}
+        }
+    }
+    fn expr(e: &Expr, out: &mut Vec<FuncId>) {
+        if let ExprKind::Func(f) | ExprKind::Closure(f) = e.kind {
+            out.push(f);
+        }
+        e.children(&mut |x| expr(x, out));
+    }
+    let mut work = vec![p.start];
+    work.extend(p.hooks.iter().chain(&p.called));
+    work.extend(p.methods.values().flatten().flat_map(|m| [m.func, m.direct]).flatten());
+    p.globals.iter().for_each(|g| data(&g.init, &mut work));
+    let mut used = vec![false; p.funcs.len()];
+    while let Some(f) = work.pop() {
+        if std::mem::replace(&mut used[f as usize], true) {
+            continue;
+        }
+        work.extend(p.funcs[f as usize].wrapper_of);
+        walk(&p.funcs[f as usize].body, &mut |s| {
+            if let Stmt::Call { callee: Callee::Static(g), .. } | Stmt::DeferCallee(Callee::Static(g)) = s {
+                work.push(*g);
+            }
+            s.exprs(&mut |e| expr(e, &mut work));
+        });
+    }
+    for (f, used) in p.funcs.iter_mut().zip(used) {
+        if !used {
+            f.unused = true;
+            f.body = vec![];
+        }
+    }
 }
 
 /// Does the code call `f` or use it as a value?
@@ -302,7 +344,7 @@ impl Inliner<'_> {
         let symbol = if *n == 1 { base } else { format!("{base}~{n}") };
         let copy = Func {
             symbol, name, wrapper: x.wrapper, package: to.package.clone(), pos: x.pos, end: x.end, params: vec![], results: vec![], captures: vec![],
-            body: vec![], frame: None, token: None, external: false, noinline: x.noinline, c_frame: false, outer: Some(outer), noescape: false,
+            body: vec![], frame: None, token: None, external: false, unused: false, noinline: x.noinline, c_frame: false, outer: Some(outer), noescape: false,
             uintptr_escapes: false, wrapper_of: x.wrapper_of,
         };
         self.funcs.push(copy);

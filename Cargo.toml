@@ -17,6 +17,7 @@ debug = 1
 
 # Goes into every compiled program.
 [profile.dev.package.dyigo-rt]
+opt-level = 3
 debug = "line-tables-only"
 [profile.dev.package.gimli]
 debug = false
