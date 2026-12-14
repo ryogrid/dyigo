@@ -81,7 +81,7 @@ impl Loader {
         if module && self.cgo.is_some() {
             tags.set("cgo", true);
         }
-        self.list(dir).is_ok_and(|files| {
+        self.list(dir, None).is_ok_and(|files| {
             files.iter().any(|(name, path)| {
                 name.ends_with(".go")
                     && !name.starts_with(['_', '.'])

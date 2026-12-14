@@ -1,5 +1,6 @@
 //! The overlay adapts packages of the standard library to dyigo without copies of
-//! whole files. For a package with import path p:
+//! whole files, and packages of other modules that contain assembly. For a package with
+//! import path p (without vendor/):
 //!
 //! - a file in overlay/p is added, or replaces the original of the same name;
 //! - a declaration in such a file replaces those of the same name in the
