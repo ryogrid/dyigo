@@ -40,7 +40,17 @@ impl Emit {
             Data::Slice(g, n) => format!("{{ptr {}, i64 {n}, i64 {n}}}", global_name(&globals[*g as usize].symbol)),
             Data::Iface(ty, word) => {
                 let w = if self.p.types.is_empty_interface(t) { self.rtype(*ty) } else { self.itab(t, *ty) };
-                let d = self.data(globals, *ty, word);
+                // The word is the only part of the value that is not empty.
+                let (mut ty, mut word) = (*ty, &**word);
+                while let Data::Aggregate(parts) = word {
+                    let part = |i: i64| match self.p.types.ukind(ty) {
+                        Kind::Struct(f) => f[i as usize].ty,
+                        _ => self.p.types.elem(ty),
+                    };
+                    let full = parts.iter().map(|(i, d)| (part(*i), d)).find(|p| self.p.types.size_align(p.0).0 > 0);
+                    (ty, word) = full.unwrap_or((ty, &Data::Zero));
+                }
+                let d = self.data(globals, ty, word);
                 format!("{{ptr {w}, ptr {}}}", crate::null(&d))
             }
             Data::Aggregate(parts) => {

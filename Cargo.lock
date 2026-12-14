@@ -84,6 +84,7 @@ dependencies = [
 name = "dyigo-tir"
 version = "0.1.0"
 dependencies = [
+ "dyigo-syntax",
  "num-bigint",
 ]
 
