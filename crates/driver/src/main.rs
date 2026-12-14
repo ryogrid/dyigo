@@ -240,7 +240,14 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
 fn front_end(o: &Options) -> Vec<dyigo_emit::Module> {
     let (mut c, pkgs) = check(o, true);
     match dyigo_lower::lower(&mut c, &pkgs, &dyigo_emit::intrinsic_names()) {
-        Ok(p) => dyigo_emit::emit(p, c.source.clone()),
+        Ok(mut p) => {
+            // cmd/link does this in the oracle.
+            if let Some(g) = p.globals.iter_mut().find(|g| g.symbol == "runtime.defaultGOROOT") {
+                let root = goroot().canonicalize().unwrap_or_else(|e| fail(e));
+                g.init = dyigo_tir::Data::Str(root.into_os_string().into_encoded_bytes());
+            }
+            dyigo_emit::emit(p, c.source.clone())
+        }
         Err(e) => report(&c.source.borrow(), e),
     }
 }

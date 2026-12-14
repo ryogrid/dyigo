@@ -135,10 +135,23 @@ pub unsafe extern "C" fn rt_eq(t: *const Type, a: *const u8, b: *const u8) -> bo
             let t = &*t.cast::<StructType>();
             (0..t.nfields).all(|i| {
                 let f = &*t.fields.add(i);
+                f.is_blank() || !differ(f.ty, a.add(f.offset), b.add(f.offset))
+            }) && (0..t.nfields).all(|i| {
+                let f = &*t.fields.add(i);
                 f.is_blank() || rt_eq(f.ty, a.add(f.offset), b.add(f.offset))
             })
         }
         _ => std::slice::from_raw_parts(a, ty.size) == std::slice::from_raw_parts(b, ty.size),
+    }
+}
+
+/// Comparisons that cannot panic and do not follow pointers; gc does them first.
+unsafe fn differ(t: *const Type, a: *const u8, b: *const u8) -> bool {
+    match (*t).kind {
+        _ if (*t).tflag & REGULAR_MEMORY != 0 => !rt_eq(t, a, b),
+        STRING => (*a.cast::<Str>()).len != (*b.cast::<Str>()).len,
+        INTERFACE => *a.cast::<usize>() != *b.cast::<usize>(),
+        _ => false,
     }
 }
 

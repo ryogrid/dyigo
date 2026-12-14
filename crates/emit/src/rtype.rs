@@ -200,7 +200,11 @@ impl Emit {
         let named = types.as_named(t).cloned();
         let direct = types.is_direct(t);
         let comparable = types.comparable(t);
-        let pkg = named.as_ref().map(|n| n.pkg.clone());
+        let mut pkg = named.as_ref().map(|n| n.pkg.clone());
+        let pointer = self.p.types.ptr(t);
+        if self.p.methods.contains_key(&pointer) {
+            self.rtype(pointer); // reflect finds it through PtrToThis
+        }
 
         // The part specific to the kind.
         let mut tys: Vec<&str> = vec![];
@@ -282,7 +286,10 @@ impl Emit {
 
         let methods = if matches!(under, Kind::Interface(_)) { vec![] } else { self.p.methods.get(&t).cloned().unwrap_or_default() };
         let mut flags = 0;
-        if named.is_some() || !methods.is_empty() {
+        if matches!(self.p.types.kind(t), Kind::Basic(Basic::UnsafePointer)) {
+            pkg = Some("unsafe".into());
+        }
+        if pkg.is_some() || !methods.is_empty() {
             flags |= UNCOMMON;
             let path = match &pkg {
                 Some(p) if !p.is_empty() => self.abi_name(p, "", false, None),

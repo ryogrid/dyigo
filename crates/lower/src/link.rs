@@ -12,7 +12,7 @@ const CALLED: &[&str] = &[
     "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
     "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
     "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.rtMapIterInit", "runtime.mapIterNext",
-    "runtime.rtItab", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
+    "runtime.rtItab", "runtime.rtPanicWrap", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
     "runtime.nilinterhash",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
@@ -86,6 +86,12 @@ impl Lower<'_> {
     /// The definition of a function declared without body.
     pub(crate) fn bodyless(&self, o: ObjId) -> Option<ObjId> {
         self.links.defs.get(&self.link_symbol(o)).copied().filter(|d| *d != o)
+    }
+
+    /// A function of package runtime that code made here calls.
+    pub(crate) fn runtime_function(&mut self, symbol: &str) -> Option<FuncId> {
+        let o = self.links.defs.get(symbol).copied()?;
+        Some(self.func_instance(o, vec![]))
     }
 
     pub(crate) fn runtime_functions(&mut self) {

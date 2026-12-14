@@ -462,6 +462,19 @@ impl Lower<'_> {
             TE::new(pt, w.kind).deref(&self.p.types)
         };
         let (path, found, ..) = self.find(t, name).unwrap();
+        if let (Kind::Pointer(e), Found::Method { named, index }, []) = (self.p.types.kind(t).clone(), &found, &path[..]) {
+            // Oracle: methodWrapper in cmd/compile/internal/noder/reader.go.
+            if e == *named && !self.p.types.as_named(e).unwrap().methods[*index].ptr_recv {
+                if let Some(panicwrap) = self.runtime_function("runtime.rtPanicWrap") {
+                    let nil = TE::new(Basic::Bool.ty(), ExprKind::IsNil(Box::new(recv.clone())));
+                    let n = self.p.types.as_named(e).unwrap();
+                    let full = format!("{}.{}", n.pkg, unqualified(&n.name));
+                    let args = [full.as_str(), unqualified(name)].map(|s| TE::new(Basic::String.ty(), ExprKind::Str(s.into())));
+                    let call = Stmt::Call { dsts: vec![], callee: Callee::Static(panicwrap), args: args.to_vec() };
+                    self.push(Stmt::If(nil, vec![call], vec![]));
+                }
+            }
+        }
         let callee = self.method_callee(recv, &path, &found, vec![], &mut args);
         if let Callee::Static(m) = callee {
             self.p.funcs[f as usize].wrapper_of = Some(m);

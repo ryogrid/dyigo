@@ -9,5 +9,6 @@ dyigo-syntax = { path = "../syntax" }
 dyigo-load = { path = "../load" }
 dyigo-types2 = { path = "../types2" }
 dyigo-lower = { path = "../lower" }
+dyigo-tir = { path = "../tir" }
 dyigo-emit = { path = "../emit" }
 dyigo-llvm = { path = "../llvm" }

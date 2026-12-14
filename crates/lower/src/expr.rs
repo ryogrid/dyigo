@@ -337,7 +337,7 @@ impl Lower<'_> {
         }
         if op.is_shift() {
             let a = self.expr_as(x, t);
-            let n = self.expr(y);
+            let n = self.shift_count(y);
             let op = if op == B::Shl { BinOp::Shl } else { BinOp::Shr };
             return TE::new(t, ExprKind::Binary(op, Box::new(a), Box::new(n)));
         }
@@ -353,6 +353,17 @@ impl Lower<'_> {
         }
         let (a, b) = (self.expr_as(x, t), self.expr_as(y, t));
         self.arith(op, a, b)
+    }
+    /// Constants of any numeric type can be shift counts, if they are integers.
+    pub(crate) fn shift_count(&mut self, e: E) -> TE {
+        let v = self.expr(e);
+        let n = match v.kind {
+            ExprKind::Int(_) => return TE::new(Basic::Uint.ty(), v.kind),
+            _ if self.p.types.is_integer(v.ty) => return v,
+            ExprKind::Float(f) | ExprKind::Complex(f, _) => f as u64,
+            _ => return TE::new(Basic::Uint.ty(), ExprKind::Convert(Box::new(v))),
+        };
+        TE::new(Basic::Uint.ty(), ExprKind::Int(n.into()))
     }
     /// Arithmetic other than short-circuit operators.
     pub(crate) fn arith(&mut self, op: ast::BinOp, a: TE, b: TE) -> TE {

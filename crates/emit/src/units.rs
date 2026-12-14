@@ -83,11 +83,17 @@ impl Emit {
 
     pub(crate) fn modules(self) -> Vec<Module> {
         let mut units: BTreeMap<String, Vec<(&String, &Def)>> = BTreeMap::new();
+        let mut file_sizes: HashMap<&str, usize> = HashMap::new();
+        for (_, file, _) in self.defs.values().filter_map(|d| d.scope.as_ref()) {
+            *file_sizes.entry(file).or_default() += 1;
+        }
         for (k, d) in &self.defs {
             let mut unit = d.unit.clone();
             if let Some((_, file, _)) = &d.scope {
                 let n = self.unit_sizes[&unit].div_ceil(MAX_FUNCS) as u128;
-                write!(unit, ".{}", crate::hash128(file.as_bytes()) % n).unwrap();
+                // Generated files can be huge.
+                let by = if file_sizes[file.as_str()] > 2 * MAX_FUNCS { k } else { file };
+                write!(unit, ".{}", crate::hash128(by.as_bytes()) % n).unwrap();
             }
             units.entry(unit).or_default().push((k, d));
         }

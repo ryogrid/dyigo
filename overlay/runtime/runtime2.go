@@ -52,6 +52,8 @@ type g struct {
 	labels        unsafe.Pointer
 	writebuf      []byte
 	fipsIndicator uint8
+	fipsOnlyBypass bool
+	ditWanted     bool
 	paniconfault  bool
 	preempt       bool
 	stackguard0   uintptr
@@ -67,6 +69,7 @@ type m struct {
 	mallocing   int32
 	throwing    throwType
 	traceback   uint8
+	ditEnabled  bool
 	cheaprand   uint32
 	cheaprand64 uint64
 	chacha8     chacha8rand.State

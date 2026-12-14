@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"internal/abi"
+	"internal/bytealg"
 	"internal/runtime/atomic"
 	"unsafe"
 )
@@ -34,15 +35,16 @@ func panicIndex(x int64, y int, signed bool) {
 
 // kind: 0 = high bound against capacity, 1 = high against length,
 // 2 = low against high, 3 = max against capacity, 4 = high against max,
-// 5 = max against length (arrays), 6 = low against high with a max.
+// 5 = max against length (arrays), 6 = low against high with a max;
+// plus 8 if x is unsigned.
 //
 //go:linkname panicSlice rt_panic_slice
 func panicSlice(x int64, y int, kind int32) {
 	code := [...]abi.BoundsErrorCode{
 		abi.BoundsSliceAcap, abi.BoundsSliceAlen, abi.BoundsSliceB, abi.BoundsSlice3Acap, abi.BoundsSlice3B,
 		abi.BoundsSlice3Alen, abi.BoundsSlice3C,
-	}[kind]
-	panic(boundsError{x: x, signed: true, y: y, code: code})
+	}[kind&7]
+	panic(boundsError{x: x, signed: kind&8 == 0, y: y, code: code})
 }
 
 //go:linkname panicSliceConvert rt_panic_to_array
@@ -302,4 +304,10 @@ var _ atomic.Uint32
 // where it can tell them by the caller.
 func panicCheck1(pc uintptr, msg string) {}
 
-func panicwrap() { throw("panicwrap is not implemented") }
+// rtPanicWrap is called by the method wrappers of pointer types for methods
+// with value receivers, if the pointer is nil.
+func rtPanicWrap(typ, meth string) {
+	panic(plainError("value method " + typ + "." + meth + " called using nil *" + typ[bytealg.LastIndexByteString(typ, '.')+1:] + " pointer"))
+}
+
+func panicwrap() {}

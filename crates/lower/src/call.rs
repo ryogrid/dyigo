@@ -316,8 +316,14 @@ impl Lower<'_> {
 
     /// `T.M`: a function taking the receiver first.
     pub(crate) fn method_expr(&mut self, e: E, x: E, sel: &t2::Selection) -> TE {
-        let t = self.func_type(e, e);
+        let mut t = self.func_type(e, e);
         let recv = self.type_of(x);
+        if self.instance(e).is_some() {
+            // Recorded without the receiver.
+            let Kind::Func(mut s) = self.p.types.ukind(t).clone() else { unreachable!() };
+            s.params.insert(0, recv);
+            t = self.p.types.mk(Kind::Func(s));
+        }
         let name = self.obj_name(sel.obj);
         let targs = self.instance_targs(e);
         self.closure(t, "mexpr", |l, mut p| {

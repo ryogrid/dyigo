@@ -24,7 +24,8 @@ use std::rc::Rc;
 enum Loc {
     /// An alloca holding the variable. Volatile if recovery from a panic reads it.
     Stack { ptr: String, volatile: bool },
-    /// An alloca holding a pointer to the variable on the heap.
+    /// An alloca holding a pointer to the variable on the heap. Volatile, so that
+    /// recovery finds it, if `FuncState::kept` has it.
     Boxed(String),
 }
 
@@ -38,6 +39,7 @@ struct FuncState {
     terminated: bool,
     vars: HashMap<VarId, Loc>,
     has_frame: bool,
+    kept: HashSet<String>,
     /// Line and column of the current statement.
     line: (usize, usize),
 }
@@ -165,6 +167,9 @@ impl Emit {
                 // Recovery reads results along an edge LLVM does not know.
                 let ptr = self.alloca(x.ty);
                 self.f.vars.insert(*v, Loc::Stack { ptr, volatile: true });
+            } else if f.frame.is_some() {
+                let Loc::Boxed(slot) = self.loc(*v) else { unreachable!() };
+                self.f.kept.insert(slot);
             }
             let zero = self.zero(self.p.vars[*v as usize].ty);
             self.declare(*v, &zero);
@@ -212,14 +217,14 @@ impl Emit {
         match vals.len() {
             0 => self.term("ret void"),
             1 => {
-                let t = self.llty(tys[0]);
+                let t = self.llresult(tys[0]);
                 self.term(&format!("ret {t} {}", vals[0]));
             }
             _ => {
                 let agg = self.llty_results(tys);
                 let mut acc = "poison".to_string();
                 for (i, (v, t)) in vals.iter().zip(tys).enumerate() {
-                    let t = self.llty(*t);
+                    let t = self.llresult(*t);
                     acc = self.val(&format!("insertvalue {agg} {acc}, {t} {v}, {i}"));
                 }
                 self.term(&format!("ret {agg} {acc}"));
@@ -318,7 +323,8 @@ impl Emit {
             Loc::Boxed(slot) => {
                 let p = self.new_object(t);
                 self.store(t, val, &p);
-                self.emit(&format!("store ptr {p}, ptr {slot}"));
+                let volatile = if self.f.kept.contains(&slot) { "volatile " } else { "" };
+                self.emit(&format!("store {volatile}ptr {p}, ptr {slot}"));
             }
             Loc::Stack { ptr, volatile } => self.store_volatile(t, val, &ptr, volatile),
         }
@@ -348,7 +354,10 @@ impl Emit {
     }
     fn var_addr(&mut self, v: VarId) -> (String, bool) {
         match self.loc(v) {
-            Loc::Boxed(slot) => (self.val(&format!("load ptr, ptr {slot}")), false),
+            Loc::Boxed(slot) => {
+                let volatile = if self.f.kept.contains(&slot) { "volatile " } else { "" };
+                (self.val(&format!("load {volatile}ptr, ptr {slot}")), false)
+            }
             Loc::Stack { ptr, volatile } => (ptr, volatile),
         }
     }
@@ -494,11 +503,16 @@ impl Emit {
             _ => "ptr".into(),
         }
     }
+    /// The type of a result. Huge values are returned as pointers to heap objects
+    /// that nothing modifies.
+    fn llresult(&self, t: Ty) -> String {
+        if self.huge(t) { "ptr".into() } else { self.llty(t) }
+    }
     fn llty_results(&self, v: &[Ty]) -> String {
         match v {
             [] => "void".into(),
-            [t] => self.llty(*t),
-            _ => format!("{{{}}}", v.iter().map(|t| self.llty(*t)).collect::<Vec<_>>().join(", ")),
+            [t] => self.llresult(*t),
+            _ => format!("{{{}}}", v.iter().map(|t| self.llresult(*t)).collect::<Vec<_>>().join(", ")),
         }
     }
     fn zero(&mut self, t: Ty) -> String {
@@ -537,7 +551,7 @@ impl Emit {
         self.emit(&format!("store {}{ll} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }));
     }
     fn to_first_class(&mut self, t: Ty, v: &str) -> String {
-        if self.big(t) {
+        if self.big(t) && !self.huge(t) {
             let ll = self.llty(t);
             return self.val(&format!("load {ll}, ptr {v}"));
         }
@@ -545,7 +559,7 @@ impl Emit {
     }
     /// Inverse of `to_first_class`.
     fn from_first_class(&mut self, t: Ty, v: &str) -> String {
-        if self.big(t) {
+        if self.big(t) && !self.huge(t) {
             let a = self.alloca(t);
             let ll = self.llty(t);
             self.emit(&format!("store {ll} {v}, ptr {a}"));

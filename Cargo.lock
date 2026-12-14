@@ -17,6 +17,7 @@ dependencies = [
  "dyigo-load",
  "dyigo-lower",
  "dyigo-syntax",
+ "dyigo-tir",
  "dyigo-types2",
 ]
 
