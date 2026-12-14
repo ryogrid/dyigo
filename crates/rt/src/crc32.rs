@@ -3,13 +3,33 @@
 
 use std::arch::x86_64::*;
 
-/// x^n modulo the polynomial, reflected, for folding by 64 and by 16 bytes.
+/// x^(8n+32) and x^(8n-32) modulo the polynomial, reflected, for folding by n bytes: what the two halves
+/// of a vector are multiplied with.
 struct Constants {
+    by128: (i64, i64),
     by64: (i64, i64),
+    by32: (i64, i64),
     by16: (i64, i64),
 }
-const IEEE: Constants = Constants { by64: (0x154442bd4, 0x1c6e41596), by16: (0x1751997d0, 0x0ccaa009e) };
-const CASTAGNOLI: Constants = Constants { by64: (0x0740eef02, 0x09e4addf8), by16: (0x0f20c0dfe, 0x14cd00bd6) };
+const IEEE: Constants = Constants::new(0x04c11db7);
+const CASTAGNOLI: Constants = Constants::new(0x1edc6f41);
+
+impl Constants {
+    const fn new(poly: u32) -> Constants {
+        const fn power(poly: u32, n: u32) -> i64 {
+            let (mut x, mut i) = (1u32, 0);
+            while i < n {
+                x = (x << 1) ^ if x >> 31 != 0 { poly } else { 0 };
+                i += 1;
+            }
+            (x.reverse_bits() as i64) << 1
+        }
+        const fn pair(poly: u32, n: u32) -> (i64, i64) {
+            (power(poly, 8 * n + 32), power(poly, 8 * n - 32))
+        }
+        Constants { by128: pair(poly, 128), by64: pair(poly, 64), by32: pair(poly, 32), by16: pair(poly, 16) }
+    }
+}
 
 #[no_mangle]
 pub extern "C" fn rt_crc32_available() -> bool {
@@ -44,10 +64,46 @@ unsafe fn fold(crc: u32, mut p: *const u8, mut n: usize, c: &Constants) -> __m12
     y
 }
 
+/// The same for at least 128 bytes, with vectors of 32.
+#[target_feature(enable = "avx2,pclmulqdq,vpclmulqdq,sse4.2")]
+unsafe fn fold_wide(crc: u32, mut p: *const u8, mut n: usize, c: &Constants) -> __m128i {
+    macro_rules! load {
+        ($i:expr) => { _mm256_loadu_si256(p.add($i).cast()) };
+    }
+    macro_rules! next {
+        ($x:expr, $k:expr, $y:expr) => { _mm256_xor_si256(_mm256_xor_si256(_mm256_clmulepi64_epi128($x, $k, 0), _mm256_clmulepi64_epi128($x, $k, 0x11)), $y) };
+    }
+    let k = |k: (i64, i64)| _mm256_set_epi64x(k.1, k.0, k.1, k.0);
+    let (mut a, mut b, mut d, mut e) = (load!(0), load!(32), load!(64), load!(96));
+    a = _mm256_xor_si256(a, _mm256_zextsi128_si256(_mm_cvtsi32_si128(crc as i32)));
+    (p, n) = (p.add(128), n - 128);
+    let far = k(c.by128);
+    while n >= 128 {
+        (a, b, d, e) = (next!(a, far, load!(0)), next!(b, far, load!(32)), next!(d, far, load!(64)), next!(e, far, load!(96)));
+        (p, n) = (p.add(128), n - 128);
+    }
+    let near = k(c.by32);
+    let mut y = next!(next!(next!(a, near, b), near, d), near, e);
+    while n >= 32 {
+        y = next!(y, near, load!(0));
+        (p, n) = (p.add(32), n - 32);
+    }
+    let k = _mm_set_epi64x(c.by16.1, c.by16.0);
+    let x = _mm256_castsi256_si128(y);
+    let mut y = _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(x, k, 0), _mm_clmulepi64_si128(x, k, 0x11)), _mm256_extracti128_si256(y, 1));
+    if n >= 16 {
+        y = _mm_xor_si128(_mm_xor_si128(_mm_clmulepi64_si128(y, k, 0), _mm_clmulepi64_si128(y, k, 0x11)), _mm_loadu_si128(p.cast()));
+    }
+    y
+}
+unsafe fn fold_best(crc: u32, p: *const u8, n: usize, c: &Constants) -> __m128i {
+    if n >= 256 && is_x86_feature_detected!("vpclmulqdq") && is_x86_feature_detected!("avx2") { fold_wide(crc, p, n, c) } else { fold(crc, p, n, c) }
+}
+
 /// See `fold`.
 #[no_mangle]
 pub unsafe extern "C" fn rt_crc32_fold(crc: u32, p: *const u8, n: usize, out: *mut [u8; 16]) {
-    _mm_storeu_si128(out.cast(), fold(crc, p, n, &IEEE))
+    _mm_storeu_si128(out.cast(), fold_best(crc, p, n, &IEEE))
 }
 
 /// The state after the bytes, not inverted.
@@ -60,7 +116,7 @@ unsafe fn castagnoli(crc: u32, mut p: *const u8, mut n: usize) -> u32 {
     let mut crc = crc as u64;
     if n >= 64 {
         let len = n & !15;
-        let x = fold(crc as u32, p, len, &CASTAGNOLI);
+        let x = fold_best(crc as u32, p, len, &CASTAGNOLI);
         crc = _mm_crc32_u64(_mm_crc32_u64(0, _mm_cvtsi128_si64(x) as u64), _mm_extract_epi64(x, 1) as u64);
         (p, n) = (p.add(len), n - len);
     }
@@ -93,7 +149,8 @@ mod tests {
             crc
         };
         let b: Vec<u8> = (0..1000u32).map(|i| (i * i / 3) as u8).collect();
-        for n in (0..200).chain([511, 512, 999]) {
+        assert_eq!((IEEE.by64, IEEE.by16), ((0x154442bd4, 0x1c6e41596), (0x1751997d0, 0x0ccaa009e))); // those of the oracle
+        for n in (0..700).chain([511, 512, 999]) {
             assert_eq!(unsafe { rt_crc32c(!7, b.as_ptr(), n) }, simple(0x82f63b78, !7, &b[..n]), "{n}");
             if n >= 64 && n % 16 == 0 {
                 let mut x = [0; 16];
