@@ -28,7 +28,45 @@ fn normalize(s: &str) -> String {
             l.to_string()
         });
     }
+    sort_goroutines(&mut out);
     out.join("\n")
+}
+
+/// Lists of all goroutines have them in the order in which their structures were made. Those of goroutines that have ended
+/// are used again, so it depends on timing. Sorts the ones that wait and were started by `go`.
+fn sort_goroutines(lines: &mut [String]) {
+    let mut i = 0;
+    while i < lines.len() {
+        // Consecutive goroutines, with the empty lines between them.
+        let (start, mut list) = (i, vec![]);
+        while i < lines.len() && lines[i].starts_with("goroutine [") && !lines[i].starts_with("goroutine [running") {
+            let Some(n) = lines[i..].iter().position(|l| l.starts_with("created by ") || l.is_empty()).filter(|n| !lines[i + n].is_empty()) else { break };
+            let end = (i + n + 2).min(lines.len());
+            list.push(lines[i..end].to_vec());
+            i = end;
+            if lines.get(i + 1).is_some_and(|l| l.starts_with("goroutine [")) && lines[i].is_empty() {
+                i += 1;
+            }
+        }
+        if list.is_empty() {
+            i = start + 1;
+            continue;
+        }
+        list.sort();
+        let sorted: Vec<String> = list.join(&String::new());
+        lines[start..start + sorted.len()].clone_from_slice(&sorted);
+        i = i.max(start + sorted.len());
+    }
+}
+
+#[test]
+fn sorts_waiting_goroutines() {
+    let dump = |a: &str, b: &str| format!("x\ngoroutine 1 [running]:\nmain.f()\n\ta.go:1\n\n{a}\n\n{b}\nend\n");
+    let g = |n: u32, why: &str| format!("goroutine {n} [{why}]:\nmain.g()\n\ta.go:{n}\ncreated by main.f in goroutine 1\n\ta.go:9");
+    let (a, b) = (g(2, "select"), g(3, "chan send"));
+    assert_eq!(normalize(&dump(&a, &b)), normalize(&dump(&b, &a)));
+    assert_ne!(normalize(&dump(&a, &b)), normalize(&dump(&b, &b)));
+    assert!(normalize(&dump(&a, &b)).ends_with("\nend"));
 }
 
 #[test]
