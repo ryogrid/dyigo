@@ -38,6 +38,12 @@ pub(crate) struct Env {
     map: HashMap<t2::Ty, Ty>,
 }
 
+impl Env {
+    fn targs(&self) -> Vec<Ty> {
+        self.map.values().copied().collect()
+    }
+}
+
 /// How a statement leaves the current point, see `rangefunc.rs`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Jump {
@@ -86,7 +92,14 @@ pub struct Lower<'a> {
     named: HashMap<(t2::Ty, Vec<Ty>, u32), Ty>,
     named_info: Vec<types::NamedInfo>,
 
-    symbols: std::collections::HashSet<String>,
+    /// Symbols of functions and how often they were wanted.
+    symbols: HashMap<String, u32>,
+    /// Closures by enclosing function and kind; with kind "" for closures themselves.
+    closure_counts: HashMap<(FuncId, &'static str), u32>,
+    package_order: HashMap<String, usize>,
+    /// Hidden variables of the current package.
+    statics: u32,
+    package_inits: std::collections::HashSet<FuncId>,
     decls: HashMap<ObjId, (&'static FuncDecl, GoFile)>,
     instances: HashMap<(ObjId, Vec<Ty>), FuncId>,
     queue: Vec<(FuncId, ObjId, Rc<Env>)>,
@@ -114,7 +127,7 @@ struct GoFile {
 pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::HashSet<String>) -> Result<Program, Vec<Error>> {
     let mut l = Lower {
         c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
-        named: HashMap::new(), named_info: vec![], symbols: Default::default(), decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
+        named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, package_inits: Default::default(), decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
         globals: HashMap::new(), iface_queue: vec![], live: Default::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
     };
     l.program(packages);
@@ -143,11 +156,13 @@ impl Lower<'_> {
                 }
             }
         }
+        self.package_order = packages.iter().enumerate().map(|(i, p)| (self.c.package(p.id).path.clone(), i)).collect();
         self.collect_links(packages);
         self.runtime_functions();
         let mut inits = vec![];
         for p in packages {
             self.package = self.c.package(p.id).path.clone();
+            self.statics = 0;
             inits.push(self.package_init(p));
         }
         // All initialisers, then main.
@@ -180,6 +195,7 @@ impl Lower<'_> {
     fn package_init(&mut self, p: &Package) -> Option<FuncId> {
         let path = self.c.package(p.id).path.clone();
         let f = self.new_func(&format!("{path}.init"));
+        self.package_inits.insert(f);
         self.enter(f, false);
         for i in &p.init_order {
             let lhs: Vec<_> = i.lhs.iter().map(|o| (&*self.c.name(*o) != "_").then(|| self.global(*o))).collect();
@@ -259,8 +275,14 @@ impl Lower<'_> {
 
     // ---- functions
 
+    /// Adds a function. Distinct local types can have the same name, so symbols
+    /// may need a number; it does not depend on unrelated functions, because
+    /// symbols are part of the cache keys of objects.
     pub(crate) fn new_func(&mut self, symbol: &str) -> FuncId {
-        self.p.funcs.push(Func { symbol: symbol.into(), package: self.package.clone(), ..Func::default() });
+        let n = self.symbols.entry(symbol.into()).or_default();
+        *n += 1;
+        let symbol = if *n == 1 { symbol.into() } else { format!("{symbol}#{n}") };
+        self.p.funcs.push(Func { symbol, package: self.package.clone(), ..Func::default() });
         self.p.funcs.len() as FuncId - 1
     }
 
@@ -289,12 +311,8 @@ impl Lower<'_> {
             let names: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
             symbol = format!("{symbol}[{}]", names.join(","));
         }
-        // Distinct local types can have the same name.
-        if !self.symbols.insert(symbol.clone()) {
-            symbol = format!("{symbol}#{}", self.p.funcs.len());
-            self.symbols.insert(symbol.clone());
-        }
         let f = self.new_func(&symbol);
+        symbol = self.p.funcs[f as usize].symbol.clone();
         if self.decls.get(&o).is_some_and(|d| d.0.body.is_none()) {
             self.links.externals.insert(symbol.clone(), f);
         }
@@ -350,8 +368,13 @@ impl Lower<'_> {
         };
         let saved = std::mem::replace(&mut self.env, env);
         self.vars.clear();
+        self.next_label = 0;
         self.package = self.c.package(self.c.obj(o).pkg).path.clone();
         self.p.funcs[id as usize].package = self.package.clone();
+        let targs: Vec<_> = self.env.targs();
+        self.place(id, &targs);
+        // Its closures belong there, too.
+        self.package = self.p.funcs[id as usize].package.clone();
         self.p.funcs[id as usize].pos = d.pos;
         self.enter(id, gf.old_loops);
         let sig = self.c.obj_type(o);

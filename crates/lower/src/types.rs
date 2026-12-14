@@ -385,8 +385,10 @@ impl Lower<'_> {
             self.live.scanned += 1;
         }
         let reflect = ["reflect.Value.Method", "reflect.Value.MethodByName", "reflect.(*rtype).Method", "reflect.(*rtype).MethodByName"];
-        let all = reflect.iter().any(|s| self.symbols.contains(*s));
-        let ready: Vec<_> = self.live.waiting.keys().filter(|k| self.live.called.contains(*k) || (all && is_exported(&k.0))).cloned().collect();
+        let all = reflect.iter().any(|s| self.symbols.contains_key(*s));
+        let mut ready: Vec<_> = self.live.waiting.keys().filter(|k| self.live.called.contains(*k) || (all && is_exported(&k.0))).cloned().collect();
+        // Everything must be the same in each run, for the cache of objects.
+        ready.sort();
         for k in &ready {
             for (t, i) in self.live.waiting.remove(k).unwrap() {
                 let f = self.wrapper(t, &k.0, k.1);
@@ -398,10 +400,39 @@ impl Lower<'_> {
         !ready.is_empty()
     }
 
+    /// Puts a function into the package of the named types it is made for, the
+    /// last one in dependency order. So code of the library that depends on types
+    /// of a program is not mixed with code that can be cached.
+    pub(crate) fn place(&mut self, f: FuncId, types: &[Ty]) {
+        let mut work = types.to_vec();
+        let mut best = None;
+        while let Some(t) = work.pop() {
+            match self.p.types.kind(t) {
+                Kind::Named(i) => {
+                    work.extend(&self.named_info[*i as usize].targs);
+                    let pkg = &self.p.types.named[*i as usize].pkg;
+                    best = best.max(self.package_order.get(pkg).map(|n| (*n, pkg.clone())));
+                }
+                Kind::Pointer(e) | Kind::Slice(e) | Kind::Array(_, e) | Kind::Chan(_, e) => work.push(*e),
+                Kind::Map(k, v) => work.extend([*k, *v]),
+                Kind::Struct(f) => work.extend(f.iter().map(|f| f.ty)),
+                Kind::Func(s) => work.extend(s.params.iter().chain(&s.results)),
+                _ => {}
+            }
+        }
+        let own = self.package_order.get(&self.p.funcs[f as usize].package).copied();
+        if let Some((n, pkg)) = best {
+            if own.is_none_or(|o| o < n) {
+                self.p.funcs[f as usize].package = pkg;
+            }
+        }
+    }
+
     /// A function taking the receiver itself as first argument.
     fn direct_method(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
-        let f = self.new_func(&format!("{}.{name}$direct{}", self.p.types.name(t), self.p.funcs.len()));
+        let f = self.new_func(&format!("{}.{name}$direct", self.p.types.name(t)));
+        self.place(f, &[t]);
         self.enter(f, false);
         let recv = self.new_var("", t);
         let mut args = self.synthetic_signature(&s);
@@ -417,7 +448,8 @@ impl Lower<'_> {
     /// A function calling method `name` of `t` with the interface data word as receiver.
     fn wrapper(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
-        let f = self.new_func(&format!("{}.{name}$iface{}", self.p.types.name(t), self.p.funcs.len()));
+        let f = self.new_func(&format!("{}.{name}$iface", self.p.types.name(t)));
+        self.place(f, &[t]);
         self.enter(f, false);
         let word = self.new_var("", Basic::UnsafePointer.ty());
         let mut args = self.synthetic_signature(&s);

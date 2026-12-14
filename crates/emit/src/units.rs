@@ -14,7 +14,8 @@ pub(crate) struct Def {
     scope: Option<(String, String, usize)>,
 }
 
-/// Functions per module; larger packages are split.
+/// Functions per module; larger packages are split by file, so that most of
+/// their modules are the same for programs that use different parts of them.
 const MAX_FUNCS: usize = 300;
 const DATALAYOUT: &str = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
@@ -75,16 +76,20 @@ impl Emit {
         self.defs.insert(k, Def { unit: "data".into(), text, decl, scope: None });
     }
     pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: (String, String, usize)) {
-        let n = self.unit_sizes.entry(package.to_string()).or_default();
-        let unit = format!("{package}.{}", *n / MAX_FUNCS);
-        *n += 1;
+        *self.unit_sizes.entry(package.to_string()).or_default() += 1;
+        let unit = package.to_string();
         self.defs.insert(key(sym), Def { unit, text, decl, scope: Some(scope) });
     }
 
     pub(crate) fn modules(self) -> Vec<Module> {
-        let mut units: BTreeMap<&str, Vec<(&String, &Def)>> = BTreeMap::new();
+        let mut units: BTreeMap<String, Vec<(&String, &Def)>> = BTreeMap::new();
         for (k, d) in &self.defs {
-            units.entry(&d.unit).or_default().push((k, d));
+            let mut unit = d.unit.clone();
+            if let Some((_, file, _)) = &d.scope {
+                let n = self.unit_sizes[&unit].div_ceil(MAX_FUNCS) as u128;
+                write!(unit, ".{}", crate::hash128(file.as_bytes()) % n).unwrap();
+            }
+            units.entry(unit).or_default().push((k, d));
         }
         let mut runtime: HashMap<String, &str> = HashMap::new();
         for line in crate::runtime::RUNTIME.lines().filter(|l| !l.is_empty()) {

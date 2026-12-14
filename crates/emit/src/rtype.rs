@@ -37,10 +37,55 @@ impl Emit {
         if let Some(s) = self.rtypes.get(&t) {
             return s.clone();
         }
-        let name = format!("@type.{t}");
+        let name = format!("@type.{}", self.type_id(t));
         self.rtypes.insert(t, name.clone());
         self.rtype_queue.push(t);
         name
+    }
+
+    /// The part of symbols that stands for a type: a hash of its structure, since
+    /// numbers differ between programs and would make cached objects useless.
+    fn type_id(&mut self, t: Ty) -> String {
+        if let Some(s) = self.type_ids.get(&t) {
+            return s.clone();
+        }
+        let mut key = String::new();
+        self.type_key(t, &mut key);
+        let hash = crate::hash128(key.as_bytes());
+        // Local types of one package can have the same name.
+        let n = self.type_names.entry(hash).or_default();
+        *n += 1;
+        let id = if *n == 1 { format!("{hash:032x}") } else { format!("{hash:032x}.{n}") };
+        self.type_ids.insert(t, id.clone());
+        id
+    }
+    fn type_key(&self, t: Ty, out: &mut String) {
+        let types = &self.p.types;
+        let mut list = |prefix: String, parts: &[Ty]| {
+            *out += &prefix;
+            for p in parts {
+                self.type_key(*p, out);
+                out.push(';');
+            }
+        };
+        match types.kind(t) {
+            Kind::Named(_) => {
+                let n = types.as_named(t).unwrap();
+                list(format!("{}:{}", n.pkg, n.name), &[]);
+            }
+            Kind::Pointer(e) => list("*".into(), &[*e]),
+            Kind::Slice(e) => list("[]".into(), &[*e]),
+            Kind::Array(n, e) => list(format!("[{n}]"), &[*e]),
+            Kind::Map(k, v) => list("map".into(), &[*k, *v]),
+            Kind::Chan(d, e) => list(format!("chan {d:?}"), &[*e]),
+            Kind::Func(s) => {
+                list(format!("func{}{}", s.params.len(), s.variadic), &s.params);
+                list(String::new(), &s.results);
+            }
+            Kind::Struct(f) => f.iter().for_each(|f| list(format!("field {} {} {:?} ", f.name, f.embedded, f.tag), &[f.ty])),
+            Kind::Interface(m) => m.iter().for_each(|(n, t)| list(format!("method {n} "), &[*t])),
+            k => list(format!("{k:?}"), &[]),
+        }
     }
 
     pub(crate) fn flush_rtypes(&mut self) {
@@ -53,7 +98,8 @@ impl Emit {
             let p = self.p.types.ptr(*t);
             let p = self.rtypes.get(&p).map_or("null", |s| s);
             let text = text.replace("@PTRTOTHIS@", &off(p));
-            self.define(&format!("@type.{t}"), "constant ", &text);
+            let sym = self.rtypes[t].clone();
+            self.define(&sym, "constant ", &text);
         }
         // Unnamed types by string, for reflect.
         let mut links: Vec<_> = texts
@@ -63,7 +109,7 @@ impl Emit {
             .map(|t| (self.p.types.name(t), t))
             .collect();
         links.sort();
-        let list: Vec<_> = links.iter().map(|l| format!("ptr @type.{}", l.1)).collect();
+        let list: Vec<_> = links.iter().map(|l| format!("ptr {}", self.rtypes[&l.1])).collect();
         self.define("@go.typelinks", "constant ", &format!("[{} x ptr] [{}]", list.len(), list.join(", ")));
         self.ntypelinks = list.len();
     }
@@ -292,8 +338,9 @@ impl Emit {
             self.bytes(&bits)
         };
         let equal = if comparable {
-            let e = format!("@eq.{t}");
-            self.define(&e, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_equal, ptr @type.{t}}}"));
+            let t = self.rtypes[&t].clone();
+            let e = t.replacen("type", "eq", 1);
+            self.define(&e, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_equal, ptr {t}}}"));
             e
         } else {
             "null".into()
@@ -337,9 +384,10 @@ impl Emit {
             }
             return sym;
         }
-        let sym = format!("@hash.{t}");
+        let t = self.rtype(t);
+        let sym = t.replacen("type", "hash", 1);
         if !self.defined.contains(&sym) {
-            self.define(&sym, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_hash, ptr @type.{t}}}"));
+            self.define(&sym, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_hash, ptr {t}}}"));
         }
         sym
     }
@@ -395,7 +443,7 @@ impl Emit {
         if let Some(s) = self.itabs.get(&(iu, t)) {
             return s.clone();
         }
-        let name = self.fresh("itab");
+        let name = format!("@itab.{}.{}", self.type_id(t), self.type_id(iu));
         self.itabs.insert((iu, t), name.clone());
         let Kind::Interface(m) = self.p.types.kind(iu).clone() else { unreachable!() };
         let head = format!("ptr {}, ptr {}, i64 {}", self.rtype(iu), self.rtype(t), self.type_hash(t) as u32);

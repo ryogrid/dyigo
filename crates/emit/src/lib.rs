@@ -57,6 +57,9 @@ pub struct Emit {
     next: u32,
     rtypes: HashMap<Ty, String>,
     rtype_queue: Vec<Ty>,
+    type_ids: HashMap<Ty, String>,
+    /// Number of types by hash.
+    type_names: HashMap<u128, u32>,
     itabs: HashMap<(Ty, Ty), String>,
     static_itabs: Vec<String>,
     zero_size: u64,
@@ -76,7 +79,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>) -> Vec<Module> {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::new(), unit_sizes: HashMap::new(), intrinsics: units::intrinsics(),
         externals: HashMap::new(), f: FuncState::default(), strings: HashMap::new(), next: 0, rtypes: HashMap::new(),
-        rtype_queue: vec![], itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![],
+        rtype_queue: vec![], type_ids: HashMap::new(), type_names: HashMap::new(), itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![],
     };
     g.program();
     g.modules()
@@ -197,8 +200,8 @@ impl Emit {
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{id}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
-            self.llty_results(&results), p.concat(), units::SCOPE, s.allocas, s.body
+            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SCOPE, s.allocas, s.body
         );
         self.define_func(&symbol, &f.package, text, format!("declare hidden {decl}"), (escape(key.as_bytes()), at.file, at.line));
     }
@@ -585,7 +588,7 @@ impl Emit {
             return s.clone();
         }
         // Named by content, so that unchanged code gives unchanged modules.
-        let hash = b.iter().fold(0x6c62272e07bb014262b821756295c58du128, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013b));
+        let hash = hash128(b);
         let name = format!("@str.{hash:032x}");
         self.define(&name, "constant ", &format!("[{} x i8] c\"{}\", align 1", b.len(), escape(b)));
         self.strings.insert(b.to_vec(), name.clone());
@@ -604,6 +607,11 @@ fn escape(b: &[u8]) -> String {
         }
     }
     text
+}
+
+/// FNV-1a with 128 bits.
+fn hash128(b: &[u8]) -> u128 {
+    b.iter().fold(0x6c62272e07bb014262b821756295c58d, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013b))
 }
 
 /// An LLVM global name. Anything but plain characters is escaped.

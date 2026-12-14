@@ -348,6 +348,9 @@ var numForcedGC uint32
 func GC() {
 	numForcedGC++
 	rt_gc()
+	// Programs expect that finalizers and cleanups found by a few collections
+	// have had time to run, as it is the case with the slower ones of gc.
+	blockUntilEmpty(1e6)
 }
 
 //go:linkname readGCStats runtime/debug.readGCStats

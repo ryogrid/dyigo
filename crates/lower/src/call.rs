@@ -203,14 +203,27 @@ impl Lower<'_> {
 
     // ---- closures
 
-    pub(crate) fn closure_name(&self, what: &str) -> String {
-        format!("{}.{what}{}", self.p.funcs[self.cur() as usize].symbol, self.p.funcs.len())
+    /// A name for a closure of the current function. Oracle: ir.closureName.
+    pub(crate) fn closure_name(&mut self, what: &'static str) -> String {
+        let id = self.cur();
+        let outer = &self.p.funcs[id as usize].symbol;
+        let name = match what {
+            "func" if self.closure_counts.contains_key(&(id, "")) => format!("{outer}."),
+            "func" if self.fx.len() == 1 && self.package_inits.contains(&id) => format!("{}.glob..func", &outer[..outer.len() - 5]),
+            "range" => format!("{outer}-range"),
+            _ => format!("{outer}.{what}"),
+        };
+        let n = self.closure_counts.entry((id, what)).or_default();
+        *n += 1;
+        format!("{name}{n}")
     }
 
     /// Builds a closure of type `t` from the statements `body` generates.
-    pub(crate) fn closure(&mut self, t: Ty, what: &str, body: impl FnOnce(&mut Self, Vec<TE>)) -> TE {
+    pub(crate) fn closure(&mut self, t: Ty, what: &'static str, body: impl FnOnce(&mut Self, Vec<TE>)) -> TE {
         let Kind::Func(sig) = self.p.types.ukind(t).clone() else { unreachable!() };
-        let f = self.new_func(&self.closure_name(what));
+        let name = self.closure_name(what);
+        let f = self.new_func(&name);
+        self.closure_counts.insert((f, ""), 0);
         let (real, old) = (self.fx.last().unwrap().real, self.fx.last().unwrap().old_loops);
         self.enter(f, old);
         self.fx.last_mut().unwrap().real = real;
@@ -227,7 +240,9 @@ impl Lower<'_> {
     pub(crate) fn func_lit(&mut self, e: E, sig: &'static ast::FuncType, body: &'static ast::Block) -> TE {
         let t2t = self.tv(e).typ;
         let t = self.to_c(t2t);
-        let f = self.new_func(&self.closure_name("func"));
+        let name = self.closure_name("func");
+        let f = self.new_func(&name);
+        self.closure_counts.insert((f, ""), 0);
         self.p.funcs[f as usize].pos = e.pos;
         let old = self.fx.last().unwrap().old_loops;
         self.enter(f, old);
@@ -329,7 +344,7 @@ impl Lower<'_> {
         if let Some(b) = self.builtin_of(fun) {
             let vals = self.builtin_args(b, args);
             let vals: Vec<_> = vals.into_iter().map(|v| self.temp(v)).collect();
-            let c = self.closure(tt, "thunk", |l, _| {
+            let c = self.closure(tt, if defer { "deferwrap" } else { "gowrap" }, |l, _| {
                 let vals = vals.into_iter().map(|v| l.reuse(v)).collect();
                 l.builtin_apply(b, vals, None);
                 l.push(Stmt::Return);
@@ -348,7 +363,7 @@ impl Lower<'_> {
         if let Callee::Method(x, _) = &callee {
             self.check_iface(x); // the method is looked up now
         }
-        let c = self.closure(tt, "thunk", |l, _| {
+        let c = self.closure(tt, if defer { "deferwrap" } else { "gowrap" }, |l, _| {
             let args = vals.into_iter().map(|v| l.reuse(v)).collect();
             let callee = l.reuse_callee(callee);
             if defer {
