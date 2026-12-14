@@ -1,9 +1,35 @@
-//! Type descriptors and itabs. The layout matches
-//! crates/rt/src/types.rs.
+//! Type descriptors with the layouts of internal/abi, and itabs.
+//! Oracle: cmd/compile/internal/reflectdata.
+//!
+//! Programs are linked at fixed addresses below 2 GiB, so the 32-bit offsets
+//! of names, types and code in descriptors are simply their addresses.
 
 use crate::Emit;
+use dyigo_tir::types::{unqualified, ChanDir};
 use dyigo_tir::*;
-use std::fmt::Write;
+
+const UNCOMMON: u8 = 1;
+const NAMED: u8 = 1 << 2;
+const REGULAR_MEMORY: u8 = 1 << 3;
+const GC_MASK_ON_DEMAND: u8 = 1 << 4;
+const DIRECT_IFACE: u8 = 1 << 5;
+/// Larger pointer bitmaps are built at run time.
+const MAX_MASK_WORDS: u64 = 1 << 14;
+
+fn off(sym: &str) -> String {
+    if sym == "null" { "i32 0".into() } else { format!("i32 trunc (i64 ptrtoint (ptr {sym} to i64) to i32)") }
+}
+fn varint(mut n: usize, out: &mut Vec<u8>) {
+    while n >= 0x80 {
+        out.push(n as u8 | 0x80);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+/// The package path of a qualified name.
+fn package(name: &str) -> Option<&str> {
+    name.rsplit_once('.').map(|p| p.0)
+}
 
 impl Emit {
     /// The symbol of the descriptor of `t`, queueing its emission.
@@ -18,97 +44,323 @@ impl Emit {
     }
 
     pub(crate) fn flush_rtypes(&mut self) {
+        let mut texts = vec![];
         while let Some(t) = self.rtype_queue.pop() {
-            self.emit_rtype(t);
+            texts.push((t, self.emit_rtype(t)));
+        }
+        for (t, text) in &texts {
+            // Only now is it known which pointer types exist.
+            let p = self.p.types.ptr(*t);
+            let p = self.rtypes.get(&p).map_or("null", |s| s);
+            let text = text.replace("@PTRTOTHIS@", &off(p));
+            self.define(&format!("@type.{t}"), "constant ", &text);
+        }
+        // Unnamed types by string, for reflect.
+        let mut links: Vec<_> = texts
+            .iter()
+            .map(|t| t.0)
+            .filter(|t| !matches!(self.p.types.kind(*t), Kind::Named(_) | Kind::Basic(_) | Kind::Interface(_)))
+            .map(|t| (self.p.types.name(t), t))
+            .collect();
+        links.sort();
+        let list: Vec<_> = links.iter().map(|l| format!("ptr @type.{}", l.1)).collect();
+        self.define("@go.typelinks", "constant ", &format!("[{} x ptr] [{}]", list.len(), list.join(", ")));
+        self.define("@go.ntypelinks", "constant ", &format!("i64 {}", list.len()));
+    }
+
+    /// abi.Name: flags, length, text, optional tag and package path.
+    fn abi_name(&mut self, name: &str, tag: &str, embedded: bool, pkg: Option<&str>) -> String {
+        let exported = name.chars().next().is_some_and(char::is_uppercase);
+        let mut b = vec![exported as u8 | (!tag.is_empty() as u8) << 1 | (pkg.is_some() as u8) << 2 | (embedded as u8) << 3];
+        varint(name.len(), &mut b);
+        b.extend(name.bytes());
+        if !tag.is_empty() {
+            varint(tag.len(), &mut b);
+            b.extend(tag.bytes());
+        }
+        let Some(pkg) = pkg else { return self.bytes(&b) };
+        let p = self.abi_name(pkg, "", false, None);
+        let key = format!("name:{b:?}{pkg}").into_bytes();
+        if let Some(s) = self.strings.get(&key) {
+            return s.clone();
+        }
+        let sym = self.fresh("name");
+        let n = b.len();
+        let text = crate::escape(&b);
+        self.define(&sym, "constant ", &format!("<{{[{n} x i8], i32}}> <{{[{n} x i8] c\"{text}\", {}}}>", off(&p)));
+        self.strings.insert(key, sym.clone());
+        sym
+    }
+
+    /// Marks the pointer words of a value of type `t` at word `at`.
+    fn pointer_words(&self, t: Ty, at: u64, out: &mut Vec<u64>) {
+        let types = &self.p.types;
+        match types.ukind(t) {
+            Kind::Basic(Basic::String | Basic::UnsafePointer) | Kind::Slice(_) => out.push(at),
+            Kind::Basic(_) => {}
+            Kind::Interface(_) => out.extend([at, at + 1]),
+            Kind::Array(n, e) if types.has_pointers(*e) => {
+                let w = types.size_align(*e).0 / 8;
+                (0..*n as u64).for_each(|i| self.pointer_words(*e, at + i * w, out));
+            }
+            Kind::Array(..) => {}
+            Kind::Struct(f) => {
+                for (f, o) in f.iter().zip(types.struct_layout(t).0) {
+                    if types.has_pointers(f.ty) {
+                        self.pointer_words(f.ty, at + o / 8, out);
+                    }
+                }
+            }
+            _ => out.push(at),
+        }
+    }
+    /// Size of the prefix of a value that can contain pointers.
+    fn ptr_bytes(&self, t: Ty) -> u64 {
+        let types = &self.p.types;
+        if !types.has_pointers(t) {
+            return 0;
+        }
+        match types.ukind(t) {
+            Kind::Interface(_) => 16,
+            Kind::Array(n, e) => (*n as u64 - 1) * types.size_align(*e).0 + self.ptr_bytes(*e),
+            Kind::Struct(f) => {
+                let i = f.iter().rposition(|f| types.has_pointers(f.ty)).unwrap();
+                types.struct_layout(t).0[i] + self.ptr_bytes(f[i].ty)
+            }
+            _ => 8,
+        }
+    }
+    /// Values can be compared and hashed as plain bytes.
+    fn regular_memory(&self, t: Ty) -> bool {
+        let types = &self.p.types;
+        match types.ukind(t) {
+            Kind::Basic(b) => b.int_info().is_some() || matches!(b, Basic::Bool | Basic::UnsafePointer),
+            Kind::Pointer(_) | Kind::Chan(..) => true,
+            Kind::Array(_, e) => self.regular_memory(*e),
+            Kind::Struct(f) => {
+                let sum: u64 = f.iter().map(|f| types.size_align(f.ty).0).sum();
+                sum == types.size_align(t).0 && f.iter().all(|f| unqualified(&f.name) != "_" && self.regular_memory(f.ty))
+            }
+            _ => false,
         }
     }
 
-    fn emit_rtype(&mut self, t: Ty) {
+    /// Type and initialiser of the descriptor.
+    fn emit_rtype(&mut self, t: Ty) -> String {
         let types = &self.p.types;
         let (size, align) = types.size_align(t);
-        let (mut elem, mut key, mut len) = (None, None, 0);
-        let mut fields = vec![];
-        let kind = match types.ukind(t).clone() {
+        let name = types.name(t);
+        let under = types.ukind(t).clone();
+        let named = types.as_named(t).cloned();
+        let direct = types.is_direct(t);
+        let comparable = types.comparable(t);
+        let pkg = named.as_ref().map(|n| n.pkg.clone());
+
+        // The part specific to the kind.
+        let mut tys: Vec<&str> = vec![];
+        let mut vals: Vec<String> = vec![];
+        macro_rules! field {
+            ($t:literal, $v:expr) => {{
+                let v = $v;
+                tys.push($t);
+                vals.push(format!("{} {v}", $t));
+            }};
+        }
+        let mut in_out = vec![];
+        let kind = match &under {
             Kind::Basic(Basic::String) => 24,
             Kind::Basic(Basic::UnsafePointer) => 26,
-            Kind::Basic(b) => b as u32 + 1, // numbered as in internal/abi
+            Kind::Basic(b) => *b as u32 + 1,
             Kind::Array(n, e) => {
-                (elem, len) = (Some(e), n);
+                let s = self.p.types.slice(*e);
+                field!("ptr", self.rtype(*e));
+                field!("ptr", self.rtype(s));
+                field!("i64", n);
                 17
             }
-            Kind::Chan(_, e) => {
-                elem = Some(e);
+            Kind::Chan(d, e) => {
+                field!("ptr", self.rtype(*e));
+                field!("i64", match d { ChanDir::Recv => 1, ChanDir::Send => 2, ChanDir::Both => 3 });
                 18
             }
-            Kind::Func(_) => 19,
-            Kind::Interface(_) => 20,
+            Kind::Func(s) => {
+                field!("i16", s.params.len());
+                field!("i16", s.results.len() as i64 - if s.variadic { 1 << 15 } else { 0 });
+                field!("i32", 0);
+                in_out = s.params.iter().chain(&s.results).copied().collect();
+                19
+            }
+            Kind::Interface(m) => {
+                let path = m.iter().find_map(|m| package(&m.0)).map(String::from).or(pkg.clone().filter(|p| !p.is_empty()));
+                field!("ptr", path.map_or("null".into(), |p| self.abi_name(&p, "", false, None)));
+                let mut list = vec![];
+                for (n, sig) in m {
+                    let nm = self.abi_name(unqualified(n), "", false, package(n));
+                    let sig = self.rtype(*sig);
+                    list.push(format!("{{i32, i32}} {{{}, {}}}", off(&nm), off(&sig)));
+                }
+                field!("ptr", self.table("imethods", "{i32, i32}", &list));
+                field!("i64", m.len());
+                field!("i64", m.len());
+                20
+            }
             Kind::Map(k, v) => {
-                (key, elem) = (Some(k), Some(v));
+                self.map_type(*k, *v, &mut tys, &mut vals);
                 21
             }
             Kind::Pointer(e) => {
-                elem = Some(e);
+                field!("ptr", self.rtype(*e));
                 22
             }
             Kind::Slice(e) => {
-                elem = Some(e);
+                field!("ptr", self.rtype(*e));
                 23
             }
             Kind::Struct(f) => {
-                let offs = types.struct_layout(t).0;
-                fields = f.into_iter().zip(offs).collect();
+                let path = f.iter().find_map(|f| package(&f.name)).map(String::from);
+                field!("ptr", path.map_or("null".into(), |p| self.abi_name(&p, "", false, None)));
+                let offs = self.p.types.struct_layout(t).0;
+                let mut list = vec![];
+                for (f, o) in f.iter().zip(offs) {
+                    let n = self.abi_name(unqualified(&f.name), &f.tag, f.embedded, package(&f.name));
+                    let ft = self.rtype(f.ty);
+                    list.push(format!("{{ptr, ptr, i64}} {{ptr {n}, ptr {ft}, i64 {o}}}"));
+                }
+                field!("ptr", self.table("fields", "{ptr, ptr, i64}", &list));
+                field!("i64", f.len());
+                field!("i64", f.len());
                 25
             }
-            Kind::Invalid | Kind::Named(_) => unreachable!("descriptor for {}", types.name(t)),
+            Kind::Invalid | Kind::Named(_) => unreachable!("descriptor for {name}"),
         };
-        let flags = !types.has_pointers(t) as u32
-            | (types.is_direct(t) as u32) << 1
-            | (types.as_named(t).is_some() as u32) << 2
-            | (types.comparable(t) as u32) << 3;
-        let name = types.name(t);
-        let nlen = name.len();
-        let name = self.bytes(name.as_bytes());
-        let elem = elem.map_or("null".to_string(), |t| self.rtype(t));
-        let key = key.map_or("null".to_string(), |t| self.rtype(t));
 
-        let nfields = fields.len();
-        let mut fptr = "null".to_string();
-        if nfields > 0 {
-            let mut f = vec![];
-            for (field, off) in &fields {
-                let t = self.rtype(field.ty);
-                f.push(format!("{{ptr, i64, i64}} {{ptr {t}, i64 {off}, i64 {}}}", (types::unqualified(&field.name) == "_") as u8));
-            }
-            fptr = self.fresh("fields");
-            writeln!(self.out, "{fptr} = private constant [{nfields} x {{ptr, i64, i64}}] [{}]", f.join(", ")).unwrap();
+        let methods = if matches!(under, Kind::Interface(_)) { vec![] } else { self.p.methods.get(&t).cloned().unwrap_or_default() };
+        let mut flags = 0;
+        if named.is_some() || !methods.is_empty() {
+            flags |= UNCOMMON;
+            let path = match &pkg {
+                Some(p) if !p.is_empty() => self.abi_name(p, "", false, None),
+                _ => "null".into(),
+            };
+            // The method table follows the uncommon part and, for functions,
+            // the parameter types.
+            let exported = methods.iter().filter(|m| package(&m.name).is_none()).count();
+            let moff = 16 + 8 * in_out.len();
+            tys.extend(["i32", "i16", "i16", "i32", "i32"]);
+            vals.extend([off(&path), format!("i16 {}", methods.len()), format!("i16 {exported}"), format!("i32 {moff}"), "i32 0".into()]);
         }
-        let methods: Vec<(String, Ty, String)> = if let Kind::Interface(m) = self.p.types.ukind(t).clone() {
-            m.into_iter().map(|(n, s)| (n, s, "null".to_string())).collect()
+        for p in in_out {
+            field!("ptr", self.rtype(p));
+        }
+        for m in &methods {
+            let n = self.abi_name(unqualified(&m.name), "", false, package(&m.name));
+            tys.extend(["i32"; 4]);
+            vals.push(off(&n));
+            // Methods that cannot be called are not compiled.
+            match m.func {
+                Some(f) => {
+                    let (sig, f) = (self.rtype(m.sig), self.symbol(f));
+                    let tfn = m.direct.map_or(f.clone(), |d| self.symbol(d));
+                    vals.extend([off(&sig), off(&f), off(&tfn)]);
+                }
+                None => vals.extend(["i32 0".to_string(), "i32 0".into(), "i32 0".into()]),
+            }
+        }
+
+        if named.is_some() || matches!(self.p.types.kind(t), Kind::Basic(_)) {
+            flags |= NAMED;
+        }
+        if direct {
+            flags |= DIRECT_IFACE;
+        }
+        if self.regular_memory(t) {
+            flags |= REGULAR_MEMORY;
+        }
+        let ptr_bytes = self.ptr_bytes(t);
+        let mask = if ptr_bytes == 0 {
+            "null".to_string()
+        } else if ptr_bytes / 8 > MAX_MASK_WORDS {
+            flags |= GC_MASK_ON_DEMAND;
+            let s = self.fresh("gcmask");
+            self.define(&s, "global ", "ptr null");
+            s
         } else {
-            let table = self.p.methods.get(&t).cloned().unwrap_or_default();
-            table.into_iter().map(|m| (m.name, m.sig, self.symbol(m.func))).collect()
+            let mut words = vec![];
+            self.pointer_words(t, 0, &mut words);
+            let mut bits = vec![0u8; (ptr_bytes as usize / 8).div_ceil(64) * 8];
+            words.iter().for_each(|w| bits[*w as usize / 8] |= 1 << (w % 8));
+            self.bytes(&bits)
         };
-        let nm = methods.len();
-        let mut mptr = "null".to_string();
-        if nm > 0 {
-            let mut m = vec![];
-            for (n, s, w) in &methods {
-                let (p, s) = (self.bytes(n.as_bytes()), self.rtype(*s));
-                m.push(format!("{{ptr, i64, ptr, ptr}} {{ptr {p}, i64 {}, ptr {s}, ptr {w}}}", n.len()));
-            }
-            mptr = self.fresh("methods");
-            writeln!(self.out, "{mptr} = private constant [{nm} x {{ptr, i64, ptr, ptr}}] [{}]", m.join(", ")).unwrap();
-        }
-        writeln!(
-            self.out,
-            "@type.{t} = internal constant {{i64, i8, i8, i16, i32, ptr, i64, ptr, ptr, i64, ptr, ptr, i64}} \
-             {{i64 {size}, i8 {kind}, i8 {flags}, i16 {align}, i32 {nfields}, ptr {name}, i64 {nlen}, ptr {elem}, \
-             ptr {key}, i64 {len}, ptr {fptr}, ptr {mptr}, i64 {nm}}}"
+        let equal = if comparable {
+            let e = format!("@eq.{t}");
+            self.define(&e, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_equal, ptr @type.{t}}}"));
+            e
+        } else {
+            "null".into()
+        };
+        // FNV-1a over the fully qualified name.
+        let id = format!("{}:{name}", pkg.as_deref().unwrap_or(""));
+        let hash = id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
+        let str = self.abi_name(&name, "", false, None);
+        format!(
+            "{{i64, i64, i32, i8, i8, i8, i8, ptr, ptr, i32, i32{}}} {{i64 {size}, i64 {ptr_bytes}, i32 {}, i8 {flags}, i8 {align}, i8 {align}, \
+             i8 {kind}, ptr {equal}, ptr {mask}, {}, @PTRTOTHIS@{}}}",
+            tys.iter().map(|t| format!(", {t}")).collect::<String>(),
+            hash as i32,
+            off(&str),
+            vals.iter().map(|v| format!(", {v}")).collect::<String>(),
         )
-        .unwrap();
     }
 
-    /// The itab of concrete type `t` for a non-empty interface.
+    /// A constant array; `null` if empty.
+    fn table(&mut self, what: &str, ty: &str, list: &[String]) -> String {
+        if list.is_empty() {
+            return "null".into();
+        }
+        let s = self.fresh(what);
+        self.define(&s, "constant ", &format!("[{} x {ty}] [{}]", list.len(), list.join(", ")));
+        s
+    }
+
+    /// The fields of abi.MapType after the common part (reflectdata/map.go).
+    fn map_type(&mut self, k: Ty, v: Ty, tys: &mut Vec<&str>, vals: &mut Vec<String>) {
+        let types = &mut self.p.types;
+        let (ks, vs) = (types.size_align(k).0, types.size_align(v).0);
+        // Large keys and elements are stored indirectly.
+        let key = if ks > 128 { types.ptr(k) } else { k };
+        let elem = if vs > 128 { types.ptr(v) } else { v };
+        let field = |name: &str, ty| Field { name: name.into(), ty, embedded: false, tag: String::new() };
+        let slot = types.mk(Kind::Struct(vec![field("key", key), field("elem", elem)]));
+        let slots = types.mk(Kind::Array(8, slot));
+        let group = types.mk(Kind::Struct(vec![field("ctrl", Basic::Uint64.ty()), field("slots", slots)]));
+        let slot_size = types.size_align(slot).0;
+        let elem_off = types.struct_layout(slot).0[1];
+        let keys_off = types.struct_layout(group).0[1];
+        let group_size = types.size_align(group).0;
+        let flags = need_key_update(types, k) as u32
+            | (hash_might_panic(types, k) as u32) << 1
+            | ((ks > 128) as u32) << 2
+            | ((vs > 128) as u32) << 3;
+        for t in [k, v, group] {
+            tys.push("ptr");
+            let t = self.rtype(t);
+            vals.push(format!("ptr {t}"));
+        }
+        let h = format!("@hash.{k}");
+        if !self.defined.contains(&h) {
+            self.define(&h, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_hash, ptr @type.{k}}}"));
+        }
+        tys.push("ptr");
+        vals.push(format!("ptr {h}"));
+        for n in [group_size, keys_off, slot_size, keys_off + elem_off, slot_size, elem_off] {
+            tys.push("i64");
+            vals.push(format!("i64 {n}"));
+        }
+        tys.extend(["i32", "i32"]);
+        vals.extend([format!("i32 {flags}"), "i32 0".into()]);
+    }
+
+    /// The abi.ITab of concrete type `t` for a non-empty interface.
     pub(crate) fn itab(&mut self, iface: Ty, t: Ty) -> String {
         let iu = self.p.types.under(iface);
         if let Some(s) = self.itabs.get(&(iu, t)) {
@@ -117,13 +369,35 @@ impl Emit {
         let name = self.fresh("itab");
         self.itabs.insert((iu, t), name.clone());
         let Kind::Interface(m) = self.p.types.kind(iu).clone() else { unreachable!() };
-        let mut v = vec![format!("ptr {}", self.rtype(t))];
+        let mut v = vec![format!("ptr {}", self.rtype(iu)), format!("ptr {}", self.rtype(t)), "ptr null".into()];
         for (n, _) in &m {
             let table = self.p.methods.get(&t).map_or(&[][..], |v| &v[..]);
-            let f = table.iter().find(|x| x.name == *n).unwrap_or_else(|| panic!("{} lacks method {n}", self.p.types.name(t)));
-            v.push(format!("ptr {}", self.symbol(f.func)));
+            let f = table.iter().find(|x| x.name == *n).and_then(|x| x.func);
+            let f = f.unwrap_or_else(|| panic!("{} lacks method {n}", self.p.types.name(t)));
+            v.push(format!("ptr {}", self.symbol(f)));
         }
-        writeln!(self.out, "{name} = internal constant [{} x ptr] [{}]", v.len(), v.join(", ")).unwrap();
+        self.define(&name, "constant ", &format!("[{} x ptr] [{}]", v.len(), v.join(", ")));
+        self.static_itabs.push(name.clone());
         name
     }
 }
+
+fn need_key_update(types: &Types, t: Ty) -> bool {
+    match types.ukind(t) {
+        // Floats have +0 and -0; strings may point into larger memory.
+        Kind::Basic(b) => matches!(b, Basic::Float32 | Basic::Float64 | Basic::Complex64 | Basic::Complex128 | Basic::String),
+        Kind::Interface(_) => true,
+        Kind::Array(_, e) => need_key_update(types, *e),
+        Kind::Struct(f) => f.iter().any(|f| need_key_update(types, f.ty)),
+        _ => false,
+    }
+}
+fn hash_might_panic(types: &Types, t: Ty) -> bool {
+    match types.ukind(t) {
+        Kind::Interface(_) => true,
+        Kind::Array(_, e) => hash_might_panic(types, *e),
+        Kind::Struct(f) => f.iter().any(|f| hash_might_panic(types, f.ty)),
+        _ => false,
+    }
+}
+

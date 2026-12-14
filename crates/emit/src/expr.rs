@@ -108,6 +108,11 @@ impl Emit {
             ExprKind::Addr(x) => self.addr(x),
             ExprKind::Func(f) => self.static_closure(*f),
             ExprKind::Closure(f) => self.make_closure(*f),
+            ExprKind::CodePtr(x) => {
+                let f = self.expr(x);
+                let code = self.val(&format!("load ptr, ptr {f}"));
+                self.val(&format!("ptrtoint ptr {code} to i64"))
+            }
             ExprKind::Unary(UnOp::Not, _) | ExprKind::Compare(..) | ExprKind::IsNil(_) | ExprKind::AndAnd(..) | ExprKind::OrOr(..)
             | ExprKind::TypeIs(..) => {
                 let c = self.cond(e);
@@ -239,7 +244,7 @@ impl Emit {
                 let size = if slice { self.p.types.size_align(self.p.types.elem(t)).0 } else { 1 };
                 let kind = if slice { size as i64 } else { -1 };
                 let p = null(&p).to_string();
-                self.emit(&format!("call void @rt_unsafe_slice_check(ptr {p}, i64 {n}, i64 {kind})"));
+                self.emit(&format!("call void @rt_unsafe_slice_check(ptr nest null, ptr {p}, i64 {n}, i64 {kind})"));
                 if slice {
                     return self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)]);
                 }
@@ -304,7 +309,7 @@ impl Emit {
                 let i = self.expr(i);
                 let i = self.extend(&i, it);
                 let c = self.val(&format!("icmp uge i64 {i}, {n}"));
-                self.check(&c, &format!("@rt_panic_index(i64 {i}, i64 {n}, i8 zeroext {})", signed as u8));
+                self.check(&c, &format!("@rt_panic_index(ptr nest null, i64 {i}, i64 {n}, i8 zeroext {})", signed as u8));
                 let ll = self.llty(e.ty);
                 self.val(&format!("getelementptr {ll}, ptr {p}, i64 {i}"))
             }
@@ -363,7 +368,7 @@ impl Emit {
         }
         let check = |g: &mut Emit, i: &str, n: &str, kind: u8| {
             let c = g.val(&format!("icmp ugt i64 {i}, {n}"));
-            g.check(&c, &format!("@rt_panic_slice(i64 {i}, i64 {n}, i32 {kind})"));
+            g.check(&c, &format!("@rt_panic_slice(ptr nest null, i64 {i}, i64 {n}, i32 {kind})"));
         };
         let mut max = cap.clone();
         if let Some(k) = &idx[2] {
@@ -434,7 +439,8 @@ impl Emit {
         let from = self.f.block.clone();
         self.cond_br(&c, &b, &a);
         self.label(&a);
-        let t = self.val(&format!("load ptr, ptr {w}"));
+        let t = self.offset(&w, 8);
+        let t = self.val(&format!("load ptr, ptr {t}"));
         self.label(&b);
         self.val(&format!("phi ptr [null, %{from}], [{t}, %{a}]"))
     }
@@ -513,7 +519,7 @@ impl Emit {
             }
             BinOp::Div | BinOp::Rem => {
                 let z = self.val(&format!("icmp eq {ll} {b}, 0"));
-                self.check(&z, "@rt_panic_divide()");
+                self.check(&z, "@rt_panic_divide(ptr nest null)");
                 let div = op == BinOp::Div;
                 if unsigned {
                     return self.val(&format!("{} {ll} {a}, {b}", if div { "udiv" } else { "urem" }));
@@ -529,7 +535,7 @@ impl Emit {
                 let mut n = self.extend(b, bt);
                 if !self.p.types.is_unsigned(bt) {
                     let c = self.val(&format!("icmp slt i64 {n}, 0"));
-                    self.check(&c, "@rt_panic_shift()");
+                    self.check(&c, "@rt_panic_shift(ptr nest null)");
                 }
                 let w = self.p.types.size_align(t).0 * 8;
                 let fits = self.val(&format!("icmp ult i64 {n}, {w}"));
@@ -681,7 +687,7 @@ impl Emit {
                 let Kind::Array(n, _) = *self.p.types.ukind(arr) else { unreachable!() };
                 let (p, len) = self.parts(from, v);
                 let c = self.val(&format!("icmp slt i64 {len}, {n}"));
-                self.check(&c, &format!("@rt_panic_to_array(i64 {len}, i64 {n})"));
+                self.check(&c, &format!("@rt_panic_to_array(ptr nest null, i64 {len}, i64 {n})"));
                 if matches!(k, Kind::Pointer(_)) {
                     p
                 } else if n == 0 {

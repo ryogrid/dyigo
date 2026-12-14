@@ -1,0 +1,99 @@
+//! Symbols: `//go:linkname`, functions without body, and what the rest of the
+//! compiler and the runtime need from Go code.
+
+use crate::{Lower, Package};
+use dyigo_syntax::ast::Decl;
+use dyigo_types2::ObjId;
+use std::collections::HashMap;
+
+/// Go functions called by generated code.
+const CALLED: &[&str] = &[
+    "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
+    "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
+    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.mapIterStart", "runtime.mapIterNext",
+];
+/// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
+const HOOKS: &[&str] = &["runtime.rtError", "runtime.rtPanicNil", "runtime.rtPrintPanic", "runtime.rtFinalize"];
+
+#[derive(Default)]
+pub(crate) struct Links {
+    /// Symbol given by a linkname directive, by local object.
+    pub names: HashMap<ObjId, String>,
+    /// Functions with a body, and variables that are not just references, by symbol.
+    defs: HashMap<String, ObjId>,
+}
+
+impl Lower<'_> {
+    pub(crate) fn collect_links(&mut self, packages: &[Package]) {
+        for p in packages {
+            let scope = self.c.package(p.id).scope;
+            for f in &p.files {
+                for d in &f.directives {
+                    let mut w = d.text.split_whitespace();
+                    if !matches!(w.next(), Some("//go:linkname" | "//go:linknamestd")) {
+                        continue;
+                    }
+                    if let (Some(local), Some(remote)) = (w.next(), w.next()) {
+                        let o = self.c.scope_lookup(scope, local);
+                        if o.is_some() {
+                            self.links.names.insert(o, remote.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        for p in packages {
+            for d in p.files.iter().flat_map(|f| &f.decls) {
+                let (names, defined) = match d {
+                    Decl::Func(d) => (vec![d.name.pos], d.body.is_some()),
+                    Decl::Var(v) => (v.names.iter().map(|n| n.pos).collect(), !v.values.is_empty()),
+                    _ => continue,
+                };
+                for pos in names {
+                    let Some(o) = self.c.info.defs.get(&pos).copied() else { continue };
+                    let linked = self.links.names.contains_key(&o);
+                    // A variable linked to another name refers to it, unless initialised.
+                    if defined || (!linked && matches!(d, Decl::Var(_))) {
+                        let s = self.link_symbol(o);
+                        // An explicit link wins over the plain name.
+                        if linked || !self.links.defs.contains_key(&s) {
+                            self.links.defs.insert(s, o);
+                        }
+                        let own = self.symbol(o);
+                        self.links.defs.entry(own).or_insert(o);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The symbol of a function or variable, as its linkname directive says.
+    pub(crate) fn link_symbol(&self, o: ObjId) -> String {
+        self.links.names.get(&o).cloned().unwrap_or_else(|| self.symbol(o))
+    }
+    /// The object that defines what `o` only declares, or `o` itself.
+    pub(crate) fn definition(&self, o: ObjId) -> ObjId {
+        match self.links.names.get(&o) {
+            Some(s) => self.links.defs.get(s).copied().unwrap_or(o),
+            None => o,
+        }
+    }
+    /// The definition of a function declared without body.
+    pub(crate) fn bodyless(&self, o: ObjId) -> Option<ObjId> {
+        self.links.defs.get(&self.link_symbol(o)).copied().filter(|d| *d != o)
+    }
+
+    pub(crate) fn runtime_functions(&mut self) {
+        if !self.links.defs.contains_key(HOOKS[0]) {
+            return; // without the runtime package: only for tests of the compiler
+        }
+        let mut get = |s: &&str| {
+            let o = *self.links.defs.get(*s).unwrap_or_else(|| panic!("the runtime lacks {s}"));
+            self.func_instance(o, vec![])
+        };
+        CALLED.iter().for_each(|s| {
+            get(s);
+        });
+        self.p.hooks = HOOKS.iter().map(get).collect();
+    }
+}

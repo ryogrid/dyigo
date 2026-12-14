@@ -1,0 +1,164 @@
+//! Collects definitions and distributes them over LLVM modules, so that
+//! packages can be compiled in parallel and unchanged ones taken from a cache.
+
+use crate::{Emit, Module};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write;
+
+pub(crate) struct Def {
+    unit: String,
+    pub text: String,
+    /// What other modules declare.
+    decl: String,
+    /// Function scope of debug locations: name, file, line.
+    scope: Option<(String, String, usize)>,
+}
+
+/// Functions per module; larger packages are split.
+const MAX_FUNCS: usize = 300;
+const DATALAYOUT: &str = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
+
+/// Stands for the number of the function's scope in debug locations.
+pub(crate) const SCOPE: &str = "!SCOPE";
+
+/// A symbol without the quotes that plain names do not need.
+fn key(sym: &str) -> String {
+    let s = sym.trim_start_matches('@');
+    s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s).to_string()
+}
+
+/// All symbols used in a text.
+fn references(text: &str, out: &mut BTreeSet<String>) {
+    let mut rest = text;
+    while let Some(i) = rest.find('@') {
+        rest = &rest[i + 1..];
+        if let Some(q) = rest.strip_prefix('"') {
+            let end = q.find('"').unwrap_or(q.len());
+            out.insert(q[..end].to_string());
+            rest = &q[end..];
+        } else {
+            let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || "._$-".contains(c))).unwrap_or(rest.len());
+            if end > 0 {
+                out.insert(rest[..end].to_string());
+            }
+            rest = &rest[end..];
+        }
+    }
+}
+
+/// Definitions of intrinsics.ll by symbol.
+pub(crate) fn intrinsics() -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for part in include_str!("intrinsics.ll").split("\ndefine ").skip(1) {
+        let end = part.find("\n}").expect("unterminated intrinsic") + 2;
+        let mut refs = BTreeSet::new();
+        references(&part[..part.find('(').unwrap()], &mut refs);
+        map.insert(refs.into_iter().next().unwrap(), format!("define internal {}", part[..end].replacen(" {", " alwaysinline nounwind {", 1)));
+    }
+    map
+}
+
+impl Def {
+    /// A function without debug information.
+    pub fn plain(unit: &str, text: &str) -> Def {
+        Def { unit: unit.into(), text: text.into(), decl: "declare i32 @main(i32, ptr)\n".into(), scope: None }
+    }
+}
+
+impl Emit {
+    /// Adds a constant or variable. `kind` is "constant " or "global ".
+    pub(crate) fn define(&mut self, sym: &str, kind: &str, body: &str) {
+        let k = key(sym);
+        self.defined.insert(sym.to_string());
+        let text = format!("{sym} = hidden {kind}{body}\n");
+        let decl = format!("{sym} = external hidden {kind}i8\n");
+        self.defs.insert(k, Def { unit: "data".into(), text, decl, scope: None });
+    }
+    pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: (String, String, usize)) {
+        let n = self.unit_sizes.entry(package.to_string()).or_default();
+        let unit = format!("{package}.{}", *n / MAX_FUNCS);
+        *n += 1;
+        self.defs.insert(key(sym), Def { unit, text, decl, scope: Some(scope) });
+    }
+
+    pub(crate) fn modules(self) -> Vec<Module> {
+        let mut units: BTreeMap<&str, Vec<(&String, &Def)>> = BTreeMap::new();
+        for (k, d) in &self.defs {
+            units.entry(&d.unit).or_default().push((k, d));
+        }
+        let mut runtime: HashMap<String, &str> = HashMap::new();
+        for line in crate::runtime::RUNTIME.lines().filter(|l| !l.is_empty()) {
+            let mut r = BTreeSet::new();
+            references(&line[..line.find('(').unwrap_or(line.len())], &mut r);
+            runtime.insert(r.into_iter().next().unwrap(), line);
+        }
+        let mut out = vec![];
+        for (name, defs) in units {
+            let mut ir = format!("target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n");
+            let mut work = BTreeSet::new();
+            let mut meta = String::new();
+            let mut files: HashMap<&str, usize> = HashMap::new();
+            let mut next = 10;
+            for (_, d) in &defs {
+                references(&d.text, &mut work);
+                let Some((func, file, line)) = &d.scope else {
+                    ir += &d.text;
+                    continue;
+                };
+                let f = *files.entry(file).or_insert_with(|| {
+                    next += 1;
+                    let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
+                    writeln!(meta, "!{next} = !DIFile(filename: \"{base}\", directory: \"{dir}\")").unwrap();
+                    next
+                });
+                next += 1;
+                writeln!(
+                    meta,
+                    "!{next} = distinct !DISubprogram(name: \"{func}\", linkageName: \"{func}\", scope: !{f}, file: !{f}, line: {line}, type: !3, \
+                     spFlags: DISPFlagDefinition, unit: !1)"
+                )
+                .unwrap();
+                ir += &d.text.replace(SCOPE, &format!("!{next}"));
+            }
+            let own: BTreeSet<&String> = defs.iter().map(|d| d.0).collect();
+            let mut done = BTreeSet::new();
+            while let Some(s) = work.pop_first() {
+                if own.contains(&s) || !done.insert(s.clone()) {
+                    continue;
+                }
+                if let Some(d) = self.defs.get(&s) {
+                    ir += &d.decl;
+                } else if let Some(d) = self.intrinsics.get(&s) {
+                    references(d, &mut work);
+                    ir += d;
+                    ir.push('\n');
+                } else if let Some(d) = runtime.get(&s) {
+                    ir += d;
+                    ir.push('\n');
+                } else if let Some(d) = self.externals.get(&s) {
+                    ir += d;
+                } else {
+                    panic!("undefined symbol {s:?} in module {name}");
+                }
+            }
+            if !meta.is_empty() {
+                let f = files.values().min().unwrap();
+                write!(
+                    ir,
+                    "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
+                     !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
+                     emissionKind: LineTablesOnly)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
+                     !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
+                )
+                .unwrap();
+            }
+            out.push(Module { name: name.to_string(), ir });
+        }
+        out
+    }
+}
+
+/// Symbols of the functions that code generation implements itself.
+pub fn intrinsic_names() -> std::collections::HashSet<String> {
+    intrinsics().into_keys().collect()
+}

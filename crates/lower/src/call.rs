@@ -171,13 +171,34 @@ impl Lower<'_> {
         if let Some(b) = self.builtin_of(fun) {
             return self.builtin(e, b, args, *spread).into_iter().collect();
         }
+        if let Some(v) = self.intrinsic(fun, args) {
+            return vec![v];
+        }
         let sig = self.call_sig(fun);
         let mut all = vec![];
         let callee = self.callee(fun, &mut all);
         all.extend(self.args(&sig, args, *spread));
+        // Arguments on other lines have moved the position.
+        self.push(Stmt::At(e.pos));
         let dsts: Vec<_> = sig.results.iter().map(|t| self.dst(*t)).collect();
         self.push(Stmt::Call { dsts: dsts.iter().copied().map(Some).collect(), callee, args: all });
         dsts.into_iter().map(|v| self.var(v)).collect()
+    }
+
+    /// Functions of internal/abi that only the compiler can implement.
+    fn intrinsic(&mut self, fun: E, args: &'static [ast::Expr]) -> Option<TE> {
+        let o = self.object(fun)?;
+        let obj = self.c.obj(o);
+        if !matches!(&*obj.name, "FuncPCABI0" | "FuncPCABIInternal") || self.c.package(obj.pkg).path != "internal/abi" {
+            return None;
+        }
+        let f = self.expr(&args[0]);
+        // A func value in an interface is taken out again.
+        let f = match f.kind {
+            ExprKind::ToIface(x) => *x,
+            k => TE { kind: k, ..f },
+        };
+        Some(TE::new(Basic::Uintptr.ty(), ExprKind::CodePtr(Box::new(f))))
     }
 
     // ---- closures
@@ -207,6 +228,7 @@ impl Lower<'_> {
         let t2t = self.tv(e).typ;
         let t = self.to_c(t2t);
         let f = self.new_func(&self.closure_name("func"));
+        self.p.funcs[f as usize].pos = e.pos;
         let old = self.fx.last().unwrap().old_loops;
         self.enter(f, old);
         let s = self.c.underlying(t2t);

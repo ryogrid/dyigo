@@ -6,6 +6,7 @@ mod builtin;
 mod call;
 mod expr;
 mod konst;
+mod link;
 mod rangefunc;
 mod stat;
 mod stmt;
@@ -73,6 +74,8 @@ pub(crate) struct FuncCtx {
 
 pub struct Lower<'a> {
     c: &'a mut Checker,
+    /// Functions without body that code generation implements.
+    known: &'a std::collections::HashSet<String>,
     p: Program,
     errors: Vec<Error>,
     env: Rc<Env>,
@@ -83,12 +86,17 @@ pub struct Lower<'a> {
     named: HashMap<(t2::Ty, Vec<Ty>, u32), Ty>,
     named_info: Vec<types::NamedInfo>,
 
+    symbols: std::collections::HashSet<String>,
     decls: HashMap<ObjId, (&'static FuncDecl, GoFile)>,
     instances: HashMap<(ObjId, Vec<Ty>), FuncId>,
     queue: Vec<(FuncId, ObjId, Rc<Env>)>,
     globals: HashMap<ObjId, GlobalId>,
     /// Types converted to interfaces whose method tables are not built yet.
     iface_queue: Vec<Ty>,
+    live: types::Live,
+    links: link::Links,
+    /// Import path of the package of the function being lowered.
+    package: String,
 
     /// The function being lowered and the closures around the current point.
     fx: Vec<FuncCtx>,
@@ -103,11 +111,11 @@ struct GoFile {
 }
 
 /// Lowers a program. `packages` are in dependency order; the last one is main.
-pub fn lower(c: &mut Checker, packages: &[Package]) -> Result<Program, Vec<Error>> {
+pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::HashSet<String>) -> Result<Program, Vec<Error>> {
     let mut l = Lower {
-        c, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
-        named: HashMap::new(), named_info: vec![], decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
-        globals: HashMap::new(), iface_queue: vec![], fx: vec![], vars: HashMap::new(), next_label: 0,
+        c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
+        named: HashMap::new(), named_info: vec![], symbols: Default::default(), decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
+        globals: HashMap::new(), iface_queue: vec![], live: Default::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
     };
     l.program(packages);
     if l.errors.is_empty() { Ok(l.p) } else { Err(l.errors) }
@@ -135,8 +143,11 @@ impl Lower<'_> {
                 }
             }
         }
+        self.collect_links(packages);
+        self.runtime_functions();
         let mut inits = vec![];
         for p in packages {
+            self.package = self.c.package(p.id).path.clone();
             inits.push(self.package_init(p));
         }
         // All initialisers, then main.
@@ -158,8 +169,8 @@ impl Lower<'_> {
             if let Some((id, obj, env)) = self.queue.pop() {
                 self.func_body(id, obj, env);
             } else if let Some(t) = self.iface_queue.pop() {
-                self.method_table(t);
-            } else {
+                self.live_type(t);
+            } else if !self.live_methods() {
                 break;
             }
         }
@@ -224,10 +235,19 @@ impl Lower<'_> {
         if let Some(g) = self.globals.get(&o) {
             return *g;
         }
+        let d = self.definition(o);
+        if d != o {
+            let g = self.global(d);
+            self.globals.insert(o, g);
+            return g;
+        }
         let t = self.c.obj_type(o);
         let ty = self.to_c(t);
         let obj = self.c.obj(o);
-        let symbol = format!("{}.{}", self.c.package(obj.pkg).path, obj.name);
+        let mut symbol = self.links.names.get(&o).cloned().unwrap_or_else(|| format!("{}.{}", self.c.package(obj.pkg).path, obj.name));
+        if &*obj.name == "_" {
+            symbol = format!("{symbol}.{}", o.0);
+        }
         let g = self.new_global(symbol, ty, Data::Zero);
         self.globals.insert(o, g);
         g
@@ -240,7 +260,7 @@ impl Lower<'_> {
     // ---- functions
 
     pub(crate) fn new_func(&mut self, symbol: &str) -> FuncId {
-        self.p.funcs.push(Func { symbol: symbol.into(), ..Func::default() });
+        self.p.funcs.push(Func { symbol: symbol.into(), package: self.package.clone(), ..Func::default() });
         self.p.funcs.len() as FuncId - 1
     }
 
@@ -251,15 +271,24 @@ impl Lower<'_> {
         if let Some(f) = self.instances.get(&(o, targs.clone())) {
             return *f;
         }
+        // Functions declared without body are defined elsewhere.
+        if self.decls.get(&o).is_some_and(|d| d.0.body.is_none()) {
+            if let Some(d) = self.bodyless(o) {
+                let f = self.func_instance(d, targs.clone());
+                self.instances.insert((o, targs), f);
+                return f;
+            }
+        }
         let sig = self.c.sig(self.c.obj_type(o)).clone();
-        let mut symbol = self.symbol(o);
+        let mut symbol = self.link_symbol(o);
         if !targs.is_empty() {
             let names: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
             symbol = format!("{symbol}[{}]", names.join(","));
         }
         // Distinct local types can have the same name.
-        if self.p.funcs.iter().any(|f| f.symbol == symbol) {
+        if !self.symbols.insert(symbol.clone()) {
             symbol = format!("{symbol}#{}", self.p.funcs.len());
+            self.symbols.insert(symbol.clone());
         }
         let f = self.new_func(&symbol);
         let tparams: Vec<_> = sig.rparams.iter().chain(sig.tparams.iter()).copied().collect();
@@ -273,6 +302,9 @@ impl Lower<'_> {
     fn symbol(&self, o: ObjId) -> String {
         let obj = self.c.obj(o);
         let path = &self.c.package(obj.pkg).path;
+        if self.c.is_var(o) {
+            return format!("{path}.{}", obj.name);
+        }
         let sig = self.c.sig(obj.typ);
         if sig.recv.is_some() {
             let mut t = self.c.skip_alias(self.c.obj_type(sig.recv));
@@ -311,6 +343,9 @@ impl Lower<'_> {
         };
         let saved = std::mem::replace(&mut self.env, env);
         self.vars.clear();
+        self.package = self.c.package(self.c.obj(o).pkg).path.clone();
+        self.p.funcs[id as usize].package = self.package.clone();
+        self.p.funcs[id as usize].pos = d.pos;
         self.enter(id, gf.old_loops);
         let sig = self.c.obj_type(o);
         self.signature(d.recv.as_ref(), &d.sig, sig);
@@ -318,7 +353,11 @@ impl Lower<'_> {
             Some(b) => self.body(b),
             None => {
                 self.p.funcs[id as usize].external = true;
-                self.unsupported(d.name.pos, "function without body");
+                // Implemented by the runtime library or by an intrinsic?
+                let s = self.p.funcs[id as usize].symbol.clone();
+                if !s.starts_with("rt_") && !self.known.contains(&s) {
+                    self.unsupported(d.name.pos, &format!("function {s} is not implemented"));
+                }
             }
         }
         self.leave();

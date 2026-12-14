@@ -48,7 +48,7 @@ impl Basic {
 pub const INVALID: Ty = 0;
 /// The empty interface.
 pub const ANY: Ty = 19;
-/// The state of a map iteration: an array of words.
+/// The state of a map iteration, as large as internal/runtime/maps.Iter.
 pub const MAP_ITER: Ty = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -80,7 +80,7 @@ pub enum Kind {
     Chan(ChanDir, Ty),
     Struct(Vec<Field>),
     Func(Sig),
-    /// Methods sorted by name; each type is a `Func`.
+    /// Methods in the order of `method_order`; each type is a `Func`.
     Interface(Vec<(String, Ty)>),
 }
 
@@ -101,6 +101,8 @@ pub struct MethodDecl {
 pub struct Named {
     /// As reflect prints it: package name, type name, type arguments.
     pub name: String,
+    /// Import path of the package; empty for predeclared types.
+    pub pkg: String,
     pub underlying: Ty,
     pub methods: Vec<MethodDecl>,
 }
@@ -125,7 +127,7 @@ impl Types {
             assert_eq!(t.mk(Kind::Basic(b)), b.ty());
         }
         assert_eq!(t.mk(Kind::Interface(vec![])), ANY);
-        assert_eq!(t.mk(Kind::Array(8, Basic::UnsafePointer.ty())), MAP_ITER);
+        assert_eq!(t.mk(Kind::Array(12, Basic::UnsafePointer.ty())), MAP_ITER);
         t
     }
 
@@ -138,8 +140,8 @@ impl Types {
         self.index.insert(k, t);
         t
     }
-    pub fn new_named(&mut self, name: String) -> Ty {
-        self.named.push(Named { name, underlying: INVALID, methods: vec![] });
+    pub fn new_named(&mut self, name: String, pkg: String) -> Ty {
+        self.named.push(Named { name, pkg, underlying: INVALID, methods: vec![] });
         self.mk(Kind::Named(self.named.len() as u32 - 1))
     }
     pub fn ptr(&mut self, t: Ty) -> Ty {
@@ -147,6 +149,11 @@ impl Types {
     }
     pub fn slice(&mut self, t: Ty) -> Ty {
         self.mk(Kind::Slice(t))
+    }
+    /// All types are numbered below this.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.kinds.len()
     }
     pub fn kind(&self, t: Ty) -> &Kind {
         &self.kinds[t as usize]
@@ -325,4 +332,9 @@ impl Types {
 /// A field or method name without its package path.
 pub fn unqualified(name: &str) -> &str {
     name.rsplit('.').next().unwrap()
+}
+
+/// The order of methods in descriptors: exported ones first, then by name and package.
+pub fn method_order(name: &str) -> (bool, &str, &str) {
+    (name.contains('.'), unqualified(name), name)
 }

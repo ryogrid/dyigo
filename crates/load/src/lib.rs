@@ -2,6 +2,7 @@
 //! Oracle: go/build/build.go and cmd/go/internal/load, as far as needed to compile
 //! programs that use only the standard library and their own module.
 
+mod overlay;
 pub mod tags;
 
 use dyigo_syntax::ast::{ExprId, File};
@@ -67,8 +68,9 @@ impl Program {
 pub struct Loader {
     goroot: PathBuf,
     pub tags: Tags,
-    /// Files here replace or add to those at the same path under goroot/src.
-    pub overlay: Option<PathBuf>,
+    /// See `overlay.rs`.
+    overlay: Option<PathBuf>,
+    rules: overlay::Rules,
     pub module: Option<Module>,
     /// Version of packages that belong neither to a module nor to the standard library.
     pub go_version: String,
@@ -102,9 +104,16 @@ struct State {
 impl Loader {
     pub fn new(goroot: PathBuf) -> Loader {
         Loader {
-            goroot, tags: Tags::default(), overlay: None, module: None, go_version: String::new(), extra: HashMap::new(),
+            goroot, tags: Tags::default(), overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::new(),
             local_prefix: None, source_map: Rc::default(), next_id: 0,
         }
+    }
+
+    /// Uses the overlay in `dir`, whose file MANIFEST holds rules for packages.
+    pub fn set_overlay(&mut self, dir: &Path) -> Result<(), String> {
+        self.rules = overlay::Rules::read(&dir.join("MANIFEST"))?;
+        self.overlay = Some(dir.into());
+        Ok(())
     }
 
     /// Makes the module in `dir` the main module.
@@ -295,6 +304,14 @@ impl Loader {
             }
             Source::Dir(dir) => {
                 let mut excluded = false;
+                let rule = if p.in_std { self.rules.get(&p.path) } else { Default::default() };
+                let mut tags = self.tags.clone();
+                if rule.noarch {
+                    tags.set("amd64", false);
+                }
+                let mut over = overlay::Declared::default();
+                let mut originals = vec![];
+                let mut first: Option<(String, String)> = None;
                 for (name, path) in self.list(&dir)? {
                     let go = name.ends_with(".go") && !name.ends_with("_test.go");
                     if !(go || name.ends_with(".s")) || name.starts_with(['_', '.']) {
@@ -302,8 +319,12 @@ impl Loader {
                     }
                     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
                     let src = std::fs::read(&path).map_err(|e| err(&e))?;
-                    if !self.tags.match_name(&name) || !self.tags.match_header(&src).map_err(|e| err(&e))? {
+                    if !tags.match_name(&name) || !tags.match_header(&src).map_err(|e| err(&e))? {
                         excluded |= go;
+                        continue;
+                    }
+                    let ours = self.overlay.as_ref().is_some_and(|o| path.starts_with(o));
+                    if !ours && rule.only.as_ref().is_some_and(|o| !o.contains(&name)) {
                         continue;
                     }
                     if !go {
@@ -316,11 +337,20 @@ impl Loader {
                         excluded = true;
                         continue;
                     }
-                    if !p.name.is_empty() && !file.package.name.is_empty() && file.package.name != p.name {
-                        let first = p.file_names[0].file_name().unwrap_or_default().display();
-                        let (a, b) = (&p.name, &file.package.name);
-                        return Err(format!("found packages {a} ({first}) and {b} ({name}) in {}", dir.display()));
+                    let (a, file1) = first.get_or_insert_with(|| (file.package.name.clone(), name.clone()));
+                    let b = &file.package.name;
+                    if !a.is_empty() && !b.is_empty() && a != b {
+                        return Err(format!("found packages {a} ({file1}) and {b} ({name}) in {}", dir.display()));
                     }
+                    if ours {
+                        over.add(&file);
+                        self.add_file(&mut p, path, file);
+                    } else {
+                        originals.push((path, file));
+                    }
+                }
+                for (path, mut file) in originals {
+                    over.remove_from(&mut file);
                     self.add_file(&mut p, path, file);
                 }
                 if p.files.is_empty() {

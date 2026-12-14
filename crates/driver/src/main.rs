@@ -80,10 +80,12 @@ fn run() {
             check(&o, false);
         }
         "emit-llvm" => {
-            let ir = front_end(&o);
-            match dyigo_llvm::compile("main", &ir, o.opt, None, true) {
-                Ok(t) => print!("{}", t.unwrap()),
-                Err(e) => fail(format!("internal compiler error: {e}\n{ir}")),
+            for m in front_end(&o) {
+                println!("; module {}", m.name);
+                match dyigo_llvm::compile(&m.name, &m.ir, o.opt, None, true) {
+                    Ok(t) => print!("{}", t.unwrap()),
+                    Err(e) => fail(format!("internal compiler error: {e}\n{}", m.ir)),
+                }
             }
         }
         "build" => {
@@ -132,11 +134,21 @@ fn goroot() -> PathBuf {
     std::env::var_os("DYIGO_GOROOT").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/go"), Into::into)
 }
 
+/// Our adaptations of the standard library.
+fn overlay() -> PathBuf {
+    std::env::var_os("DYIGO_OVERLAY").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../overlay"), Into::into)
+}
+
 /// Loads and checks the program. `build` if code is to be generated.
 fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     let mut l = Loader::new(goroot());
     l.go_version = o.lang.clone();
     l.local_prefix = Some("test".into());
+    l.set_overlay(&overlay()).unwrap_or_else(|e| fail(e));
+    // There is no assembler: use the variants written in Go.
+    for t in ["purego", "math_big_pure_go"] {
+        l.tags.set(t, true);
+    }
     for t in &o.tags {
         l.tags.set(t, true);
     }
@@ -151,6 +163,13 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         }
         None => l.load_files(&o.files),
     };
+    if build && program.package("runtime").is_none() {
+        let rt = l.load_paths(&["runtime"]);
+        program.syntax_errors.extend(rt.syntax_errors);
+        program.import_errors.extend(rt.import_errors);
+        let have: Vec<_> = program.packages.iter().map(|p| p.path.clone()).collect();
+        program.packages.splice(0..0, rt.packages.into_iter().filter(|p| !have.contains(&p.path)));
+    }
     let map = l.source_map.clone();
     let mut errs = std::mem::take(&mut program.syntax_errors);
     for f in program.packages.iter().filter(|p| !p.in_std).flat_map(|p| &p.files) {
@@ -160,22 +179,9 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     if errs.iter().any(|e| e.msg.starts_with("syntax error")) {
         report(&map.borrow(), errs);
     }
-    if build {
-        // Their checks would succeed, but the library needs the runtime of M3.
-        for p in program.packages.iter().filter(|p| !p.in_std) {
-            for (i, pos) in p.files.iter().flat_map(|f| f.imports.iter().zip(&f.import_paths)) {
-                let path = p.imports.get(&i.path).unwrap_or(&i.path);
-                if program.package(path).is_some_and(|q| q.in_std) {
-                    errs.push(Error { pos: *pos, msg: format!("unsupported: import {:?}", i.path) });
-                }
-            }
-        }
-        if !errs.is_empty() {
-            report(&map.borrow(), errs);
-        }
-    }
     let mut c = Checker::new(Config { ignore_branch_errors: true, ..Config::default() }, map.clone());
     let mut out = vec![];
+    let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
     for p in program.packages {
         c.conf.go_version = p.go_version.clone();
         c.import_map = p.imports.clone().into_iter().collect();
@@ -185,6 +191,10 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order });
     }
     for e in &c.errors {
+        // Files may lose the use of an import to the overlay.
+        if e.msg.ends_with("imported and not used") && std_files.iter().any(|(a, b)| (*a..*b).contains(&e.pos)) {
+            continue;
+        }
         let mut msg = e.msg.clone();
         if msg.split(" requires go").nth(1).or(msg.split(": requires go").nth(1)).is_some_and(|r| r.ends_with(" or later")) {
             // Say where the version comes from (noder/irgen.go).
@@ -225,10 +235,10 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     (c, out)
 }
 
-fn front_end(o: &Options) -> String {
+fn front_end(o: &Options) -> Vec<dyigo_emit::Module> {
     let (mut c, pkgs) = check(o, true);
-    match dyigo_lower::lower(&mut c, &pkgs) {
-        Ok(p) => dyigo_emit::emit(p),
+    match dyigo_lower::lower(&mut c, &pkgs, &dyigo_emit::intrinsic_names()) {
+        Ok(p) => dyigo_emit::emit(p, c.source.clone()),
         Err(e) => report(&c.source.borrow(), e),
     }
 }
@@ -248,14 +258,75 @@ impl Drop for TempDir {
     }
 }
 
-fn build(o: &Options, out: &Path) {
-    let ir = front_end(o);
-    let dir = TempDir::new();
-    let obj = dir.0.join("main.o");
-    if let Err(e) = dyigo_llvm::compile("main", &ir, o.opt, Some(&obj), false) {
-        drop(dir);
-        fail(format!("internal compiler error: {e}"));
+/// Where objects are kept, by a hash of everything they depend on.
+fn cache_dir() -> Option<PathBuf> {
+    if std::env::var_os("DYIGO_CACHE").is_some_and(|v| v == "off") {
+        return None;
     }
+    let base = std::env::var_os("DYIGO_CACHE").or_else(|| std::env::var_os("XDG_CACHE_HOME").map(|d| Path::new(&d).join("dyigo").into()));
+    let dir = base.map(PathBuf::from).or_else(|| Some(Path::new(&std::env::var_os("HOME")?).join(".cache/dyigo")))?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Compiles a module to an object file, or finds it in the cache.
+fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
+    let compile = |out: &Path| {
+        dyigo_llvm::compile(&m.name, &m.ir, o.opt, Some(out), false)
+            .map_err(|e| format!("internal compiler error: module {}: {e}", m.name))
+    };
+    let Some(cache) = cache else {
+        let out = dir.join(format!("{}.o", m.name.replace('/', "_")));
+        compile(&out)?;
+        return Ok(out);
+    };
+    // FNV-1a with 128 bits; the version stands for the code generator of LLVM.
+    let text = [env!("CARGO_PKG_VERSION").as_bytes(), format!("{:?}", o.opt).as_bytes(), m.ir.as_bytes()];
+    let hash = text.iter().flat_map(|t| t.iter()).fold(0x6c62272e07bb014262b821756295c58du128, |h, b| {
+        (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013b)
+    });
+    let out = cache.join(format!("{hash:032x}.o"));
+    if !out.exists() {
+        let tmp = cache.join(format!("{hash:032x}.{}.tmp", std::process::id()));
+        compile(&tmp)?;
+        std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
+fn build(o: &Options, out: &Path) {
+    let modules = front_end(o);
+    let dir = TempDir::new();
+    let cache = cache_dir();
+    // Compile in parallel, the largest modules first.
+    let mut order: Vec<_> = modules.iter().collect();
+    order.sort_by_key(|m| std::cmp::Reverse(m.ir.len()));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = std::sync::Mutex::new(vec![]);
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get()).min(order.len());
+    std::thread::scope(|s| {
+        for _ in 0..jobs {
+            // LLVM recurses deeply on large functions.
+            let work = || {
+                while let Some(m) = order.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let r = object(o, m, cache.as_deref(), &dir.0);
+                    results.lock().unwrap().push(r);
+                }
+            };
+            std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, work).unwrap_or_else(|e| fail(e));
+        }
+    });
+    let mut objs = vec![];
+    for r in results.into_inner().unwrap() {
+        match r {
+            Ok(p) => objs.push(p),
+            Err(e) => {
+                drop(dir);
+                fail(e);
+            }
+        }
+    }
+    objs.sort();
     // The runtime library is installed next to the compiler.
     let rt = std::env::var_os("DYIGO_RT").map(PathBuf::from).unwrap_or_else(|| {
         std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("libdyigo_rt.a"))).unwrap_or_default()
@@ -267,7 +338,7 @@ fn build(o: &Options, out: &Path) {
     let r = Command::new("cc")
         .args(["-fuse-ld=lld", "-no-pie", "-Wl,-z,now", "-Wl,--gc-sections", "-o"])
         .arg(out)
-        .arg(&obj)
+        .args(&objs)
         .arg(&rt)
         .args(["-lpthread", "-lm", "-ldl"])
         .output();

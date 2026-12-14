@@ -245,6 +245,7 @@ impl Lower<'_> {
     }
 
     pub(crate) fn stmt(&mut self, s: &'static ast::Stmt, label: Option<&str>) {
+        self.push(Stmt::At(s.pos));
         match &s.kind {
             S::Empty => {}
             S::Expr(e) => {

@@ -1,12 +1,12 @@
 //! Checker types to concrete types, and method sets.
 
 use crate::{Env, Lower, TE};
-use dyigo_tir::types::{unqualified, INVALID};
+use dyigo_tir::types::{method_order, unqualified, INVALID};
 use dyigo_tir::*;
 use dyigo_types2 as t2;
 use dyigo_types2::store::is_exported;
 use dyigo_types2::{BasicKind, ObjId, PkgId};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 pub(crate) struct NamedInfo {
@@ -15,6 +15,17 @@ pub(crate) struct NamedInfo {
     env: Rc<Env>,
     pub targs: Vec<Ty>,
     methods: Vec<ObjId>,
+}
+
+/// Which methods can be called through interfaces (`live_methods`).
+#[derive(Default)]
+pub(crate) struct Live {
+    types: HashSet<Ty>,
+    /// Methods not compiled yet, by name and signature.
+    waiting: HashMap<(String, Ty), Vec<(Ty, usize)>>,
+    called: HashSet<(String, Ty)>,
+    /// Types searched for interfaces so far.
+    scanned: usize,
 }
 
 /// What a field or method name refers to in a type.
@@ -110,7 +121,7 @@ impl Lower<'_> {
                     let ft = self.c.obj_type(*f);
                     m.push((self.obj_name(*f), self.to_c(ft)));
                 }
-                m.sort();
+                m.sort_by(|a, b| method_order(&a.0).cmp(&method_order(&b.0)));
                 self.p.types.mk(Kind::Interface(m))
             }
             T::TypeParam(p) => match self.env.map.get(&t) {
@@ -161,7 +172,8 @@ impl Lower<'_> {
             let a: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
             name = format!("{name}[{}]", a.join(","));
         }
-        let c = self.p.types.new_named(name);
+        let pkg = if obj.pkg.is_some() { self.c.package(obj.pkg).path.clone() } else { String::new() };
+        let c = self.p.types.new_named(name, pkg);
         self.named.insert(key, c);
         let mut methods = vec![];
         let mut decls = vec![];
@@ -318,23 +330,88 @@ impl Lower<'_> {
                 _ => {}
             }
         }
+        out.sort_by(|a, b| method_order(&a.0).cmp(&method_order(&b.0)));
         out
     }
 
     /// Notes that values of a concrete type are stored in interfaces.
     pub(crate) fn need_methods(&mut self, t: Ty) {
-        if !self.p.types.is_interface(t) && !self.p.methods.contains_key(&t) {
-            self.p.methods.insert(t, vec![]);
+        if !self.p.types.is_interface(t) {
+            self.need_type(t);
+        }
+    }
+    fn need_type(&mut self, t: Ty) {
+        if self.live.types.insert(t) {
             self.iface_queue.push(t);
         }
     }
-    pub(crate) fn method_table(&mut self, t: Ty) {
-        let mut table = vec![];
-        for (name, sig) in self.method_set(t) {
-            let func = self.wrapper(t, &name, sig);
-            table.push(IfaceMethod { name, sig, func });
+
+    /// A type whose values can be in interfaces: lists its methods, and goes on
+    /// to the types reflection can reach from it.
+    pub(crate) fn live_type(&mut self, t: Ty) {
+        if !self.p.types.is_interface(t) {
+            let set = self.method_set(t);
+            let table: Vec<_> = set.into_iter().map(|(name, sig)| IfaceMethod { name, sig, func: None, direct: None }).collect();
+            for (i, m) in table.iter().enumerate() {
+                self.live.waiting.entry((m.name.clone(), m.sig)).or_default().push((t, i));
+            }
+            if !table.is_empty() {
+                self.p.methods.insert(t, table);
+            }
+            if self.p.types.as_named(t).is_some() {
+                let p = self.p.types.ptr(t);
+                self.need_type(p);
+            }
         }
-        self.p.methods.insert(t, table);
+        let parts = match self.p.types.ukind(t) {
+            Kind::Pointer(e) | Kind::Slice(e) | Kind::Array(_, e) | Kind::Chan(_, e) => vec![*e],
+            Kind::Map(k, v) => vec![*k, *v],
+            Kind::Struct(f) => f.iter().map(|f| f.ty).collect(),
+            Kind::Func(s) => s.params.iter().chain(&s.results).copied().collect(),
+            _ => vec![],
+        };
+        parts.into_iter().for_each(|t| self.need_type(t));
+    }
+
+    /// Compiles the methods that became callable through interfaces since the
+    /// last time: those that match a method of any interface type, or all
+    /// exported ones if reflection looks methods up. Returns whether there were any.
+    pub(crate) fn live_methods(&mut self) -> bool {
+        while self.live.scanned < self.p.types.len() {
+            if let Kind::Interface(m) = self.p.types.kind(self.live.scanned as Ty) {
+                let m = m.clone();
+                self.live.called.extend(m);
+            }
+            self.live.scanned += 1;
+        }
+        let reflect = ["reflect.Value.Method", "reflect.Value.MethodByName", "reflect.(*rtype).Method", "reflect.(*rtype).MethodByName"];
+        let all = reflect.iter().any(|s| self.symbols.contains(*s));
+        let ready: Vec<_> = self.live.waiting.keys().filter(|k| self.live.called.contains(*k) || (all && is_exported(&k.0))).cloned().collect();
+        for k in &ready {
+            for (t, i) in self.live.waiting.remove(k).unwrap() {
+                let f = self.wrapper(t, &k.0, k.1);
+                let d = all.then(|| self.direct_method(t, &k.0, k.1));
+                let m = &mut self.p.methods.get_mut(&t).unwrap()[i];
+                (m.func, m.direct) = (Some(f), d);
+            }
+        }
+        !ready.is_empty()
+    }
+
+    /// A function taking the receiver itself as first argument.
+    fn direct_method(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
+        let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
+        let f = self.new_func(&format!("{}.{name}$direct{}", self.p.types.name(t), self.p.funcs.len()));
+        self.enter(f, false);
+        let recv = self.new_var("", t);
+        let mut args = self.synthetic_signature(&s);
+        self.p.funcs[f as usize].params.insert(0, recv);
+        let r = self.var(recv);
+        let (path, found, ..) = self.find(t, name).unwrap();
+        let callee = self.method_callee(r, &path, &found, vec![], &mut args);
+        self.call_and_return(callee, args);
+        self.leave();
+        f
     }
 
     /// A function calling method `name` of `t` with the interface data word as receiver.

@@ -8,11 +8,17 @@ mod expr;
 mod rtype;
 mod runtime;
 mod stmt;
+mod units;
 
+pub use units::intrinsic_names;
+
+use dyigo_syntax::{Position, SourceMap};
 use dyigo_tir::*;
-use runtime::{ATTRS, RUNTIME};
-use std::collections::HashMap;
+use runtime::ATTRS;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
+use std::rc::Rc;
 
 #[derive(Clone)]
 enum Loc {
@@ -32,36 +38,47 @@ struct FuncState {
     terminated: bool,
     vars: HashMap<VarId, Loc>,
     has_frame: bool,
+    /// Line and column of the current statement.
+    line: (usize, usize),
 }
 
 pub struct Emit {
     p: Program,
-    out: String,
+    map: Rc<RefCell<SourceMap>>,
+    defs: BTreeMap<String, units::Def>,
+    /// Symbols of data emitted so far.
+    defined: HashSet<String>,
+    unit_sizes: HashMap<String, usize>,
+    intrinsics: HashMap<String, String>,
+    /// Declarations of functions implemented outside of Go.
+    externals: HashMap<String, String>,
     f: FuncState,
     strings: HashMap<Vec<u8>, String>,
-    /// Names of static closures already emitted.
-    closures: std::collections::HashSet<FuncId>,
     next: u32,
     rtypes: HashMap<Ty, String>,
     rtype_queue: Vec<Ty>,
     itabs: HashMap<(Ty, Ty), String>,
+    static_itabs: Vec<String>,
     zero_size: u64,
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
 }
 
-/// Generates the module of a whole program, including the C `main`.
-pub fn emit(p: Program) -> String {
+/// An LLVM module.
+pub struct Module {
+    pub name: String,
+    pub ir: String,
+}
+
+/// Generates the modules of a whole program, including the C `main`.
+pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>) -> Vec<Module> {
     let mut g = Emit {
-        p, out: String::new(), f: FuncState::default(), strings: HashMap::new(), closures: Default::default(), next: 0,
-        rtypes: HashMap::new(), rtype_queue: vec![], itabs: HashMap::new(), zero_size: 8, results: vec![],
+        p, map, defs: BTreeMap::new(), defined: HashSet::new(), unit_sizes: HashMap::new(), intrinsics: units::intrinsics(),
+        externals: HashMap::new(), f: FuncState::default(), strings: HashMap::new(), next: 0, rtypes: HashMap::new(),
+        rtype_queue: vec![], itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, results: vec![],
     };
     g.program();
-    format!(
-        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
-         target triple = \"x86_64-unknown-linux-gnu\"\n{RUNTIME}\n@zero = private constant [{} x i8] zeroinitializer, align 16\n{}",
-        g.zero_size, g.out
-    )
+    g.modules()
 }
 
 impl Emit {
@@ -72,7 +89,7 @@ impl Emit {
             let (size, align) = self.p.types.size_align(g.ty);
             let name = global_name(&g.symbol);
             let (ll, init) = self.global_init(&globals, g.ty, &g.init);
-            writeln!(self.out, "{name} = internal global {ll} {init}, align {}", align.max(1)).unwrap();
+            self.define(&name, "global ", &format!("{ll} {init}, align {}", align.max(1)));
             if self.p.types.has_pointers(g.ty) && size > 0 {
                 roots.push(format!("{{ptr, i64}} {{ptr {name}, i64 {size}}}"));
             }
@@ -88,20 +105,29 @@ impl Emit {
         for (i, f) in funcs.iter().enumerate() {
             self.func(i as FuncId, f);
         }
-        let sig = Sig { params: vec![], results: vec![Basic::String.ty()], variadic: false };
-        let error_sig = self.p.types.mk(Kind::Func(sig));
-        let error_sig = self.rtype(error_sig);
         let string = self.rtype(Basic::String.ty());
         self.flush_rtypes();
+        let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
+        self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
+        self.define("@go.itabs", "constant ", &format!("[{} x ptr] [{}]", itabs.len(), itabs.join(", ")));
+        let hooks: Vec<_> = self.p.hooks.clone().into_iter().map(|f| format!("ptr {}", self.symbol(f))).collect();
         let start = self.symbol(self.p.start);
-        writeln!(self.out, "@go.roots = internal constant [{n} x {{ptr, i64}}] [{}]", roots.join(", ")).unwrap();
-        writeln!(
-            self.out,
-            "@go.program = internal constant {{ptr, ptr, i64, ptr, ptr}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr {error_sig}, ptr {string}}}\n\
-             define i32 @main() {{\n  call void @rt_start(ptr @go.program)\n  unreachable\n}}"
-        )
-        .unwrap();
+        let h = hooks.len();
+        self.define(
+            "@go.program",
+            "constant ",
+            &format!(
+                "{{ptr, ptr, i64, ptr, i64, ptr, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, ptr {string}, [{h} x ptr] [{}]}}",
+                itabs.len(), hooks.join(", ")
+            ),
+        );
+        let z = self.zero_size;
+        self.define("@zero", "constant ", &format!("[{z} x i8] zeroinitializer, align 16"));
+        self.defs.insert(
+            "main".into(),
+            units::Def::plain("data", "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n"),
+        );
     }
 
     fn symbol(&self, f: FuncId) -> String {
@@ -111,10 +137,19 @@ impl Emit {
     // ---- functions
 
     fn func(&mut self, id: FuncId, f: &Func) {
-        self.f = FuncState { id, block: "entry".into(), has_frame: f.frame.is_some(), ..FuncState::default() };
+        let symbol = self.symbol(id);
+        let at = if f.pos == 0 { Position { file: "<autogenerated>".into(), line: 1, col: 1 } } else { self.map.borrow().position(f.pos) };
+        self.f = FuncState { id, block: "entry".into(), has_frame: f.frame.is_some(), line: (at.line, at.col), ..FuncState::default() };
         let tys = |v: &[VarId]| -> Vec<Ty> { v.iter().map(|v| self.p.vars[*v as usize].ty).collect() };
         let (params, results) = (tys(&f.params), tys(&f.results));
-        let symbol = self.symbol(id);
+        let key = f.symbol.clone();
+        let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
+        let decl = format!("declare {{}}{} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
+        // Some functions with a Go body are better done by an instruction.
+        if f.external || self.intrinsics.contains_key(&key) {
+            self.externals.insert(key, decl.replace("{}", ""));
+            return;
+        }
 
         self.load_captures(&f.captures);
         for (i, v) in f.params.iter().enumerate() {
@@ -159,12 +194,12 @@ impl Emit {
         }
         let s = std::mem::take(&mut self.f);
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
-        writeln!(
-            self.out,
-            "define internal {} {symbol}(ptr nest %ctx{}) {ATTRS} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}",
-            self.llty_results(&results), p.concat(), s.allocas, s.body
-        )
-        .unwrap();
+        // A section of its own lets the linker drop unused functions.
+        let text = format!(
+            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{id}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            self.llty_results(&results), p.concat(), units::SCOPE, s.allocas, s.body
+        );
+        self.define_func(&symbol, &f.package, text, decl.replace("{}", "hidden "), (escape(key.as_bytes()), at.file, at.line));
     }
 
     /// Returns the current contents of the result variables.
@@ -245,8 +280,8 @@ impl Emit {
     fn static_closure(&mut self, f: FuncId) -> String {
         let code = self.symbol(f);
         let name = quoted(&format!("{}$f", self.p.funcs[f as usize].symbol));
-        if self.closures.insert(f) {
-            writeln!(self.out, "{name} = internal constant ptr {code}").unwrap();
+        if !self.defined.contains(&name) {
+            self.define(&name, "constant ", &format!("ptr {code}"));
         }
         name
     }
@@ -343,6 +378,10 @@ impl Emit {
         }
         self.f.body.push_str("  ");
         self.f.body.push_str(s);
+        if s.starts_with("call ") || s.contains(" = call ") {
+            let (line, col) = self.f.line;
+            write!(self.f.body, ", !dbg !DILocation(line: {line}, column: {col}, scope: {})", units::SCOPE).unwrap();
+        }
         self.f.body.push('\n');
     }
     fn val(&mut self, s: &str) -> String {
@@ -406,7 +445,7 @@ impl Emit {
         }
         let p = null(p);
         let c = self.val(&format!("icmp eq ptr {p}, null"));
-        self.check(&c, "@rt_panic_nil()");
+        self.check(&c, "@rt_panic_nil(ptr nest null)");
     }
     /// Allocates a zeroed object of type `t` on the heap.
     fn new_object(&mut self, t: Ty) -> String {
@@ -544,33 +583,31 @@ impl Emit {
         if let Some(s) = self.strings.get(b) {
             return s.clone();
         }
-        let name = self.fresh("str");
-        let mut text = String::new();
-        for c in b {
-            if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\') {
-                text.push(*c as char);
-            } else {
-                write!(text, "\\{c:02X}").unwrap();
-            }
-        }
-        writeln!(self.out, "{name} = private unnamed_addr constant [{} x i8] c\"{text}\"", b.len()).unwrap();
+        // Named by content, so that unchanged code gives unchanged modules.
+        let hash = b.iter().fold(0x6c62272e07bb014262b821756295c58du128, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013b));
+        let name = format!("@str.{hash:032x}");
+        self.define(&name, "constant ", &format!("[{} x i8] c\"{}\", align 1", b.len(), escape(b)));
         self.strings.insert(b.to_vec(), name.clone());
         name
     }
 }
 
-/// An LLVM global name. Anything but plain characters is escaped.
-fn quoted(s: &str) -> String {
-    let mut out = String::from("@\"");
-    for b in s.bytes() {
-        if (b.is_ascii_graphic() || b == b' ') && b != b'"' && b != b'\\' {
-            out.push(b as char);
+/// The text of an LLVM string constant.
+fn escape(b: &[u8]) -> String {
+    let mut text = String::new();
+    for c in b {
+        if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\') {
+            text.push(*c as char);
         } else {
-            write!(out, "\\{b:02X}").unwrap();
+            write!(text, "\\{c:02X}").unwrap();
         }
     }
-    out.push('"');
-    out
+    text
+}
+
+/// An LLVM global name. Anything but plain characters is escaped.
+fn quoted(s: &str) -> String {
+    format!("@\"{}\"", escape(s.as_bytes()))
 }
 fn global_name(s: &str) -> String {
     quoted(&format!("var.{s}"))

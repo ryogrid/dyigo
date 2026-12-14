@@ -1,0 +1,78 @@
+//! The overlay adapts packages of the standard library to dyigo without copies of
+//! whole files. For a package with import path p:
+//!
+//! - a file in overlay/p is added, or replaces the original of the same name;
+//! - a declaration in such a file replaces those of the same name in the
+//!   originals;
+//! - a line "p: rules" in overlay/MANIFEST applies: "only a.go b.go" keeps
+//!   just these originals, "noarch" selects files as for an unknown architecture.
+
+use dyigo_syntax::ast::{Decl, Expr, ExprKind, File};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+#[derive(Clone, Default)]
+pub struct Rule {
+    pub noarch: bool,
+    pub only: Option<Vec<String>>,
+}
+
+#[derive(Default)]
+pub struct Rules(HashMap<String, Rule>);
+
+impl Rules {
+    pub fn read(path: &Path) -> Result<Rules, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut rules = HashMap::new();
+        for line in text.lines().map(|l| l.split('#').next().unwrap().trim()).filter(|l| !l.is_empty()) {
+            let (pkg, words) = line.split_once(':').ok_or_else(|| format!("{}: malformed line {line:?}", path.display()))?;
+            let mut rule = Rule::default();
+            for w in words.split_whitespace() {
+                match (w, &mut rule.only) {
+                    ("noarch", None) => rule.noarch = true,
+                    ("only", None) => rule.only = Some(vec![]),
+                    (f, Some(v)) => v.push(f.into()),
+                    _ => return Err(format!("{}: unknown rule {w:?}", path.display())),
+                }
+            }
+            rules.insert(pkg.to_string(), rule);
+        }
+        Ok(Rules(rules))
+    }
+    pub fn get(&self, pkg: &str) -> Rule {
+        self.0.get(pkg).cloned().unwrap_or_default()
+    }
+}
+
+/// Names declared by overlay files; methods with their receiver type.
+#[derive(Default)]
+pub struct Declared(HashSet<String>);
+
+fn base_name(t: &Expr) -> &str {
+    match &t.kind {
+        ExprKind::Star(x) | ExprKind::Paren(x) | ExprKind::Index(x, _) => base_name(x),
+        ExprKind::Ident(n) => n,
+        _ => "",
+    }
+}
+fn names(d: &Decl) -> Vec<String> {
+    match d {
+        Decl::Const(v) | Decl::Var(v) => v.names.iter().map(|n| n.name.clone()).collect(),
+        Decl::Type(t) => vec![t.name.name.clone()],
+        Decl::Func(f) => match &f.recv {
+            Some(r) => vec![format!("{}.{}", base_name(&r.ty), f.name.name)],
+            None => vec![f.name.name.clone()],
+        },
+    }
+}
+
+impl Declared {
+    pub fn add(&mut self, f: &File) {
+        self.0.extend(f.decls.iter().flat_map(names).filter(|n| n != "init" && n != "_"));
+    }
+    pub fn remove_from(&self, f: &mut File) {
+        if !self.0.is_empty() {
+            f.decls.retain(|d| !names(d).iter().any(|n| self.0.contains(n)));
+        }
+    }
+}

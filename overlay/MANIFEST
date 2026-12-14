@@ -1,0 +1,7 @@
+# Rules for packages of the standard library, see crates/load/src/overlay.rs.
+internal/bytealg: noarch
+internal/cpu: noarch
+internal/chacha8rand: noarch
+math: noarch
+hash/crc32: noarch
+internal/runtime/maps: noarch

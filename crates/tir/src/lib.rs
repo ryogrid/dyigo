@@ -19,6 +19,8 @@ pub type LabelId = u32;
 
 #[derive(Default)]
 pub struct Program {
+    /// Go functions that the runtime calls, in the order it expects them.
+    pub hooks: Vec<FuncId>,
     pub types: Types,
     /// Local variables of all functions.
     pub vars: Vec<Var>,
@@ -26,8 +28,8 @@ pub struct Program {
     pub globals: Vec<Global>,
     /// Initialises all packages and calls main.main.
     pub start: FuncId,
-    /// Methods of concrete types that are converted to interfaces, sorted by
-    /// name. The functions take the interface data word as receiver.
+    /// Method sets of the types whose values can be in interfaces, in the order
+    /// of `types::method_order`.
     pub methods: std::collections::HashMap<Ty, Vec<IfaceMethod>>,
 }
 
@@ -35,7 +37,11 @@ pub struct Program {
 pub struct IfaceMethod {
     pub name: String,
     pub sig: Ty,
-    pub func: FuncId,
+    /// Takes the interface data word as receiver. `None` if the method cannot be
+    /// called through any interface of the program.
+    pub func: Option<FuncId>,
+    /// Takes the receiver itself; only if reflection can ask for it.
+    pub direct: Option<FuncId>,
 }
 
 #[derive(Clone, Debug)]
@@ -60,6 +66,10 @@ impl Var {
 #[derive(Debug, Default)]
 pub struct Func {
     pub symbol: String,
+    /// Import path of the package it is compiled with.
+    pub package: String,
+    /// 0 for generated functions.
+    pub pos: u32,
     pub params: Vec<VarId>,
     pub results: Vec<VarId>,
     /// Variables of enclosing functions, in closure object order. Captured by
@@ -142,6 +152,8 @@ pub enum ExprKind {
     /// The code of a function without captures, as a func value.
     Func(FuncId),
     Closure(FuncId),
+    /// The code address of a func value (internal/abi.FuncPCABI0).
+    CodePtr(Box<Expr>),
     Unary(UnOp, Box<Expr>),
     /// Operands have the type of the result, except shift counts.
     Binary(BinOp, Box<Expr>, Box<Expr>),
@@ -205,6 +217,8 @@ pub struct SelectCase {
 
 #[derive(Clone, Debug)]
 pub enum Stmt {
+    /// The source position of the following statements.
+    At(u32),
     /// Creates a new instance of the variable.
     Declare(VarId, Expr),
     /// Assigns to a place, or to the blank identifier (evaluates only).

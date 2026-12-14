@@ -30,7 +30,7 @@ impl Emit {
                 let v = self.expr(e);
                 let (itab, data) = self.parts(e.ty, &v);
                 self.nil_check(&itab);
-                let slot = self.offset(&itab, 8 + 8 * *i as u64);
+                let slot = self.offset(&itab, 24 + 8 * *i as u64);
                 (self.val(&format!("load ptr, ptr {slot}")), "null".into(), Some(data))
             }
         }
@@ -91,6 +91,10 @@ impl Emit {
 
     fn stmt(&mut self, s: &Stmt) {
         match s {
+            Stmt::At(pos) => {
+                let p = self.map.borrow().position(*pos);
+                self.f.line = (p.line, p.col);
+            }
             Stmt::Declare(v, e) => {
                 let x = self.expr(e);
                 self.declare(*v, &x);
@@ -226,7 +230,7 @@ impl Emit {
             Stmt::MakeMap { dst, hint } => {
                 let rt = self.rtype(self.p.vars[*dst as usize].ty);
                 let n = hint.as_ref().map_or("0".into(), |n| self.int(n));
-                let v = self.val(&format!("call ptr @rt_makemap(ptr {rt}, i64 {n})"));
+                let v = self.val(&format!("call ptr @\"runtime.makemap\"(ptr nest null, ptr {rt}, i64 {n}, ptr null)"));
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MakeChan { dst, size } => {
@@ -237,8 +241,10 @@ impl Emit {
             }
             Stmt::MapGet { dst, ok, map, key } => {
                 let (rt, m, kp) = self.map_key(map, key);
-                let p = self.val(&format!("call ptr @rt_mapget(ptr {rt}, ptr {m}, ptr {kp})"));
-                let found = self.val(&format!("icmp ne ptr {p}, null"));
+                let r = self.val(&format!("call {{ptr, i8}} @\"runtime.mapaccess2\"(ptr nest null, ptr {rt}, ptr {m}, ptr {kp})"));
+                let p = self.extract("{ptr, i8}", &r, 0);
+                let found = self.extract("{ptr, i8}", &r, 1);
+                let found = self.val(&format!("icmp ne i8 {found}, 0"));
                 if dst.is_some() {
                     let t = self.p.types.elem(map.ty);
                     let zero = self.zero(t);
@@ -258,12 +264,12 @@ impl Emit {
             Stmt::MapSet { map, key, value } => {
                 let v = self.expr(value);
                 let (rt, m, kp) = self.map_key(map, key);
-                let p = self.val(&format!("call ptr @rt_mapassign(ptr {rt}, ptr {m}, ptr {kp})"));
+                let p = self.val(&format!("call ptr @\"runtime.mapassign\"(ptr nest null, ptr {rt}, ptr {m}, ptr {kp})"));
                 self.store(value.ty, &v, &p);
             }
             Stmt::MapDelete { map, key } => {
                 let (rt, m, kp) = self.map_key(map, key);
-                self.emit(&format!("call void @rt_mapdelete(ptr {rt}, ptr {m}, ptr {kp})"));
+                self.emit(&format!("call void @\"runtime.mapdelete\"(ptr nest null, ptr {rt}, ptr {m}, ptr {kp})"));
             }
             Stmt::Clear(x) => {
                 let v = self.expr(x);
@@ -273,7 +279,8 @@ impl Emit {
                     let bytes = self.val(&format!("mul i64 {n}, {size}"));
                     self.emit(&format!("call void @llvm.memset.p0.i64(ptr {p}, i8 0, i64 {bytes}, i1 false)"));
                 } else {
-                    self.emit(&format!("call void @rt_mapclear(ptr {})", null(&v)));
+                    let rt = self.rtype(x.ty);
+                    self.emit(&format!("call void @\"runtime.mapclear\"(ptr nest null, ptr {rt}, ptr {})", null(&v)));
                 }
             }
             Stmt::Append { dst, slice, elems, spread } => self.append(*dst, slice, elems, spread.as_ref()),
@@ -287,23 +294,29 @@ impl Emit {
             Stmt::MapIterInit { it, map } => {
                 let m = self.expr(map);
                 let p = self.var_addr(*it).0;
-                self.emit(&format!("call void @rt_mapiter(ptr {p}, ptr {})", null(&m)));
+                let zero = self.zero(types::MAP_ITER);
+                self.store(types::MAP_ITER, &zero, &p);
+                let rt = self.rtype(map.ty);
+                self.emit(&format!("call void @\"runtime.mapIterStart\"(ptr nest null, ptr {rt}, ptr {}, ptr {p})", null(&m)));
             }
             Stmt::MapIterNext { it, more, key, value } => {
                 let p = self.var_addr(*it).0;
-                let m = self.val(&format!("call i8 @rt_mapnext(ptr {p})"));
+                // The iterator is already at the next entry; a nil key is the end.
+                let kp = self.val(&format!("load ptr, ptr {p}"));
+                let c = self.val(&format!("icmp ne ptr {kp}, null"));
+                let m = self.from_i1(&c);
                 self.set_dst(Some(*more), &m);
-                let c = self.val(&format!("icmp ne i8 {m}, 0"));
                 let (a, b) = (self.new_label("entry"), self.new_label("done"));
                 self.cond_br(&c, &a, &b);
                 self.label(&a);
-                for (v, off) in [(key, 48), (value, 56)] {
+                for (v, off) in [(key, 0), (value, 8)] {
                     let Some(v) = v else { continue };
                     let a = self.offset(&p, off);
                     let q = self.val(&format!("load ptr, ptr {a}"));
                     let x = self.load(self.p.vars[*v as usize].ty, &q);
                     self.set_dst(Some(*v), &x);
                 }
+                self.emit(&format!("call void @\"runtime.mapIterNext\"(ptr nest null, ptr {p})"));
                 self.label(&b);
             }
             Stmt::DecodeRune { s, pos, rune, width } => {
@@ -318,7 +331,7 @@ impl Emit {
             }
             Stmt::PanicRangeState(e) => {
                 let v = self.expr(e);
-                self.emit(&format!("call void @rt_panic_range_state(i64 {v})"));
+                self.emit(&format!("call void @rt_panic_range_state(ptr nest null, i64 {v})"));
                 self.term("unreachable");
             }
         }
@@ -349,7 +362,7 @@ impl Emit {
             self.cond_br(&hit, &good, &bad);
             self.label(&bad);
             let (st, wt) = (self.rtype(x.ty), self.rtype(t));
-            self.emit(&format!("call void @rt_panic_assert(ptr {st}, ptr {w}, ptr {wt})"));
+            self.emit(&format!("call void @rt_panic_assert(ptr nest null, ptr {st}, ptr {w}, ptr {wt})"));
             self.term("unreachable");
         }
         self.label(&good);
