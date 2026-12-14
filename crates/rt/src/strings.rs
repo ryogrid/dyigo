@@ -1,6 +1,7 @@
 //! Strings and slices. Oracle: runtime/string.go, runtime/slice.go.
 
 use crate::gc::{alloc_raw, round_up_size};
+use crate::iface::rt_small_ints;
 use crate::types::*;
 use crate::{bytes, runtime_error, sched};
 use std::ptr::{copy, copy_nonoverlapping, null, null_mut};
@@ -63,6 +64,9 @@ pub unsafe extern "C" fn rt_concat_n(buf: *mut u8, parts: *const Str, n: i64) ->
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_strcmp(a: *const u8, an: i64, b: *const u8, bn: i64) -> i32 {
+    if a == b {
+        return an.cmp(&bn) as i32;
+    }
     bytes(Str { ptr: a, len: an }).cmp(bytes(Str { ptr: b, len: bn })) as i32
 }
 
@@ -98,6 +102,9 @@ pub unsafe extern "C" fn rt_rune_to_string(buf: *mut u8, r: i64) -> Str {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_bytes_to_string(buf: *mut u8, p: *const u8, n: i64) -> Str {
+    if n == 1 {
+        return Str { ptr: (&raw const rt_small_ints[*p as usize]).cast(), len: 1 };
+    }
     new_string_in(buf, bytes(Str { ptr: p, len: n }))
 }
 #[no_mangle]
@@ -207,7 +214,7 @@ mod tests {
 
     #[test]
     fn decodes_like_std() {
-        let mut check = |b: &[u8]| {
+        let check = |b: &[u8]| {
             let got = unsafe { rt_decode_rune(b.as_ptr(), b.len() as i64, 0) };
             let want = (1..=b.len().min(4)).find_map(|n| Some((std::str::from_utf8(&b[..n]).ok()?.chars().next()? as i64, n as i64)));
             let (r, w) = want.unwrap_or((0xfffd, 1));
