@@ -295,6 +295,26 @@ impl Expr {
         let ty = types.elem(self.ty);
         Expr { ty, kind: ExprKind::Deref(Box::new(self)) }
     }
+    /// Calls `f` for the direct operands.
+    pub fn children(&self, f: &mut dyn FnMut(&Expr)) {
+        use ExprKind::*;
+        match &self.kind {
+            Zero | Bool(_) | Int(_) | Float(_) | Complex(..) | Str(_) | Var(_) | Global(_) | Func(_) | Closure(_) => {}
+            Deref(x) | Field(x, _) | Addr(x) | CodePtr(x) | Unary(_, x) | IsNil(x) | Convert(x) | ToIface(x) | TypeIs(x, _) | Unpack(x)
+            | Len(x) | Cap(x) | Real(x) | Imag(x) | New(x) | DataPtr(x) => f(x),
+            Index(x, y) | Binary(_, x, y) | Compare(_, x, y) | AndAnd(x, y) | OrOr(x, y) | MakeComplex(x, y) | PtrAdd(x, y)
+            | UnsafeSlice(x, y) | UnsafeString(x, y) => {
+                f(x);
+                f(y);
+            }
+            Concat(v) | MinMax { args: v, .. } => v.iter().for_each(f),
+            Slice(x, v) => {
+                f(x);
+                v.iter().flatten().for_each(|x| f(x));
+            }
+            Aggregate(v) | SliceLit(_, v) => v.iter().for_each(|x| f(&x.1)),
+        }
+    }
     /// Evaluation has no effect and gives the same value at any time.
     pub fn is_const(&self) -> bool {
         use ExprKind::*;

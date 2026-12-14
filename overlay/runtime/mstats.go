@@ -348,8 +348,14 @@ var numForcedGC uint32
 // garbage collection is complete. It may also block the entire
 // program.
 func GC() {
-	numForcedGC++
+	// A small frame, since stale pointers in it would keep objects alive.
 	rt_gc()
+	afterGC()
+}
+
+//go:noinline
+func afterGC() {
+	numForcedGC++
 	// Programs expect that finalizers and cleanups found by a few collections
 	// have had time to run, as it is the case with the slower ones of gc.
 	blockUntilEmpty(1e6)

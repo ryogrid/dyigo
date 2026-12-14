@@ -483,6 +483,17 @@ unsafe extern "C" fn collect_here(sp: usize) {
     (*addr_of_mut!(HEAP)).collect(sp);
 }
 
+// rt_gc first clears the stack below it. Frames have slots that are not initialised, so that
+// pointers left by earlier calls would keep objects alive.
+std::arch::global_asm!(
+    ".globl rt_gc", ".type rt_gc,@function",
+    "rt_gc:",
+    "push rbp", "mov rbp, rsp",
+    "lea rdi, [rsp - 16384]", "mov ecx, 2048", "xor eax, eax", "rep stosq",
+    "call {gc}", "pop rbp", "ret",
+    gc = sym gc,
+);
+
 /// The address of all zero-size objects.
 #[no_mangle]
 pub static mut rt_zerobase: u64 = 0;
@@ -532,8 +543,7 @@ pub unsafe extern "C" fn rt_alloc(size: u64, noscan: bool) -> *mut u8 {
     alloc_raw(size as usize, noscan)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn rt_gc() {
+unsafe extern "C" fn gc() {
     // The oracle parks the caller, which lets goroutines that are about to block
     // or end do so. Here it matters even more: a running thread keeps everything
     // alive that is left on its stack.

@@ -686,7 +686,7 @@ impl Emit {
                 let (p, n) = self.parts(from, v);
                 let (out, f) = (self.alloca(to), name(self, e));
                 self.emit(&format!("call void @rt_string_to_{f}(ptr {out}, ptr {p}, i64 {n})"));
-                self.load(to, &out)
+                self.take_slice(to, &out)
             }
             (Kind::Slice(e), Kind::Basic(Basic::String)) => {
                 let (p, n) = self.parts(from, v);

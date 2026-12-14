@@ -6,6 +6,7 @@
 mod calls;
 mod data;
 mod expr;
+mod liveness;
 mod rtype;
 mod runtime;
 mod stmt;
@@ -41,6 +42,8 @@ struct FuncState {
     vars: HashMap<VarId, Loc>,
     has_frame: bool,
     kept: HashSet<String>,
+    /// Variables to clear before calls that collect garbage; all are in memory then.
+    dead: Option<HashMap<*const Stmt, Vec<VarId>>>,
     /// Line and column of the current statement.
     line: (usize, usize),
 }
@@ -67,6 +70,8 @@ pub struct Emit {
     static_itabs: Vec<String>,
     zero_size: u64,
     ntypelinks: usize,
+    /// See liveness.rs.
+    collecting: HashSet<FuncId>,
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
 }
@@ -82,7 +87,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>) -> Vec<Module> {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::new(), unit_sizes: HashMap::new(), intrinsics: units::intrinsics(),
         externals: HashMap::new(), f: FuncState::default(), strings: HashMap::new(), next: 0, rtypes: HashMap::new(),
-        rtype_queue: vec![], type_ids: HashMap::new(), type_names: HashMap::new(), itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![],
+        rtype_queue: vec![], type_ids: HashMap::new(), type_names: HashMap::new(), itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, collecting: HashSet::new(), results: vec![],
     };
     g.program();
     g.modules()
@@ -108,6 +113,7 @@ impl Emit {
         self.p.globals = globals;
         let funcs = std::mem::take(&mut self.p.funcs);
         self.results = funcs.iter().map(|f| f.results.iter().map(|v| self.p.vars[*v as usize].ty).collect()).collect();
+        self.collecting = liveness::collecting(&funcs);
         // Symbols and captures are needed while bodies are emitted.
         self.p.funcs = funcs
             .iter()
@@ -163,6 +169,7 @@ impl Emit {
             return;
         }
 
+        self.f.dead = liveness::dead_variables(&self.p, f, &self.collecting);
         self.load_captures(&f.captures);
         for (i, v) in f.params.iter().enumerate() {
             self.declare(*v, &format!("%p{i}"));
@@ -314,10 +321,15 @@ impl Emit {
         }
         let x = self.p.vars[v as usize].clone();
         assert_eq!(x.owner, self.f.id, "variable {} of {} is not captured", x.name, self.symbol(x.owner));
+        let in_memory = self.f.dead.is_some() && self.p.types.has_pointers(x.ty);
         let l = if x.boxed() || self.huge(x.ty) {
-            Loc::Boxed(self.alloca_ll("ptr", 8))
+            let slot = self.alloca_ll("ptr", 8);
+            if self.f.dead.is_some() {
+                self.f.kept.insert(slot.clone());
+            }
+            Loc::Boxed(slot)
         } else {
-            Loc::Stack { ptr: self.alloca(x.ty), volatile: false }
+            Loc::Stack { ptr: self.alloca(x.ty), volatile: in_memory }
         };
         self.f.vars.insert(v, l.clone());
         l
@@ -338,6 +350,24 @@ impl Emit {
             }
             Loc::Stack { ptr, volatile } => self.store_volatile(t, val, &ptr, volatile),
         }
+    }
+    /// Before the call `s` of a function that collects garbage: forgets what is not needed any more,
+    /// also in registers.
+    fn clear_dead(&mut self, s: *const Stmt) {
+        let Some(vars) = self.f.dead.as_ref().and_then(|d| d.get(&s)).cloned() else { return };
+        for v in vars {
+            let t = self.p.vars[v as usize].ty;
+            match self.f.vars.get(&v).cloned() {
+                Some(Loc::Boxed(slot)) => self.emit(&format!("store volatile ptr null, ptr {slot}")),
+                Some(Loc::Stack { ptr, volatile: true }) => {
+                    let zero = self.zero(t);
+                    self.store_volatile(t, &zero, &ptr, true);
+                }
+                _ => {}
+            }
+        }
+        let regs = ["ebx", "r12d", "r13d", "r14d", "r15d"].map(|r| format!("xorl %{r}, %{r}")).join("; ");
+        self.emit(&format!("call void asm sideeffect \"{regs}\", \"~{{rbx}},~{{r12}},~{{r13}},~{{r14}},~{{r15}},~{{dirflag}},~{{fpsr}},~{{flags}}\"()"));
     }
     /// Assigns the result of a statement to a temporary.
     fn set_dst(&mut self, v: Option<VarId>, val: &str) {
@@ -541,6 +571,13 @@ impl Emit {
         let ll = self.llty(t);
         let align = self.p.types.size_align(t).1;
         self.val(&format!("load {ll}, ptr {p}, align {align}"))
+    }
+    /// Loads a slice that a runtime function left at `p`, and clears the pointer there: the
+    /// collector would see it as long as this function runs.
+    fn take_slice(&mut self, t: Ty, p: &str) -> String {
+        let v = self.load(t, p);
+        self.emit(&format!("store volatile ptr null, ptr {p}, align 8"));
+        v
     }
     /// Every pointer store of generated code goes through here (write barriers, M6).
     fn store(&mut self, t: Ty, v: &str, p: &str) {

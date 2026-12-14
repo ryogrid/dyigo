@@ -127,12 +127,24 @@ static PENDING: AtomicU64 = AtomicU64::new(0);
 static ARRIVALS: AtomicU32 = AtomicU32::new(0);
 static RECEIVING: AtomicU32 = AtomicU32::new(0);
 
+/// Signals that the program wants to receive.
+static WANTED: AtomicU64 = AtomicU64::new(0);
+/// Handlers that have not finished.
+static DELIVERING: AtomicU32 = AtomicU32::new(0);
+
 extern "C" fn notify(sig: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {
     unsafe {
         let errno = *libc::__errno_location();
-        PENDING.fetch_or(1 << (sig - 1), SeqCst);
-        ARRIVALS.fetch_add(1, SeqCst);
-        sched::futex_wake(&ARRIVALS, 1);
+        DELIVERING.fetch_add(1, SeqCst);
+        if WANTED.load(SeqCst) & 1 << (sig - 1) != 0 {
+            PENDING.fetch_or(1 << (sig - 1), SeqCst);
+            ARRIVALS.fetch_add(1, SeqCst);
+            sched::futex_wake(&ARRIVALS, 1);
+        } else {
+            // It arrived just before signal.Stop: as if it had been after.
+            libc::raise(sig);
+        }
+        DELIVERING.fetch_sub(1, SeqCst);
         *libc::__errno_location() = errno;
     }
 }
@@ -157,7 +169,7 @@ pub unsafe extern "C" fn rt_signal_recv() -> u32 {
 /// Have all signals that arrived been received?
 #[no_mangle]
 pub extern "C" fn rt_signal_idle() -> bool {
-    PENDING.load(SeqCst) == 0 && RECEIVING.load(SeqCst) == 1
+    DELIVERING.load(SeqCst) == 0 && PENDING.load(SeqCst) == 0 && RECEIVING.load(SeqCst) == 1
 }
 /// `action`: 0 = default, 1 = ignore, 2 = report to `rt_signal_recv`.
 #[no_mangle]
@@ -165,6 +177,12 @@ pub unsafe extern "C" fn rt_signal_set(sig: u32, action: i64) {
     let sig = sig as i32;
     if reserved(sig) {
         return;
+    }
+    let bit = 1 << (sig - 1);
+    if action == 2 {
+        WANTED.fetch_or(bit, SeqCst);
+    } else {
+        WANTED.fetch_and(!bit, SeqCst);
     }
     match action {
         2 => handle(sig, notify, libc::SA_RESTART),

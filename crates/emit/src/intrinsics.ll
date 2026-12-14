@@ -2,478 +2,478 @@
 ; does better. Included in each module that uses them, and always inlined.
 
 define i32 @"sync/atomic.LoadInt32"(ptr nest %c, ptr %p) {
-  %v = load atomic i32, ptr %p seq_cst, align 4
+  %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
 }
 
 define void @"sync/atomic.StoreInt32"(ptr nest %c, ptr %p, i32 %v) {
-  store atomic i32 %v, ptr %p seq_cst, align 4
+  store atomic volatile i32 %v, ptr %p seq_cst, align 4
   ret void
 }
 
 define i32 @"sync/atomic.SwapInt32"(ptr nest %c, ptr %p, i32 %v) {
-  %o = atomicrmw xchg ptr %p, i32 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i32 %v seq_cst
   ret i32 %o
 }
 
 define i8 @"sync/atomic.CompareAndSwapInt32"(ptr nest %c, ptr %p, i32 %o, i32 %n) {
-  %r = cmpxchg ptr %p, i32 %o, i32 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i32 %o, i32 %n seq_cst seq_cst
   %k = extractvalue {i32, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i32 @"sync/atomic.AddInt32"(ptr nest %c, ptr %p, i32 %d) {
-  %o = atomicrmw add ptr %p, i32 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i32 %d seq_cst
   %v = add i32 %o, %d
   ret i32 %v
 }
 
 define i32 @"sync/atomic.AndInt32"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw and ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i32 %m seq_cst
   ret i32 %o
 }
 
 define i32 @"sync/atomic.OrInt32"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw or ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i32 %m seq_cst
   ret i32 %o
 }
 
 define i32 @"sync/atomic.LoadUint32"(ptr nest %c, ptr %p) {
-  %v = load atomic i32, ptr %p seq_cst, align 4
+  %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
 }
 
 define void @"sync/atomic.StoreUint32"(ptr nest %c, ptr %p, i32 %v) {
-  store atomic i32 %v, ptr %p seq_cst, align 4
+  store atomic volatile i32 %v, ptr %p seq_cst, align 4
   ret void
 }
 
 define i32 @"sync/atomic.SwapUint32"(ptr nest %c, ptr %p, i32 %v) {
-  %o = atomicrmw xchg ptr %p, i32 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i32 %v seq_cst
   ret i32 %o
 }
 
 define i8 @"sync/atomic.CompareAndSwapUint32"(ptr nest %c, ptr %p, i32 %o, i32 %n) {
-  %r = cmpxchg ptr %p, i32 %o, i32 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i32 %o, i32 %n seq_cst seq_cst
   %k = extractvalue {i32, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i32 @"sync/atomic.AddUint32"(ptr nest %c, ptr %p, i32 %d) {
-  %o = atomicrmw add ptr %p, i32 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i32 %d seq_cst
   %v = add i32 %o, %d
   ret i32 %v
 }
 
 define i32 @"sync/atomic.AndUint32"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw and ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i32 %m seq_cst
   ret i32 %o
 }
 
 define i32 @"sync/atomic.OrUint32"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw or ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i32 %m seq_cst
   ret i32 %o
 }
 
 define i64 @"sync/atomic.LoadInt64"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define void @"sync/atomic.StoreInt64"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define i64 @"sync/atomic.SwapInt64"(ptr nest %c, ptr %p, i64 %v) {
-  %o = atomicrmw xchg ptr %p, i64 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i64 %v seq_cst
   ret i64 %o
 }
 
 define i8 @"sync/atomic.CompareAndSwapInt64"(ptr nest %c, ptr %p, i64 %o, i64 %n) {
-  %r = cmpxchg ptr %p, i64 %o, i64 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i64 %o, i64 %n seq_cst seq_cst
   %k = extractvalue {i64, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i64 @"sync/atomic.AddInt64"(ptr nest %c, ptr %p, i64 %d) {
-  %o = atomicrmw add ptr %p, i64 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i64 %d seq_cst
   %v = add i64 %o, %d
   ret i64 %v
 }
 
 define i64 @"sync/atomic.AndInt64"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw and ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"sync/atomic.OrInt64"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw or ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"sync/atomic.LoadUint64"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define void @"sync/atomic.StoreUint64"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define i64 @"sync/atomic.SwapUint64"(ptr nest %c, ptr %p, i64 %v) {
-  %o = atomicrmw xchg ptr %p, i64 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i64 %v seq_cst
   ret i64 %o
 }
 
 define i8 @"sync/atomic.CompareAndSwapUint64"(ptr nest %c, ptr %p, i64 %o, i64 %n) {
-  %r = cmpxchg ptr %p, i64 %o, i64 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i64 %o, i64 %n seq_cst seq_cst
   %k = extractvalue {i64, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i64 @"sync/atomic.AddUint64"(ptr nest %c, ptr %p, i64 %d) {
-  %o = atomicrmw add ptr %p, i64 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i64 %d seq_cst
   %v = add i64 %o, %d
   ret i64 %v
 }
 
 define i64 @"sync/atomic.AndUint64"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw and ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"sync/atomic.OrUint64"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw or ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"sync/atomic.LoadUintptr"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define void @"sync/atomic.StoreUintptr"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define i64 @"sync/atomic.SwapUintptr"(ptr nest %c, ptr %p, i64 %v) {
-  %o = atomicrmw xchg ptr %p, i64 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i64 %v seq_cst
   ret i64 %o
 }
 
 define i8 @"sync/atomic.CompareAndSwapUintptr"(ptr nest %c, ptr %p, i64 %o, i64 %n) {
-  %r = cmpxchg ptr %p, i64 %o, i64 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i64 %o, i64 %n seq_cst seq_cst
   %k = extractvalue {i64, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i64 @"sync/atomic.AddUintptr"(ptr nest %c, ptr %p, i64 %d) {
-  %o = atomicrmw add ptr %p, i64 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i64 %d seq_cst
   %v = add i64 %o, %d
   ret i64 %v
 }
 
 define i64 @"sync/atomic.AndUintptr"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw and ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"sync/atomic.OrUintptr"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw or ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define ptr @"sync/atomic.LoadPointer"(ptr nest %c, ptr %p) {
-  %v = load atomic ptr, ptr %p seq_cst, align 8
+  %v = load atomic volatile ptr, ptr %p seq_cst, align 8
   ret ptr %v
 }
 
 define void @"sync/atomic.StorePointer"(ptr nest %c, ptr %p, ptr %v) {
-  store atomic ptr %v, ptr %p seq_cst, align 8
+  store atomic volatile ptr %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define ptr @"sync/atomic.SwapPointer"(ptr nest %c, ptr %p, ptr %v) {
-  %o = atomicrmw xchg ptr %p, ptr %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, ptr %v seq_cst
   ret ptr %o
 }
 
 define i8 @"sync/atomic.CompareAndSwapPointer"(ptr nest %c, ptr %p, ptr %o, ptr %n) {
-  %r = cmpxchg ptr %p, ptr %o, ptr %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, ptr %o, ptr %n seq_cst seq_cst
   %k = extractvalue {ptr, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i32 @"internal/runtime/atomic.Load"(ptr nest %c, ptr %p) {
-  %v = load atomic i32, ptr %p seq_cst, align 4
+  %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
 }
 
 define i8 @"internal/runtime/atomic.Load8"(ptr nest %c, ptr %p) {
-  %v = load atomic i8, ptr %p seq_cst, align 1
+  %v = load atomic volatile i8, ptr %p seq_cst, align 1
   ret i8 %v
 }
 
 define i64 @"internal/runtime/atomic.Load64"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define i32 @"internal/runtime/atomic.LoadAcq"(ptr nest %c, ptr %p) {
-  %v = load atomic i32, ptr %p seq_cst, align 4
+  %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
 }
 
 define i64 @"internal/runtime/atomic.LoadAcq64"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define i64 @"internal/runtime/atomic.LoadAcquintptr"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define i64 @"internal/runtime/atomic.Loaduint"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define i64 @"internal/runtime/atomic.Loaduintptr"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define i32 @"internal/runtime/atomic.Loadint32"(ptr nest %c, ptr %p) {
-  %v = load atomic i32, ptr %p seq_cst, align 4
+  %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
 }
 
 define i64 @"internal/runtime/atomic.Loadint64"(ptr nest %c, ptr %p) {
-  %v = load atomic i64, ptr %p seq_cst, align 8
+  %v = load atomic volatile i64, ptr %p seq_cst, align 8
   ret i64 %v
 }
 
 define ptr @"internal/runtime/atomic.Loadp"(ptr nest %c, ptr %p) {
-  %v = load atomic ptr, ptr %p seq_cst, align 8
+  %v = load atomic volatile ptr, ptr %p seq_cst, align 8
   ret ptr %v
 }
 
 define void @"internal/runtime/atomic.Store"(ptr nest %c, ptr %p, i32 %v) {
-  store atomic i32 %v, ptr %p seq_cst, align 4
+  store atomic volatile i32 %v, ptr %p seq_cst, align 4
   ret void
 }
 
 define void @"internal/runtime/atomic.Store8"(ptr nest %c, ptr %p, i8 %v) {
-  store atomic i8 %v, ptr %p seq_cst, align 1
+  store atomic volatile i8 %v, ptr %p seq_cst, align 1
   ret void
 }
 
 define void @"internal/runtime/atomic.Store64"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define void @"internal/runtime/atomic.StoreRel"(ptr nest %c, ptr %p, i32 %v) {
-  store atomic i32 %v, ptr %p seq_cst, align 4
+  store atomic volatile i32 %v, ptr %p seq_cst, align 4
   ret void
 }
 
 define void @"internal/runtime/atomic.StoreRel64"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define void @"internal/runtime/atomic.StoreReluintptr"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define void @"internal/runtime/atomic.Storeuintptr"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define void @"internal/runtime/atomic.Storeint32"(ptr nest %c, ptr %p, i32 %v) {
-  store atomic i32 %v, ptr %p seq_cst, align 4
+  store atomic volatile i32 %v, ptr %p seq_cst, align 4
   ret void
 }
 
 define void @"internal/runtime/atomic.Storeint64"(ptr nest %c, ptr %p, i64 %v) {
-  store atomic i64 %v, ptr %p seq_cst, align 8
+  store atomic volatile i64 %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define void @"internal/runtime/atomic.StorepNoWB"(ptr nest %c, ptr %p, ptr %v) {
-  store atomic ptr %v, ptr %p seq_cst, align 8
+  store atomic volatile ptr %v, ptr %p seq_cst, align 8
   ret void
 }
 
 define i32 @"internal/runtime/atomic.Xadd"(ptr nest %c, ptr %p, i32 %d) {
-  %o = atomicrmw add ptr %p, i32 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i32 %d seq_cst
   %v = add i32 %o, %d
   ret i32 %v
 }
 
 define i64 @"internal/runtime/atomic.Xadd64"(ptr nest %c, ptr %p, i64 %d) {
-  %o = atomicrmw add ptr %p, i64 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i64 %d seq_cst
   %v = add i64 %o, %d
   ret i64 %v
 }
 
 define i64 @"internal/runtime/atomic.Xadduintptr"(ptr nest %c, ptr %p, i64 %d) {
-  %o = atomicrmw add ptr %p, i64 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i64 %d seq_cst
   %v = add i64 %o, %d
   ret i64 %v
 }
 
 define i32 @"internal/runtime/atomic.Xaddint32"(ptr nest %c, ptr %p, i32 %d) {
-  %o = atomicrmw add ptr %p, i32 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i32 %d seq_cst
   %v = add i32 %o, %d
   ret i32 %v
 }
 
 define i64 @"internal/runtime/atomic.Xaddint64"(ptr nest %c, ptr %p, i64 %d) {
-  %o = atomicrmw add ptr %p, i64 %d seq_cst
+  %o = atomicrmw volatile add ptr %p, i64 %d seq_cst
   %v = add i64 %o, %d
   ret i64 %v
 }
 
 define i32 @"internal/runtime/atomic.Xchg"(ptr nest %c, ptr %p, i32 %v) {
-  %o = atomicrmw xchg ptr %p, i32 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i32 %v seq_cst
   ret i32 %o
 }
 
 define i8 @"internal/runtime/atomic.Xchg8"(ptr nest %c, ptr %p, i8 %v) {
-  %o = atomicrmw xchg ptr %p, i8 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i8 %v seq_cst
   ret i8 %o
 }
 
 define i64 @"internal/runtime/atomic.Xchg64"(ptr nest %c, ptr %p, i64 %v) {
-  %o = atomicrmw xchg ptr %p, i64 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i64 %v seq_cst
   ret i64 %o
 }
 
 define i64 @"internal/runtime/atomic.Xchguintptr"(ptr nest %c, ptr %p, i64 %v) {
-  %o = atomicrmw xchg ptr %p, i64 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i64 %v seq_cst
   ret i64 %o
 }
 
 define i32 @"internal/runtime/atomic.Xchgint32"(ptr nest %c, ptr %p, i32 %v) {
-  %o = atomicrmw xchg ptr %p, i32 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i32 %v seq_cst
   ret i32 %o
 }
 
 define i64 @"internal/runtime/atomic.Xchgint64"(ptr nest %c, ptr %p, i64 %v) {
-  %o = atomicrmw xchg ptr %p, i64 %v seq_cst
+  %o = atomicrmw volatile xchg ptr %p, i64 %v seq_cst
   ret i64 %o
 }
 
 define i8 @"internal/runtime/atomic.Cas"(ptr nest %c, ptr %p, i32 %o, i32 %n) {
-  %r = cmpxchg ptr %p, i32 %o, i32 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i32 %o, i32 %n seq_cst seq_cst
   %k = extractvalue {i32, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i8 @"internal/runtime/atomic.Cas64"(ptr nest %c, ptr %p, i64 %o, i64 %n) {
-  %r = cmpxchg ptr %p, i64 %o, i64 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i64 %o, i64 %n seq_cst seq_cst
   %k = extractvalue {i64, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i8 @"internal/runtime/atomic.CasRel"(ptr nest %c, ptr %p, i32 %o, i32 %n) {
-  %r = cmpxchg ptr %p, i32 %o, i32 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i32 %o, i32 %n seq_cst seq_cst
   %k = extractvalue {i32, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i8 @"internal/runtime/atomic.Casuintptr"(ptr nest %c, ptr %p, i64 %o, i64 %n) {
-  %r = cmpxchg ptr %p, i64 %o, i64 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i64 %o, i64 %n seq_cst seq_cst
   %k = extractvalue {i64, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i8 @"internal/runtime/atomic.Casint32"(ptr nest %c, ptr %p, i32 %o, i32 %n) {
-  %r = cmpxchg ptr %p, i32 %o, i32 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i32 %o, i32 %n seq_cst seq_cst
   %k = extractvalue {i32, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i8 @"internal/runtime/atomic.Casint64"(ptr nest %c, ptr %p, i64 %o, i64 %n) {
-  %r = cmpxchg ptr %p, i64 %o, i64 %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, i64 %o, i64 %n seq_cst seq_cst
   %k = extractvalue {i64, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define i8 @"internal/runtime/atomic.Casp1"(ptr nest %c, ptr %p, ptr %o, ptr %n) {
-  %r = cmpxchg ptr %p, ptr %o, ptr %n seq_cst seq_cst
+  %r = cmpxchg volatile ptr %p, ptr %o, ptr %n seq_cst seq_cst
   %k = extractvalue {ptr, i1} %r, 1
   %b = zext i1 %k to i8
   ret i8 %b
 }
 
 define void @"internal/runtime/atomic.And8"(ptr nest %c, ptr %p, i8 %m) {
-  %o = atomicrmw and ptr %p, i8 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i8 %m seq_cst
   ret void
 }
 
 define void @"internal/runtime/atomic.And"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw and ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i32 %m seq_cst
   ret void
 }
 
 define i32 @"internal/runtime/atomic.And32"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw and ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i32 %m seq_cst
   ret i32 %o
 }
 
 define i64 @"internal/runtime/atomic.And64"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw and ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"internal/runtime/atomic.Anduintptr"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw and ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile and ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define void @"internal/runtime/atomic.Or8"(ptr nest %c, ptr %p, i8 %m) {
-  %o = atomicrmw or ptr %p, i8 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i8 %m seq_cst
   ret void
 }
 
 define void @"internal/runtime/atomic.Or"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw or ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i32 %m seq_cst
   ret void
 }
 
 define i32 @"internal/runtime/atomic.Or32"(ptr nest %c, ptr %p, i32 %m) {
-  %o = atomicrmw or ptr %p, i32 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i32 %m seq_cst
   ret i32 %o
 }
 
 define i64 @"internal/runtime/atomic.Or64"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw or ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 
 define i64 @"internal/runtime/atomic.Oruintptr"(ptr nest %c, ptr %p, i64 %m) {
-  %o = atomicrmw or ptr %p, i64 %m seq_cst
+  %o = atomicrmw volatile or ptr %p, i64 %m seq_cst
   ret i64 %o
 }
 

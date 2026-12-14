@@ -33,7 +33,8 @@ pub struct G {
     /// Stack pointer in `rt_thread_run`.
     base: usize,
     start: *const Code,
-    wake: AtomicU32,
+    /// Belongs to the thread, which looks at it also between two goroutines.
+    wake: &'static AtomicU32,
     /// The Go part of the state, struct g in overlay/runtime/runtime2.go.
     go: *mut u8,
     /// Does not count as a goroutine of the program.
@@ -63,10 +64,10 @@ pub struct G {
 }
 
 impl G {
-    const fn new() -> G {
+    const fn new(wake: &'static AtomicU32) -> G {
         G {
             id: 0, next: null_mut(), prev: null_mut(), status: Status::Starting, sp: 0, stack_hi: 0, stack_lo: 0, context: null_mut(), thread: 0, base: 0,
-            start: std::ptr::null(), wake: AtomicU32::new(0), go: null_mut(), system: false, pin: 0, pins: 0, printing: 0, deadline: 0,
+            start: std::ptr::null(), wake, go: null_mut(), system: false, pin: 0, pins: 0, printing: 0, deadline: 0,
             frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), locked: 0, bubble: null_mut(), idle: false,
             busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
         }
@@ -94,6 +95,10 @@ unsafe fn futex_wait_for(a: &AtomicU32, v: u32, ns: i64) {
 pub unsafe fn futex_wake(a: &AtomicU32, n: i32) {
     libc::syscall(libc::SYS_futex, a.as_ptr(), libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG, n);
 }
+/// Wakes one thread. Nothing happens if the memory does not exist any more.
+unsafe fn futex_wake_address(a: *const u32) {
+    libc::syscall(libc::SYS_futex, a, libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG, 1);
+}
 
 static OWNER: AtomicPtr<G> = AtomicPtr::new(null_mut());
 
@@ -117,8 +122,38 @@ unsafe fn lock_slow() {
 }
 pub unsafe fn unlock() {
     OWNER.store(null_mut(), Relaxed);
+    // Copied, since it belongs to others as soon as the lock is free.
+    let (n, woken) = (NWOKEN, WOKEN);
+    NWOKEN = 0;
     if LOCK.swap(0, Release) == 2 {
         futex_wake(&LOCK, 1);
+    }
+    for g in &woken[..n] {
+        futex_wake_address(*g);
+    }
+}
+
+/// Wake words of threads to be woken by `unlock`: not while holding the lock, for which they
+/// often wait next.
+static mut WOKEN: [*const u32; MAX_WOKEN] = [std::ptr::null(); MAX_WOKEN];
+const MAX_WOKEN: usize = 8;
+static mut NWOKEN: usize = 0;
+
+// Values of `G::wake`.
+const WAIT: u32 = 0;
+const GO: u32 = 1;
+/// Sleeping in the kernel.
+const ASLEEP: u32 = 2;
+
+/// Lets the thread of a goroutine continue. The lock is held.
+unsafe fn wake(g: *mut G) {
+    if (*g).wake.swap(GO, Release) == ASLEEP {
+        if NWOKEN < MAX_WOKEN {
+            WOKEN[NWOKEN] = (*g).wake.as_ptr();
+            NWOKEN += 1;
+        } else {
+            futex_wake((*g).wake, 1);
+        }
     }
 }
 /// Does the current thread hold the lock?
@@ -163,13 +198,12 @@ pub unsafe fn first_g() -> *mut G {
 pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *mut G {
     let reused = IDLE;
     let g = if reused.is_null() {
-        Box::into_raw(Box::new(G::new()))
+        Box::into_raw(Box::new(G::new(Box::leak(Box::default()))))
     } else {
         IDLE = (*reused).next;
         NIDLE -= 1;
-        // The wake word is in use by its thread.
         let old = &*reused;
-        let new = G { thread: old.thread, stack_lo: old.stack_lo, stack_hi: old.stack_hi, base: old.base, ..G::new() };
+        let new = G { thread: old.thread, stack_lo: old.stack_lo, stack_hi: old.stack_hi, base: old.base, ..G::new(old.wake) };
         reused.write(new);
         reused
     };
@@ -193,12 +227,11 @@ pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *m
     }
     if !reused.is_null() {
         if !parked {
-            (*g).wake.store(1, Release);
-            futex_wake(&(*g).wake, 1);
+            wake(g);
         }
         return g;
     }
-    (*g).wake.store(!parked as u32, Relaxed);
+    (*g).wake.store(if parked { WAIT } else { GO }, Relaxed);
     let mut attr = std::mem::zeroed();
     libc::pthread_attr_init(&mut attr);
     libc::pthread_attr_setstacksize(&mut attr, STACK_SIZE);
@@ -247,6 +280,7 @@ extern "C" fn thread_main(arg: *mut libc::c_void) -> *mut libc::c_void {
         libc::sigaltstack(&off, &mut old);
         libc::munmap(old.ss_sp, old.ss_size);
         CURRENT.set(null_mut());
+        drop(Box::from_raw((*g).wake.as_ptr().cast::<AtomicU32>()));
         drop(Box::from_raw(g));
         null_mut()
     }
@@ -272,8 +306,9 @@ extern "C" {
 
 /// Runs the goroutine as soon as it is woken.
 unsafe extern "C" fn run(g: *mut G) -> ! {
-    while (*g).wake.load(Acquire) == 0 {
-        futex_wait(&(*g).wake, 0);
+    while (*g).wake.load(Acquire) != GO {
+        let _ = (*g).wake.compare_exchange(WAIT, ASLEEP, Relaxed, Relaxed);
+        futex_wait((*g).wake, ASLEEP);
     }
     lock();
     (*g).status = Status::Running;
@@ -321,7 +356,7 @@ pub unsafe fn finish() -> ! {
     check_deadlock();
     if NIDLE < MAX_IDLE && (*g).locked == 0 {
         // Starting a thread takes long, so it waits for another goroutine.
-        (*g).wake.store(0, Relaxed);
+        (*g).wake.store(WAIT, Relaxed);
         (*g).next = IDLE;
         IDLE = g;
         NIDLE += 1;
@@ -406,6 +441,8 @@ pub unsafe extern "C" fn rt_threads() -> usize {
 
 // ---- parking
 
+const SPINS: usize = 400;
+
 /// Blocks the current goroutine until `ready`. Called with the lock held;
 /// returns without it.
 pub unsafe fn park() {
@@ -427,7 +464,7 @@ unsafe extern "C" fn park_at(sp: usize) {
     let g = getg();
     (*g).sp = sp;
     (*g).status = Status::Parked;
-    (*g).wake.store(0, Relaxed);
+    (*g).wake.store(WAIT, Relaxed);
     // Too much memory if many have them.
     if THREADS > 64 {
         (*g).cache.flush();
@@ -437,8 +474,18 @@ unsafe extern "C" fn park_at(sp: usize) {
         bubble::count((*g).bubble, 0, -1);
     }
     check_deadlock();
+    let spare = RUNNING < MAXPROCS.load(Relaxed);
     unlock();
-    while (*g).wake.load(Acquire) == 0 {
+    if spare {
+        // Goroutines that take turns are woken soon; the kernel takes much longer for that.
+        for _ in 0..SPINS {
+            if (*g).wake.load(Acquire) == GO {
+                return;
+            }
+            std::hint::spin_loop();
+        }
+    }
+    while (*g).wake.load(Acquire) != GO {
         let left = (*g).deadline.saturating_sub(crate::os::rt_nanotime());
         if left <= 0 {
             // Here the published registers are still on the stack.
@@ -450,7 +497,8 @@ unsafe extern "C" fn park_at(sp: usize) {
             }
             return unlock();
         }
-        futex_wait_for(&(*g).wake, 0, left);
+        let _ = (*g).wake.compare_exchange(WAIT, ASLEEP, Relaxed, Relaxed);
+        futex_wait_for((*g).wake, ASLEEP, left);
     }
 }
 /// Blocks the current goroutine for `ns` nanoseconds.
@@ -486,8 +534,7 @@ pub unsafe fn ready(g: *mut G) {
     (*g).status = Status::Running;
     (*g).sp = 0;
     RUNNING += 1;
-    (*g).wake.store(1, Release);
-    futex_wake(&(*g).wake, 1);
+    wake(g);
 }
 
 // ---- stopping the world (with the lock held)

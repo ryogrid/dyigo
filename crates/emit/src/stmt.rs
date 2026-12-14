@@ -36,7 +36,7 @@ impl Emit {
         }
     }
 
-    fn call(&mut self, dsts: &[Option<VarId>], callee: &Callee, args: &[Expr]) {
+    fn call(&mut self, s: *const Stmt, dsts: &[Option<VarId>], callee: &Callee, args: &[Expr]) {
         let results = match callee {
             // As the caller declares them: for a function found by its linkname that can be
             // uintptr instead of a pointer.
@@ -70,6 +70,7 @@ impl Emit {
         if let Some(r) = recv {
             list.insert(0, format!(", ptr {r}"));
         }
+        self.clear_dead(s);
         let ret = self.llty_results(&results);
         let s = format!("call {ret} {code}(ptr nest {ctx}{})", list.concat());
         match &results[..] {
@@ -119,7 +120,7 @@ impl Emit {
                 let volatile = self.is_volatile(p);
                 self.store_volatile(p.ty, &v, &a, volatile);
             }
-            Stmt::Call { dsts, callee, args } => self.call(dsts, callee, args),
+            Stmt::Call { dsts, callee, args } => self.call(s, dsts, callee, args),
             Stmt::If(c, a, b) => {
                 let c = self.cond(c);
                 let (t, f, end) = (self.new_label("then"), self.new_label("else"), self.new_label("endif"));
@@ -237,7 +238,7 @@ impl Emit {
                 let (n, c) = (self.int(len), self.int(cap));
                 let out = self.alloca(t);
                 self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {c})"));
-                let v = self.load(t, &out);
+                let v = self.take_slice(t, &out);
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MakeMap { dst, hint } => {
@@ -389,38 +390,46 @@ impl Emit {
         let s = self.expr(slice);
         let el = self.p.types.elem(t);
         let size = self.p.types.size_align(el).0;
-        let vals: Vec<_> = elems.iter().map(|a| self.expr(a)).collect();
-        let (mut src, mut extra) = (None, vals.len().to_string());
+        let late = self.f.dead.is_some(); // see liveness.rs: nothing may be left in spill slots
+        let mut vals: Vec<_> = if late { vec![] } else { elems.iter().map(|a| self.expr(a)).collect() };
+        let (mut src, mut extra) = (None, elems.len().to_string());
         if let Some(x) = spread {
             let v = self.expr(x);
             let (p, n) = self.parts(x.ty, &v);
             (src, extra) = (Some(p), n);
         }
-        let slot = self.alloca(t);
-        self.store(t, &s, &slot);
-        let (len, cap) = (self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
+        // Local to this function, so that LLVM keeps them in registers.
+        let (ptr_slot, cap_slot) = (self.alloca_ll("ptr", 8), self.alloca_ll("i64", 8));
+        let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
+        self.emit(&format!("store ptr {base}, ptr {ptr_slot}"));
+        self.emit(&format!("store i64 {cap}, ptr {cap_slot}"));
         let need = self.val(&format!("add i64 {len}, {extra}"));
         let c = self.val(&format!("icmp ugt i64 {need}, {cap}"));
         let (grow, ok) = (self.new_label("grow"), self.new_label("ok"));
         self.cond_br(&c, &grow, &ok);
         self.label(&grow);
         let rt = self.rtype(el);
-        self.emit(&format!("call void @rt_growslice(ptr {slot}, ptr {rt}, i64 {extra})"));
+        let new = self.val(&format!("call {{ptr, i64}} @rt_growslice(ptr {base}, i64 {len}, i64 {cap}, ptr {rt}, i64 {extra})"));
+        let (p, c) = (self.extract("{ptr, i64}", &new, 0), self.extract("{ptr, i64}", &new, 1));
+        self.emit(&format!("store ptr {p}, ptr {ptr_slot}"));
+        self.emit(&format!("store i64 {c}, ptr {cap_slot}"));
         self.label(&ok);
-        let p = self.val(&format!("load ptr, ptr {slot}"));
+        let p = self.val(&format!("load ptr, ptr {ptr_slot}"));
         let off = self.val(&format!("mul i64 {len}, {size}"));
         let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
         if let Some(src) = src {
             let n = self.val(&format!("mul i64 {extra}, {size}"));
             self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {to}, ptr {src}, i64 {n}, i1 false)"));
         }
+        if late {
+            vals = elems.iter().map(|a| self.expr(a)).collect();
+        }
         for (i, v) in vals.iter().enumerate() {
             let a = self.offset(&to, i as u64 * size);
             self.store(el, v, &a);
         }
-        let l = self.offset(&slot, 8);
-        self.emit(&format!("store i64 {need}, ptr {l}"));
-        let v = self.load(t, &slot);
+        let cap = self.val(&format!("load i64, ptr {cap_slot}"));
+        let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
         self.set_dst(Some(dst), &v);
     }
 

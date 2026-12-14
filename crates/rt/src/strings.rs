@@ -130,26 +130,22 @@ pub unsafe extern "C" fn rt_makeslice(out: *mut Slice, elem: *const Type, len: i
     *out = Slice { ptr: alloc_raw((cap * size) as usize, (*elem).noscan()), len, cap };
 }
 
-/// Grows a slice to hold `extra` more elements; `len` is unchanged.
+/// Pointer and capacity of the slice when it has been grown to hold `extra` more elements.
 /// The capacity follows runtime/slice.go growslice.
 #[no_mangle]
-pub unsafe extern "C" fn rt_growslice(s: *mut Slice, elem: *const Type, extra: i64) {
-    let old = *s;
-    let Some(need) = old.len.checked_add(extra) else {
+pub unsafe extern "C" fn rt_growslice(ptr: *mut u8, len: i64, old_cap: i64, elem: *const Type, extra: i64) -> Pair {
+    let Some(need) = len.checked_add(extra) else {
         runtime_error("growslice: len out of range");
     };
     let size = (*elem).size as usize;
     if size == 0 {
-        (*s).cap = need;
-        if old.ptr.is_null() {
-            (*s).ptr = alloc_raw(0, true);
-        }
-        return;
+        let p = if ptr.is_null() { alloc_raw(0, true) } else { ptr };
+        return Pair(p as usize, need as usize);
     }
-    let mut cap = old.cap;
+    let mut cap = old_cap;
     if need > cap * 2 {
         cap = need;
-    } else if old.cap < 256 {
+    } else if old_cap < 256 {
         cap *= 2;
     } else {
         while cap < need {
@@ -161,10 +157,10 @@ pub unsafe extern "C" fn rt_growslice(s: *mut Slice, elem: *const Type, extra: i
     };
     let b = round_up_size(b, (*elem).noscan());
     let p = alloc_raw(b, (*elem).noscan());
-    if old.len > 0 {
-        copy_nonoverlapping(old.ptr, p, old.len as usize * size);
+    if len > 0 {
+        copy_nonoverlapping(ptr, p, len as usize * size);
     }
-    *s = Slice { ptr: p, len: old.len, cap: (b / size) as i64 };
+    Pair(p as usize, b / size)
 }
 
 #[no_mangle]
