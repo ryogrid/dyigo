@@ -1,0 +1,37 @@
+8 7 7 false true
+8 8
+true
+runtime error: invalid memory address or nil pointer dereference
+{1 0 3} 0
+true func(main.Wrap) int
+main.L[int] main.Pair[main.L[int]·1,interface { main.m(int) }] Pair[main.L[int]·1,interface { main.m(int) }]
+main.L[map[string]main.T] main.Pair[main.L[map[string]main.T]·1,interface { main.m(map[string]main.T) }] Pair[main.L[map[string]main.T]·1,interface { main.m(map[string]main.T) }]
+{} 7 (1+2i) [] <nil> [h 9 4] false 
+{} 7 (1+2i) [] <nil> [h 9 4] false 
+8
+[<int Value> x! <error Value>]
+{100 2} Add
+[<int Value> x! <error Value>]
+[<int Value> x! <error Value>]
+12 z! <nil>
+105 q! <nil>
+[<int Value> x! <error Value>]
+6 true
+1-k
+1 5
+15 8 true
+0 77
+[<[]string Value>]
+rec <nil>
+outer 1
+M.Rec <nil>
+outer 2
+M.Rec 3
+outer <nil>
+mk 4
+outer <nil>
+rec <nil>
+outer 5
+M.Rec <nil>
+outer 6
+outer reflect.Value.Call: call of nil function

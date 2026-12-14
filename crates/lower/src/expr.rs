@@ -207,6 +207,13 @@ impl Lower<'_> {
                         ft = f[*i].ty;
                     }
                     let v = self.expr_as(&e.value, ft);
+                    if dyigo_tir::types::unqualified(&fields[path[0]].name) == "_" {
+                        // Blank fields stay zero. Oracle: fixedlit in cmd/compile/internal/walk/complit.go.
+                        if !v.is_const() {
+                            self.push(Stmt::Assign(None, v));
+                        }
+                        continue;
+                    }
                     self.set_path(&mut out, t, &path, v);
                 }
                 TE::new(t, ExprKind::Aggregate(out))
