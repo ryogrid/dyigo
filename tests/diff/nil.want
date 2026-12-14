@@ -1,0 +1,17 @@
+exit 0
+main.try.func1:19 main.get:8 main.main.func1:27 main.try:22 main.main:27 get runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.set:10 main.main.func2:27 main.try:22 main.main:27 set runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.far:12 main.main.func3:27 main.try:22 main.main:27 far runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.two:15 main.main.func4:28 main.try:22 main.main:28 two runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.two:14 main.main.func5:28 main.try:22 main.main:28 two runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.get:8 main.main.func1:27 main.try:22 main.main:27 get runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.set:10 main.main.func2:27 main.try:22 main.main:27 set runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.far:12 main.main.func3:27 main.try:22 main.main:27 far runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.two:15 main.main.func4:28 main.try:22 main.main:28 two runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.two:14 main.main.func5:28 main.try:22 main.main:28 two runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.get:8 main.main.func1:27 main.try:22 main.main:27 get runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.set:10 main.main.func2:27 main.try:22 main.main:27 set runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.far:12 main.main.func3:27 main.try:22 main.main:27 far runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.two:15 main.main.func4:28 main.try:22 main.main:28 two runtime error: invalid memory address or nil pointer dereference true
+main.try.func1:19 main.two:14 main.main.func5:28 main.try:22 main.main:28 two runtime error: invalid memory address or nil pointer dereference true
+5

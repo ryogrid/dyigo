@@ -10,6 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 for f in tests/diff/*.go tests/diff/*/; do
     f=${f%/}
     case $f in
+        */fma.go) GOAMD64=v3 GOTOOLCHAIN=local "$go" build -o "$tmp/exe" "$f" ;; # from v3 on, operations are fused
         *.go) GOTOOLCHAIN=local "$go" build -o "$tmp/exe" "$f" ;;
         *) (cd "$f" && GOTOOLCHAIN=local CGO_ENABLED=1 "$go" build -o "$tmp/exe" .) ;;
     esac
