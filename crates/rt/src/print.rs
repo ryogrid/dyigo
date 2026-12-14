@@ -1,9 +1,10 @@
 //! The print and println builtins. Oracle: runtime/print.go.
 
-use crate::sched::getg;
+use crate::asm::getg;
+use crate::lock::{lock, unlock};
+use crate::runtime2::Mutex;
 use crate::types::Str;
 use crate::{bytes, write_stderr};
-use std::sync::atomic::AtomicU32;
 
 /// strconv.AppendFloat(v, 'g', -1, bits), given Rust's shortest `{:e}` form.
 /// The exponent form starts at 1e+06 whatever the number of digits (fmtEFG).
@@ -89,23 +90,24 @@ pub unsafe extern "C" fn rt_print_slice(p: u64, n: i64, c: i64) {
 }
 
 /// A print statement is not interleaved with those of other goroutines. The
-/// lock is recursive because arguments of fatal errors are printed piecewise.
-static LOCK: AtomicU32 = AtomicU32::new(0);
+/// lock is recursive because arguments of fatal errors are printed piecewise. While it is held,
+/// the goroutine stays on its thread, which counts the calls.
+static LOCK: Mutex = Mutex::new();
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_print_lock() {
-    let g = getg();
-    if (*g).printing == 0 {
-        crate::sched::rt_mutex_lock(&LOCK);
+    let mp = (*getg()).m;
+    (*mp).printlock += 1;
+    if (*mp).printlock == 1 {
+        lock(&LOCK);
     }
-    (*g).printing += 1;
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_print_unlock() {
-    let g = getg();
-    (*g).printing -= 1;
-    if (*g).printing == 0 {
-        crate::sched::rt_mutex_unlock(&LOCK);
+    let mp = (*getg()).m;
+    (*mp).printlock -= 1;
+    if (*mp).printlock == 0 {
+        unlock(&LOCK);
     }
 }
 #[no_mangle]

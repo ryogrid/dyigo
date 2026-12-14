@@ -1,29 +1,33 @@
-//! The dyigo runtime, generation 1 (design/04-runtime.md): one kernel thread per
-//! goroutine and a stop-the-world mark and sweep collector.
+//! The dyigo runtime (design/04-runtime.md): a port of the scheduler of the official runtime, and a
+//! stop-the-world mark and sweep collector.
 //!
 //! Conventions: `rt_*` functions are called by generated code and by the Go part
 //! of the runtime, overlay/runtime. Go pointers must never be stored in Rust heap
 //! memory, which the collector does not scan.
+//!
+//! `rt_*` functions run on the stack of the goroutine. They are not preempted and need not check the
+//! stack (see stack.rs), but must not block for long other than by `proc::rt_gopark` or in a system
+//! call as the scheduler knows it.
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref)]
 #![allow(non_upper_case_globals)]
 
 pub mod asm;
-pub mod bubble;
 pub mod cgo;
-pub mod chan;
 pub mod gc;
+pub mod lock;
+pub mod netpoll;
 pub mod os;
 pub mod panic;
 pub mod print;
-pub mod sched;
-pub mod sema;
+pub mod proc;
+pub mod runtime2;
 pub mod signal;
+pub mod stack;
 pub mod strings;
 pub mod symtab;
-pub mod timer;
 pub mod types;
 
-use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering::*};
 use types::{Str, Type};
 
 /// The code of a Go function. They all take the closure context in r10, which
@@ -54,8 +58,16 @@ pub struct Hooks {
     /// Calls the function of a new goroutine.
     pub goexit: extern "C" fn(*const Code),
     pub clear_pools: extern "C" fn(),
-    pub timers: Code,
-    pub run_timer: extern "C" fn(*mut timer::Timer, usize, i64),
+    /// (*timers).check(now): returns the time, when the next timer expires and whether any ran.
+    pub check_timers: extern "C" fn(*mut u8, i64, *mut i64, *mut u64) -> i64,
+    /// Moves timers from the second to the first.
+    pub take_timers: extern "C" fn(*mut u8, *mut u8),
+    pub mrandinit: extern "C" fn(*mut runtime2::M),
+    pub semacquire: extern "C" fn(*mut u32),
+    pub semrelease: extern "C" fn(*mut u32),
+    /// The goroutine changes between two statuses, and other activity starts (1) or ends (-1).
+    pub bubble_status: extern "C" fn(*mut u8, *mut runtime2::G, u32, u32),
+    pub bubble_active: extern "C" fn(*mut u8, i64),
     pub cgocallback: extern "C" fn(cgo::CFunc, *mut libc::c_void, bool),
 }
 #[repr(C)]
@@ -76,14 +88,15 @@ pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *co
     PROGRAM = p;
     ARGS = (argc, argv);
     gc::init();
+    stack::init();
     signal::init();
-    sched::run_main()
+    proc::run_main()
 }
 
 /// See debug.SetCrashOutput; all ones for none.
 static CRASH_FD: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// The goroutine that reports a crash.
-static CRASHING: AtomicPtr<sched::G> = AtomicPtr::new(std::ptr::null_mut());
+static CRASHING: AtomicPtr<runtime2::G> = AtomicPtr::new(std::ptr::null_mut());
 
 #[no_mangle]
 pub extern "C" fn rt_crash_fd(fd: usize) -> usize {
@@ -91,13 +104,19 @@ pub extern "C" fn rt_crash_fd(fd: usize) -> usize {
 }
 #[no_mangle]
 pub extern "C" fn rt_crashing() {
-    CRASHING.store(sched::getg(), SeqCst);
+    CRASHING.store(asm::getg(), SeqCst);
+    CRASHED.store(true, SeqCst);
+}
+static CRASHED: AtomicBool = AtomicBool::new(false);
+/// Is the program ending because of an error?
+pub fn crashing() -> bool {
+    CRASHED.load(SeqCst)
 }
 
 pub unsafe fn write_stderr(b: &[u8]) {
     write_all(2, b);
     let g = CRASHING.load(Relaxed);
-    if !g.is_null() && g == sched::getg() && CRASH_FD.load(SeqCst) != usize::MAX {
+    if !g.is_null() && g == asm::getg() && CRASH_FD.load(SeqCst) != usize::MAX {
         write_all(CRASH_FD.load(SeqCst) as i32, b);
     }
 }

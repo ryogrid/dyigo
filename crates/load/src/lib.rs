@@ -372,7 +372,8 @@ impl Loader {
                         continue;
                     }
                     let ours = self.overlay.as_ref().is_some_and(|o| path.starts_with(o));
-                    if !ours && !test && rule.only.as_ref().is_some_and(|o| !o.contains(&name)) {
+                    let listed = |o: &Vec<String>| o.contains(&name) || test && !o.iter().any(|f| f.ends_with("_test.go"));
+                    if !ours && rule.only.as_ref().is_some_and(|o| !listed(o)) {
                         continue;
                     }
                     // An installed distribution has the generated file.

@@ -14,12 +14,14 @@ const CALLED: &[&str] = &[
     "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
     "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.rtMapIterInit", "runtime.mapIterNext",
     "runtime.rtItab", "runtime.rtPanicWrap", "runtime.gopanic", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
-    "runtime.nilinterhash",
+    "runtime.nilinterhash", "runtime.makechan", "runtime.chansend1", "runtime.chanrecv1", "runtime.chanrecv2", "runtime.closechan",
+    "runtime.chanlen", "runtime.chancap", "runtime.selectgo", "runtime.selectnbsend", "runtime.selectnbrecv", "runtime.block",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
 const HOOKS: &[&str] = &[
     "runtime.rtMain", "runtime.rtError", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtGoexit", "runtime.rtClearPools",
-    "runtime.rtTimers", "runtime.rtRunTimer", "runtime.cgocallbackg",
+    "runtime.rtCheckTimers", "runtime.rtTakeTimers", "runtime.mrandinit", "runtime.rtSemacquire", "runtime.rtSemrelease",
+    "runtime.rtBubbleStatus", "runtime.rtBubbleActive", "runtime.cgocallbackg",
 ];
 
 /// Names that functions of overlay/runtime show in place of their own.
@@ -44,12 +46,16 @@ pub(crate) struct Links {
     pub keeping: HashSet<FuncId>,
     /// Positions of functions with `//go:cgo_unsafe_args`.
     pub c_frames: HashSet<Pos>,
+    /// Positions of functions with `//go:nosplit` in the runtime.
+    pub nosplit: HashSet<Pos>,
 }
 
 impl Lower<'_> {
     pub(crate) fn collect_links(&mut self, packages: &[Package]) {
         for p in packages {
             let scope = self.c.package(p.id).scope;
+            let path = self.c.package(p.id).path.clone();
+            let nosplit = path == "runtime" || path == "syscall" || path.starts_with("internal/runtime/");
             for f in &p.files {
                 for d in &f.pragmas {
                     match (d.text.split_whitespace().collect::<Vec<_>>()[..].as_ref(), d.owner) {
@@ -58,6 +64,7 @@ impl Lower<'_> {
                         (["go:cgo_export_static", "main"], _) => {}
                         (["go:cgo_export_static", name, ..], _) => self.links.exported.push(name.to_string()),
                         (["go:uintptrescapes" | "go:uintptrkeepalive"], Some(f)) => drop(self.links.keep_alive.insert(f)),
+                        (["go:nosplit"], Some(f)) if nosplit => drop(self.links.nosplit.insert(f)),
                         (["go:cgo_unsafe_args"], Some(f)) => drop(self.links.c_frames.insert(f)),
                         _ => {}
                     }

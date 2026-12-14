@@ -262,13 +262,19 @@ const (
 type tracebackSettings struct {
 	level        *uint32
 	labels       *int32
-	labelsOffset uintptr
+	reasons      *string
+	idle         *bool
+	bubbleID     uintptr
+	maxstacksize *uintptr
 }
 
 var settings = tracebackSettings{
 	level:        &traceback_cache,
 	labels:       (*int32)(unsafe.Pointer(&debug.tracebacklabels)),
-	labelsOffset: unsafe.Offsetof(g{}.labels),
+	reasons:      &waitReasonStrings[0],
+	idle:         &isIdleInSynctest[0],
+	bubbleID:     unsafe.Offsetof(synctestBubble{}.id),
+	maxstacksize: &maxstacksize,
 }
 
 // Stack formats a stack trace of the calling goroutine into buf

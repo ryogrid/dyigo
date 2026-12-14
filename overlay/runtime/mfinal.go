@@ -30,12 +30,11 @@ var fingStarted atomic.Uint32
 
 func createfing() {
 	if fingStarted.Load() == 0 && fingStarted.CompareAndSwap(0, 1) {
-		f := runfinqs
-		rt_go_system(*(*unsafe.Pointer)(unsafe.Pointer(&f)))
+		goSystem(runfinqs)
 	}
 }
 
-func gcenable() {}
+func gcenable() { goSystem(forcegchelper) }
 
 // runfinqs is the goroutine that runs all finalizers and cleanups.
 func runfinqs() {

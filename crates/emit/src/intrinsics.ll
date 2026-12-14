@@ -624,3 +624,18 @@ define {i64, i64, i64} @"internal/runtime/syscall/linux.Syscall6"(ptr nest %c, i
   %z = insertvalue {i64, i64, i64} %y, i64 %er, 2
   ret {i64, i64, i64} %z
 }
+
+define ptr @"runtime.getg"(ptr nest %c) {
+  %g = call ptr asm sideeffect "movq %fs:rt_tls_g\40TPOFF, $0", "=r,~{dirflag},~{fpsr},~{flags}"()
+  ret ptr %g
+}
+
+define void @"runtime.entersyscall"(ptr nest %c) {
+  call void @rt_entersyscall()
+  ret void
+}
+
+define void @"runtime.entersyscallblock"(ptr nest %c) {
+  call void @rt_entersyscallblock()
+  ret void
+}

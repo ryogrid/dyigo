@@ -235,10 +235,13 @@ impl Emit {
         // The optimiser takes more than linear time on huge functions, which are
         // initialisers of tables in practice. About half of the text are positions.
         let huge = s.body.len() > 2 << 20;
-        let attrs = if huge { " optnone noinline" } else if f.noinline { " noinline" } else { "" };
+        // The frame of a function that enters a system call is looked at during that.
+        let noinline = f.noinline || s.body.contains("@\"runtime.entersyscall");
+        let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
+        let (attributes, gc) = if f.nosplit { (ATTRS.replace(" \"split-stack\"", ""), "") } else { (ATTRS.to_string(), GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{attrs} section \".text.go.{:x}\" {GC} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::scope(0), s.allocas, s.body
         );
         // Like a demangled name of C++, the linkage name tells whether there are parameters.

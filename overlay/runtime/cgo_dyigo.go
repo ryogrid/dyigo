@@ -6,8 +6,8 @@ import (
 	"unsafe"
 )
 
-// Calls between Go and C. Every goroutine has a kernel thread with a large stack of its
-// own, so C functions run on the stack of their callers; see crates/rt/src/cgo.rs.
+// Calls between Go and C. The switch to the stack of the thread and the rest of the work are in
+// crates/rt/src/cgo.rs.
 
 var ncgocall atomic.Int64
 
@@ -36,6 +36,7 @@ var (
 // rtInitDone is called by the program between the initialisation of all packages and
 // main.main.
 func rtInitDone() {
+	initDone = true
 	unlockOSThread()
 	if iscgo {
 		mainInitDone.Store(true)
@@ -43,14 +44,11 @@ func rtInitDone() {
 	}
 }
 
-// cgocallbackg is called by crosscall2 in crates/rt, for calls from C back to Go. foreign is
+// cgocallbackg is called by callbackg in crates/rt, for calls from C back to Go. foreign is
 // set on a thread that was not created here: then fn may have to wait until all packages are
 // initialised.
 func cgocallbackg(fn, frame unsafe.Pointer, foreign bool) {
-	gp := getg()
-	lockOSThread()
-	defer unlockOSThread()
-	if gp.nocgocallback {
+	if getg().nocgocallback {
 		panic("runtime: function marked with #cgo nocallback called back into Go")
 	}
 	if foreign && !mainInitDone.Load() {

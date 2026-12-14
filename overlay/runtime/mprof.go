@@ -76,6 +76,11 @@ func ThreadCreateProfile(p []StackRecord) (n int, ok bool) {
 	return n, true
 }
 
+var blockprofilerate, mutexprofilerate uint64 // always 0
+
+func blockevent(cycles int64, skip int) {}
+func mutexevent(cycles int64, skip int) {}
+
 // SetBlockProfileRate controls the fraction of goroutine blocking events
 // that are reported in the blocking profile.
 func SetBlockProfileRate(rate int) {}

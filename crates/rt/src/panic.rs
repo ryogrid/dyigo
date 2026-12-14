@@ -1,7 +1,8 @@
 //! defer, panic and recover (design/03-codegen.md). The values of runtime errors
 //! and the messages of fatal panics are made by overlay/runtime/panic.go.
 
-use crate::sched::{self, getg};
+use crate::asm::getg;
+use crate::proc;
 use crate::types::{Eface, Type};
 use crate::{gc, nil_dereference, program, Code};
 use std::ptr::{addr_of, addr_of_mut, null, null_mut};
@@ -156,6 +157,10 @@ unsafe fn unwind(mut p: Panic) -> ! {
             continue;
         }
         (*f).defers = (*d).next;
+        // Calls from C that are younger than `f` are over.
+        while !(*g).callback.is_null() && ((*g).callback as usize) < f as usize {
+            (*(*g).callback).unwind();
+        }
         (*g).armed = !(*d).direct;
         (*g).callee = null();
         if (*d).thunk.is_null() {
@@ -180,15 +185,13 @@ unsafe fn unwind(mut p: Panic) -> ! {
             if goexit {
                 rt_goexit();
             }
-            while !(*g).callback.is_null() && ((*g).callback as usize) < f as usize {
-                (*g).callback = (*(*g).callback).outer;
-            }
             rt_resume(f);
         }
     }
     if (*me).goexit {
         (*g).panics = null_mut();
-        sched::finish();
+        proc::goexit1();
+        std::process::abort()
     }
     (program().hooks.fatal_panic)(me)
 }

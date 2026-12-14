@@ -1,12 +1,16 @@
 //! Allocator and stop-the-world mark and sweep collector.
 //!
 //! The heap is one reserved range of 8 KiB pages. A span is a run of pages
-//! holding objects of one size. Everything here runs under the runtime lock,
-//! except for small allocations: each goroutine owns a span per size class, from which it
-//! allocates without the lock (`Cache`). Nothing here may call malloc: a stopped thread
-//! may hold its locks.
+//! holding objects of one size. Each processor owns a span per size class, from which the
+//! goroutine that runs on it allocates without a lock (`Cache`). `LOCK` is for everything else.
+//!
+//! A collection runs on g0 of the goroutine that needs it, with the world stopped. Then everything
+//! that refers to objects is in memory, see `Heap::mark_roots`.
 
-use crate::sched::{self, G};
+use crate::asm::getg;
+use crate::lock::{lock, unlock};
+use crate::proc;
+use crate::runtime2::*;
 use crate::types::Pair;
 use std::mem::size_of;
 use std::ptr::{addr_of, addr_of_mut, null_mut};
@@ -77,14 +81,15 @@ struct Heap {
     pauses: [[u64; 2]; 256],
 }
 
+static LOCK: Mutex = Mutex::new();
 static mut HEAP: Heap = Heap {
     base: 0, used_pages: 0, page_span: null_mut(), spans: null_mut(), nspans: 0, free_descriptors: null_mut(),
     partial: [[null_mut(); 2]; 68], free_spans: null_mut(), live: 0, next_gc: 4 << 20, limit: usize::MAX, stack: null_mut(), sp: 0, stress: false,
     percent: 100, counts: [[0; 2]; 68], large: 0, collections: 0, pause_total: 0, pauses: [[0; 2]; 256],
 };
 
-/// The spans a goroutine allocates small objects from. Only its thread touches them, within
-/// `sched::uninterrupted`; a collection takes them away.
+/// The spans a processor allocates small objects from. A collection takes them away.
+#[repr(C)]
 pub struct Cache {
     spans: [[*mut Span; 2]; 68],
     /// Objects allocated, by size class.
@@ -113,8 +118,8 @@ impl Cache {
         libc::memset(p.cast(), 0, s.elem);
         p
     }
-    /// Gives the spans back. With the lock held, by the thread itself or with the world stopped.
-    pub unsafe fn flush(&mut self) {
+    /// Gives the spans back. With the world stopped, or the lock held by the owner.
+    unsafe fn flush(&mut self) {
         let h = &mut *addr_of_mut!(HEAP);
         for c in 0..CLASSES.len() {
             for k in 0..2 {
@@ -130,6 +135,13 @@ impl Cache {
             all[0] += std::mem::take(n);
         }
     }
+}
+
+/// For a processor that is not used any more.
+pub unsafe fn flush(c: &mut Cache) {
+    lock(&LOCK);
+    c.flush();
+    unlock(&LOCK);
 }
 
 pub unsafe fn reserve(size: usize) -> *mut u8 {
@@ -345,46 +357,45 @@ impl Heap {
         }
     }
 
-    unsafe fn collect_if_due(&mut self) {
-        if self.live >= self.next_gc || self.stress {
-            rt_with_regs(collect_here);
-        }
+    fn due(&self) -> bool {
+        self.live >= self.next_gc || self.stress
     }
-    unsafe fn collect(&mut self, own_sp: usize) {
-        let start = crate::os::rt_nanotime();
-        sched::stop_world();
-        if !sched::any_pinned() {
-            (crate::program().hooks.clear_pools)();
-        }
+    /// Marks what the program can reach directly. All goroutines are stopped in calls of functions
+    /// that save the registers, or have done that before a system call. Other threads that are not
+    /// stopped have no processor, and so no pointers to objects.
+    unsafe fn mark_roots(&mut self, now: i64) {
         let prog = crate::program();
         for i in 0..prog.nroots {
             let r = &*prog.roots.add(i);
             self.scan(r.ptr as usize, r.ptr as usize + r.size);
         }
-        let (lo, n) = crate::timer::roots();
-        self.scan(lo, lo + n);
-        crate::bubble::roots(|lo, hi| self.scan(lo, hi));
-        let me = sched::getg();
-        let mut g = sched::first_g();
-        while !g.is_null() {
-            // The G itself holds pointers (start closure, panic chain).
-            self.scan(g as usize, g as usize + size_of::<G>());
-            let sp = if g == me { own_sp } else { (*g).sp };
-            if sp != 0 {
-                self.scan(sp - 128, (*g).stack_hi);
-            }
-            let uc = (*g).context;
-            if !uc.is_null() {
-                let r = &(*uc).uc_mcontext.gregs;
-                self.scan(r.as_ptr() as usize, r.as_ptr() as usize + size_of_val(r));
-                let fp = (*uc).uc_mcontext.fpregs;
-                if !fp.is_null() {
-                    let x = addr_of_mut!((*fp)._xmm) as usize;
-                    self.scan(x, x + 256);
-                }
-            }
-            g = (*g).next;
+        // Timers, sudogs.
+        for pp in proc::each_p() {
+            self.scan(pp as usize, pp as usize + size_of::<P>());
         }
+        let mut mp = proc::allm();
+        while !mp.is_null() {
+            self.scan(mp as usize, mp as usize + size_of::<M>());
+            mp = (*mp).alllink;
+        }
+        proc::for_each_g(|gp| {
+            let status = proc::readgstatus(gp) & !Gscan;
+            if matches!(status, Gidle | Gdead | Gdeadextra) {
+                return;
+            }
+            if status == Gwaiting && (*gp).waitsince == 0 {
+                (*gp).waitsince = now;
+            }
+            self.scan(gp as usize, gp as usize + size_of::<G>());
+            // In a system call, or on the way out of it without a processor.
+            let sp = if (*gp).syscallsp != 0 { (*gp).syscallsp } else { (*gp).sched.sp };
+            self.scan(sp, (*gp).stack.hi);
+        });
+    }
+    unsafe fn collect(&mut self, start: i64) {
+        // No goroutine is pinned, since those are not preempted.
+        (crate::program().hooks.clear_pools)();
+        self.mark_roots(start);
         self.mark_specials();
         self.sweep();
         let end = crate::os::rt_nanotime();
@@ -392,19 +403,13 @@ impl Heap {
         self.pauses[self.collections % 256] = [(end - start) as u64, (wall.0 * 1_000_000_000 + wall.1) as u64];
         self.pause_total += (end - start) as u64;
         self.collections += 1;
-        sched::start_world();
-        // Finalizers found above.
-        if !FINALIZERS.is_null() && !FINALIZER_G.is_null() {
-            sched::ready(FINALIZER_G);
-            FINALIZER_G = null_mut();
-        }
+        LAST_END = end;
+        proc::free_stacks();
     }
 
     unsafe fn sweep(&mut self) {
-        let mut g = sched::first_g();
-        while !g.is_null() {
-            (*g).cache.flush();
-            g = (*g).next;
+        for pp in proc::each_p() {
+            (*pp).mcache.flush();
         }
         self.partial = [[null_mut(); 2]; 68];
         self.free_spans = null_mut();
@@ -463,9 +468,9 @@ impl Heap {
     fn set_goal(&mut self) {
         let p = self.percent.max(0) as usize;
         // At least sweepMinHeapDistance, as in the oracle's mgcpacer.go, and room for the spans that
-        // goroutines need after each collection, whose free slots count as used. Otherwise a low
+        // processors need after each collection, whose free slots count as used. Otherwise a low
         // GOGC leaves time for nothing else.
-        let spans = unsafe { sched::count() }.min(64) * (64 << 10);
+        let spans = (unsafe { proc::rt_gomaxprocs() } as usize).min(64) * (64 << 10);
         let distance = (self.live / 100 * p).max(1 << 20).max(spans);
         let goal = if self.percent < 0 { usize::MAX } else { (self.live + distance).max((4 << 20) / 100 * p) };
         // Near the limit, collect more often, but not all the time.
@@ -473,21 +478,70 @@ impl Heap {
     }
 }
 
-// Pushes the callee-saved registers so that the scan of our own stack sees them.
-std::arch::global_asm!(
-    ".globl rt_with_regs", ".type rt_with_regs,@function",
-    "rt_with_regs:",
-    "push rbp", "push rbx", "push r12", "push r13", "push r14", "push r15", "sub rsp, 8",
-    "mov rax, rdi", "mov rdi, rsp", "call rax",
-    "add rsp, 8", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
-);
-extern "C" {
-    pub fn rt_with_regs(f: unsafe extern "C" fn(sp: usize));
+/// Semaphores of runtime/sema.go. `GCSEMA` is held during a collection, `WORLDSEMA` by whoever stops
+/// the world.
+static mut GCSEMA: u32 = 1;
+static mut WORLDSEMA: u32 = 1;
+
+/// Runs `f` on g0 with the world stopped. For goroutines without locks.
+pub unsafe fn stop_the_world(f: impl FnOnce()) {
+    let hooks = &crate::program().hooks;
+    let collecting = std::mem::replace(&mut (*getg()).collecting, true);
+    (hooks.semacquire)(addr_of_mut!(GCSEMA));
+    (hooks.semacquire)(addr_of_mut!(WORLDSEMA));
+    proc::with_stopped_world(f);
+    (hooks.semrelease)(addr_of_mut!(WORLDSEMA));
+    (hooks.semrelease)(addr_of_mut!(GCSEMA));
+    (*getg()).collecting = collecting;
 }
 
-unsafe extern "C" fn collect_here(sp: usize) {
-    // `sp - 128` is scanned for other threads' red zones; ours is in use but readable.
-    (*addr_of_mut!(HEAP)).collect(sp);
+/// Collects garbage if it is still `due` when others that had the same idea are done.
+#[inline(never)]
+unsafe fn gc_start(due: unsafe fn() -> bool) {
+    let (gp, hooks) = (getg(), &crate::program().hooks);
+    (*gp).collecting = true;
+    (hooks.semacquire)(addr_of_mut!(GCSEMA));
+    if due() {
+        (hooks.semacquire)(addr_of_mut!(WORLDSEMA));
+        proc::with_stopped_world(|| {
+            let start = crate::os::rt_nanotime();
+            (*addr_of_mut!(HEAP)).collect(start)
+        });
+        (hooks.semrelease)(addr_of_mut!(WORLDSEMA));
+        // Finalizers found by it.
+        lock(&LOCK);
+        let fing = if FINALIZERS.is_null() { null_mut() } else { std::mem::replace(&mut *addr_of_mut!(FINALIZER_G), null_mut()) };
+        unlock(&LOCK);
+        if !fing.is_null() {
+            proc::ready(fing, true);
+        }
+    }
+    (hooks.semrelease)(addr_of_mut!(GCSEMA));
+    (*gp).collecting = false;
+}
+unsafe fn heap_due() -> bool {
+    (*addr_of!(HEAP)).due()
+}
+/// Before an allocation that needs memory. Not on g0 or while the caller holds locks: oracle: gcStart.
+#[inline]
+unsafe fn collect_if_due(gp: *mut G) {
+    if heap_due() {
+        let mp = (*gp).m;
+        if gp == (*mp).curg && (*mp).locks == 0 && (*mp).mallocing == 0 && (*mp).preemptoff.len == 0 && !(*gp).collecting {
+            gc_start(heap_due);
+        }
+    }
+}
+
+/// sysmon forces a collection if there has been none for this long.
+pub const FORCE_PERIOD: i64 = 2 * 60 * 1_000_000_000;
+static mut LAST_END: i64 = 0;
+pub unsafe fn force_due(now: i64) -> bool {
+    LAST_END != 0 && now - LAST_END > FORCE_PERIOD && (*addr_of!(HEAP)).percent >= 0
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_gc_force() {
+    gc_start(|| force_due(crate::os::rt_nanotime()));
 }
 
 // rt_gc first clears the stack below it. Frames have slots that are not initialised, so that
@@ -513,35 +567,42 @@ pub unsafe fn alloc_raw(size: usize, noscan: bool) -> *mut u8 {
         crate::fatal("runtime: out of memory");
     }
     let h = &mut *addr_of_mut!(HEAP);
+    let gp = getg();
     // One spare byte keeps a one-past-the-end pointer inside the object (risk R1).
     let size = size + 1;
     if size > MAX_SMALL {
-        sched::lock();
-        h.collect_if_due();
+        collect_if_due(gp);
+        lock(&LOCK);
         let s = &*h.alloc_large(size, noscan);
         let (p, zero, len) = (s.start as *mut u8, s.zero, s.npages * PAGE);
-        sched::unlock();
+        unlock(&LOCK);
         // Not under the lock. Old contents can only keep other objects alive.
         if !zero {
             libc::memset(p.cast(), 0, len);
         }
         return p;
     }
-    let (c, k, g) = (class_of(size), noscan as usize, sched::getg());
+    let (c, k) = (class_of(size), noscan as usize);
     if h.stress {
-        sched::lock();
-        h.collect_if_due();
-        sched::unlock();
+        collect_if_due(gp);
     }
     loop {
-        let p = sched::uninterrupted(g, || (*g).cache.alloc(c, k));
+        // Again each time, since a collection may move the goroutine.
+        let pp = (*(*gp).m).p;
+        if pp.is_null() {
+            crate::fatal("mallocgc called without a P or outside bootstrapping");
+        }
+        let p = (*pp).mcache.alloc(c, k);
         if !p.is_null() {
             return p;
         }
-        sched::lock();
-        h.collect_if_due();
-        h.refill(&mut (*g).cache, c, k);
-        sched::unlock();
+        if !h.stress {
+            collect_if_due(gp);
+        }
+        let cache = &mut (*(*(*gp).m).p).mcache;
+        lock(&LOCK);
+        h.refill(cache, c, k);
+        unlock(&LOCK);
     }
 }
 
@@ -551,53 +612,60 @@ pub unsafe extern "C" fn rt_alloc(size: u64, noscan: bool) -> *mut u8 {
 }
 
 unsafe extern "C" fn gc() {
-    sched::settle();
-    sched::lock();
-    rt_with_regs(collect_here);
-    sched::unlock();
+    // Programs expect runtime.GC to find what goroutines no longer use, even those that have only
+    // just been woken, since the oracle knows which variables are live. Here stacks are scanned
+    // conservatively, and a goroutine that was made ready keeps the frames it blocked in until it
+    // runs. So let them.
+    for _ in 0..100 {
+        if !proc::any_runnable() {
+            break;
+        }
+        proc::rt_gosched();
+    }
+    gc_start(|| true);
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_gc_percent(percent: i32) -> i32 {
-    sched::lock();
+    lock(&LOCK);
     let h = &mut *addr_of_mut!(HEAP);
     let old = h.percent as i32;
     h.percent = percent as i64;
     h.set_goal();
-    sched::unlock();
+    unlock(&LOCK);
     old
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_gc_limit(limit: usize) {
-    sched::lock();
+    lock(&LOCK);
     let h = &mut *addr_of_mut!(HEAP);
     h.limit = limit;
     h.set_goal();
-    sched::unlock();
+    unlock(&LOCK);
 }
 /// Returns all free memory to the system.
 #[no_mangle]
 pub unsafe extern "C" fn rt_gc_release() {
-    sched::lock();
+    lock(&LOCK);
     (*addr_of_mut!(HEAP)).release(0);
-    sched::unlock();
+    unlock(&LOCK);
 }
 
 /// Start and size of the heap object that contains `p`, or zeros.
 #[no_mangle]
 pub unsafe extern "C" fn rt_object(p: usize) -> Pair {
-    sched::lock();
+    lock(&LOCK);
     let h = &*addr_of!(HEAP);
     let r = h.find(p).map_or(Pair(0, 0), |(s, o)| Pair((*s).start + o * (*s).elem, (*s).elem));
-    sched::unlock();
+    unlock(&LOCK);
     r
 }
 /// Is `p` in an object without pointers?
 #[no_mangle]
 pub unsafe extern "C" fn rt_object_noscan(p: usize) -> bool {
-    sched::lock();
+    lock(&LOCK);
     let r = (*addr_of!(HEAP)).find(p).is_some_and(|(s, _)| (*s).noscan);
-    sched::unlock();
+    unlock(&LOCK);
     r
 }
 /// Is `p` in a Go variable that can contain pointers?
@@ -645,21 +713,19 @@ pub struct MemStats {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_memstats(m: *mut MemStats) {
-    sched::lock();
-    let (h, m) = (&*addr_of!(HEAP), &mut *m);
+    stop_the_world(|| memstats(&*addr_of!(HEAP), &mut *m));
+}
+unsafe fn memstats(h: &Heap, m: &mut MemStats) {
     m.by_size = h.counts;
     m.alloc = h.live as u64;
-    let mut g = sched::first_g();
-    while !g.is_null() {
-        // Running goroutines change these numbers meanwhile.
-        let cache = &*addr_of!((*g).cache);
+    for pp in proc::each_p() {
+        let cache = &(*pp).mcache;
         for s in cache.spans.iter().flatten().filter(|s| !s.is_null()) {
             m.alloc -= ((**s).free * (**s).elem) as u64;
         }
         for (all, n) in m.by_size.iter_mut().zip(&cache.counts) {
             all[0] += n;
         }
-        g = (*g).next;
     }
     m.total_alloc = h.large + m.by_size[1..].iter().zip(CLASSES).map(|(n, size)| n[0] * size as u64).sum::<u64>();
     m.sys = (h.used_pages * PAGE) as u64;
@@ -671,13 +737,12 @@ pub unsafe extern "C" fn rt_memstats(m: *mut MemStats) {
     m.next_gc = h.next_gc as u64;
     m.last_gc = if h.collections == 0 { 0 } else { h.pauses[(h.collections - 1) % 256][1] };
     m.pause_total = h.pause_total;
-    m.stacks = sched::rt_threads() as u64 * 16384;
+    m.stacks = proc::allglen() as u64 * 8192;
     m.num_gc = h.collections as u64;
     m.percent = h.percent;
     for i in 0..256 {
         [m.pause_ns[i], m.pause_end[i]] = h.pauses[i];
     }
-    sched::unlock();
 }
 
 // ---- finalizers, cleanups and weak pointers
@@ -748,7 +813,7 @@ unsafe fn free_special(link: *mut u32) {
 /// Fails if there is one already, except for cleanups.
 #[no_mangle]
 pub unsafe extern "C" fn rt_special_add(p: usize, kind: usize, payload: *mut u8) -> bool {
-    sched::lock();
+    lock(&LOCK);
     let unique = matches!(kind, FINALIZER | WEAK | BUBBLE);
     let ok = !unique || *find_special(p, kind, null_mut()) == 0;
     if ok {
@@ -766,28 +831,28 @@ pub unsafe extern "C" fn rt_special_add(p: usize, kind: usize, payload: *mut u8)
         *s = Special { ptr: p, kind, payload, next: *b };
         *b = i;
     }
-    sched::unlock();
+    unlock(&LOCK);
     ok
 }
 /// The payload of the entry, or null.
 #[no_mangle]
 pub unsafe extern "C" fn rt_special_get(p: usize, kind: usize) -> *mut u8 {
-    sched::lock();
+    lock(&LOCK);
     let i = *find_special(p, kind, null_mut());
     let r = if i == 0 { null_mut() } else { (*SPECIALS.add(i as usize - 1)).payload };
-    sched::unlock();
+    unlock(&LOCK);
     r
 }
 /// Removes the entry with this payload, or any if it is null.
 #[no_mangle]
 pub unsafe extern "C" fn rt_special_remove(p: usize, kind: usize, payload: *mut u8) -> bool {
-    sched::lock();
+    lock(&LOCK);
     let link = find_special(p, kind, payload);
     let found = *link != 0;
     if found {
         free_special(link);
     }
-    sched::unlock();
+    unlock(&LOCK);
     found
 }
 
@@ -795,24 +860,24 @@ pub unsafe extern "C" fn rt_special_remove(p: usize, kind: usize, payload: *mut 
 #[no_mangle]
 pub unsafe extern "C" fn rt_finalizer_next() -> *mut u8 {
     loop {
-        sched::lock();
+        lock(&LOCK);
         let f = FINALIZERS;
         FINALIZERS = null_mut();
         FINALIZERS_BUSY = !f.is_null();
         if !f.is_null() {
-            sched::unlock();
+            unlock(&LOCK);
             return f.cast();
         }
-        FINALIZER_G = sched::getg();
-        sched::park("finalizer wait");
+        FINALIZER_G = getg();
+        proc::goparkunlock(&LOCK, WAIT_FINALIZER);
     }
 }
 /// Have all finalizers found so far been run?
 #[no_mangle]
 pub unsafe extern "C" fn rt_finalizers_idle() -> bool {
-    sched::lock();
+    lock(&LOCK);
     let r = FINALIZERS.is_null() && !FINALIZERS_BUSY;
-    sched::unlock();
+    unlock(&LOCK);
     r
 }
 
