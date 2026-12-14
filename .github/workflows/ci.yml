@@ -17,6 +17,7 @@ jobs:
       - run: tools/build-oracle.sh
       - run: cargo build
       - run: cargo test --workspace
+      - run: set -o pipefail; for o in '' -O0; do target/debug/dyigo emit-llvm $o tests/diff/bigresults.go | tools/check-barriers.py; done
       - run: target/debug/dyigo-testdir --ratchet tests/expected-pass.txt
       - run: target/debug/dyigo-testdir --typesdata
       # A part of the packages in the list, for a few minutes.

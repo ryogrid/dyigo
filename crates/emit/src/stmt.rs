@@ -246,6 +246,9 @@ impl Emit {
                     return self.store_field(word, &v, p.ty);
                 }
                 let a = self.addr(p);
+                if self.store_resliced(p, e, &v, &a) {
+                    return;
+                }
                 let volatile = self.is_volatile(p);
                 self.store_volatile(p.ty, &v, &a, volatile);
             }
@@ -770,6 +773,37 @@ impl Emit {
         };
         self.set_dst(Some(ok), &received.unwrap_or("0".into()));
         self.set_dst(Some(chosen), &index);
+    }
+
+    /// For s = s[:n] and s = s[:n:m] in memory: stores only the length, and the capacity if it is given. The pointer stays
+    /// the same, so there is no barrier; the collector relies on this where it must not have one. Oracle: "We're
+    /// assigning a slicing operation back to its source" in ssagen/ssa.go.
+    fn store_resliced(&mut self, p: &Expr, e: &Expr, v: &str, a: &str) -> bool {
+        fn same(x: &Expr, y: &Expr) -> bool {
+            x.ty == y.ty
+                && match (&x.kind, &y.kind) {
+                    (ExprKind::Var(a), ExprKind::Var(b)) => a == b,
+                    (ExprKind::Global(a), ExprKind::Global(b)) => a == b,
+                    (ExprKind::Int(a), ExprKind::Int(b)) => a == b,
+                    (ExprKind::Field(a, i), ExprKind::Field(b, j)) => i == j && same(a, b),
+                    (ExprKind::Deref(a), ExprKind::Deref(b)) => same(a, b),
+                    (ExprKind::Index(a, i), ExprKind::Index(b, j)) => same(a, b) && same(i, j),
+                    _ => false,
+                }
+        }
+        let ExprKind::Slice(x, [low, _, max]) = &e.kind else { return false };
+        let from_start = low.as_ref().is_none_or(|l| matches!(&l.kind, ExprKind::Zero) || matches!(&l.kind, ExprKind::Int(n) if *n == 0.into()));
+        if !from_start || self.on_stack(a) || !same(p, x) {
+            return false;
+        }
+        let fields: &[u64] = if max.is_some() { &[1, 2] } else { &[1] };
+        let ll = self.llty(p.ty);
+        for i in fields {
+            let n = self.extract(&ll, v, *i as usize);
+            let at = self.offset(a, i * 8);
+            self.emit(&format!("store i64 {n}, ptr {at}, align 8"));
+        }
+        true
     }
 
     fn extend_slice(&mut self, dst: VarId, slice: &Expr, by: &Expr) {

@@ -691,6 +691,18 @@ pub unsafe fn fatal_all(msg: &str) -> ! {
     die()
 }
 
+/// Prints what g0 is doing.
+unsafe fn print_runtime_stack(g0: *mut G, pc: usize, trap: bool, fp: usize) {
+    let (mut out, mut stack) = (Out::stderr(), vec![]);
+    out.text.push_str("\nruntime stack:\n");
+    walk(g0, pc, trap, fp, |p| {
+        stack.push(p);
+        true
+    });
+    print_stack(&mut out, &stack, 0, 2, true);
+    out.flush();
+}
+
 /// Reports an error of the current goroutine found by this library.
 #[inline(never)]
 pub unsafe fn fatal(msg: &str) -> ! {
@@ -702,17 +714,10 @@ pub unsafe fn fatal(msg: &str) -> ! {
         crate::write_stderr(b"\n");
         if (*(*getg()).m).g0 == getg() {
             // The functions of this library are only shown if RUST_BACKTRACE is set.
-            let (mut out, mut stack) = (Out::stderr(), vec![]);
-            out.text.push_str("runtime stack:\n");
-            walk(getg(), 0, false, fp, |p| {
-                stack.push(p);
-                true
-            });
-            print_stack(&mut out, &stack, 0, 2, true);
+            print_runtime_stack(getg(), 0, false, fp);
             if std::env::var_os("RUST_BACKTRACE").is_some() {
-                let _ = writeln!(out.text, "{}", std::backtrace::Backtrace::force_capture());
+                crate::write_stderr(format!("{}\n", std::backtrace::Backtrace::force_capture()).as_bytes());
             }
-            out.flush();
         } else {
             print_current(&mut Out::stderr(), 0, level(), 0, false, fp);
         }
@@ -751,6 +756,8 @@ pub unsafe fn trace_signal(context: *const libc::ucontext_t) -> ! {
             me = g;
             crate::write_stderr(b"\n");
             print_current(&mut Out::stderr(), 0, 2, pc, true, regs[libc::REG_RBP as usize] as usize);
+        } else if !g.is_null() && g == (*(*g).m).g0 {
+            print_runtime_stack(g, pc, true, regs[libc::REG_RBP as usize] as usize);
         }
         // As for the oracle's signals that are not caused by the program (SIGQUIT).
         if me.is_null() || level() > 1 {

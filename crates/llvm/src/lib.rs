@@ -207,6 +207,7 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
             return Err(s);
         }
         if opt != OptLevel::None {
+            keep::drop_frame_barriers(module.get());
             late::change(ctx.get(), module.get());
             // Last, since it is about what is computed in loops in the end.
             keep::run(module.get(), ctx.get());
