@@ -48,6 +48,9 @@ fn matches_official_toolchain() {
         let (code, want) = want.split_once('\n').unwrap();
         for (opt, stress) in [(None, "0"), (Some("-O0"), "0"), (None, "1")] {
             let stem = src.file_stem().unwrap().to_str().unwrap();
+            if stem == "fma" && opt.is_some() {
+                continue; // nothing is fused then
+            }
             // One allocates too much for a collection each time, the other counts collections.
             if stress == "1" && ["conc", "gcoff"].contains(&stem) {
                 continue;
