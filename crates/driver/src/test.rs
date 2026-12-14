@@ -63,6 +63,7 @@ struct Outcome {
     passed: Vec<String>,
     /// Tests that were started.
     started: Vec<String>,
+    skipped: Vec<String>,
 }
 
 pub fn main(args: impl Iterator<Item = String>) {
@@ -287,6 +288,8 @@ impl Test {
                 r.started.extend(top_level(n));
             } else if let Some(n) = event.strip_prefix("--- PASS: ") {
                 r.passed.extend(top_level(n));
+            } else if let Some(n) = event.strip_prefix("--- SKIP: ") {
+                r.skipped.extend(top_level(n));
             }
             let e = event.trim_start();
             if self.verbose || !["=== ", "--- PASS", "--- SKIP"].iter().any(|p| e.starts_with(p)) {
@@ -301,7 +304,7 @@ impl Test {
         let lines = |f: fn(&Outcome) -> &Vec<String>| -> BTreeSet<String> {
             packages.iter().zip(results).flat_map(|(p, r)| f(r).iter().map(move |t| format!("{} {t}", p.0))).collect()
         };
-        let (passed, started) = (lines(|r| &r.passed), lines(|r| &r.started));
+        let (passed, started, skipped) = (lines(|r| &r.passed), lines(|r| &r.started), lines(|r| &r.skipped));
         let read = |p: &Path| -> BTreeSet<String> {
             match std::fs::read_to_string(p) {
                 Ok(s) => s.lines().map(Into::into).collect(),
@@ -315,6 +318,10 @@ impl Test {
             let listed = read(p);
             let lost: Vec<_> = listed.difference(&passed).filter(|l| tested.contains_key(l.split(' ').next().unwrap())).collect();
             let lost: Vec<_> = lost.into_iter().filter(|l| !self.partial || started.contains(*l)).collect();
+            // Some tests skip themselves for lack of privileges or tools. That is no
+            // regression, but has to be seen.
+            let (absent, lost): (Vec<_>, Vec<_>) = lost.into_iter().partition(|l| skipped.contains(*l));
+            absent.iter().for_each(|n| println!("skipped, though listed: {n}"));
             if lost.is_empty() {
                 println!("ratchet holds");
             } else {
