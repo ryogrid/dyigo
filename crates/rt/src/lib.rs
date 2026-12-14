@@ -1,5 +1,5 @@
-//! The dyigo runtime (design/04-runtime.md): a port of the scheduler of the official runtime, and a
-//! stop-the-world mark and sweep collector.
+//! The dyigo runtime (design/04-runtime.md): a port of the scheduler of the official runtime, and what its
+//! allocator and collector, which are compiled from Go, need of the system.
 //!
 //! Conventions: `rt_*` functions are called by generated code and by the Go part
 //! of the runtime, overlay/runtime. Go pointers must never be stored in Rust heap
@@ -53,29 +53,47 @@ pub struct Program {
 /// crates/lower/src/link.rs. They are defined in overlay/runtime.
 #[repr(C)]
 pub struct Hooks {
-    pub main: extern "C" fn(i32, *const *const u8, *const Code) -> !,
+    pub main: extern "C" fn(*const Code) -> !,
     pub error: extern "C" fn(i64, *const u8, usize) -> !,
     pub fatal_panic: extern "C" fn(*mut panic::Panic) -> !,
     pub sigpanic: extern "C" fn(u32, usize, usize, usize) -> !,
     /// Calls the function of a new goroutine.
     pub goexit: extern "C" fn(*const Code),
-    pub clear_pools: extern "C" fn(),
     /// (*timers).check(now): returns the time, when the next timer expires and whether any ran.
     pub check_timers: extern "C" fn(*mut u8, i64, *mut i64, *mut u64) -> i64,
     /// Moves timers from the second to the first.
     pub take_timers: extern "C" fn(*mut u8, *mut u8),
-    pub mrandinit: extern "C" fn(*mut runtime2::M),
-    pub semacquire: extern "C" fn(*mut u32),
-    pub semrelease: extern "C" fn(*mut u32),
     /// The goroutine changes between two statuses, and other activity starts (1) or ends (-1).
-    pub bubble_status: extern "C" fn(*mut u8, *mut runtime2::G, u32, u32),
+    pub bubble_status: extern "C" fn(*mut u8, *mut G, u32, u32),
     pub bubble_active: extern "C" fn(*mut u8, i64),
     pub cgocallback: extern "C" fn(cgo::CFunc, *mut libc::c_void, bool),
+    // See overlay/runtime/proc_gc_dyigo.go.
+    pub schedinit: extern "C" fn(i32, *const *const u8) -> i32,
+    pub minit: extern "C" fn(*mut M),
+    pub proc_init: extern "C" fn(*mut P, i32),
+    pub proc_destroy: extern "C" fn(*mut P),
+    pub procs_resized: extern "C" fn(i32, i32, i64),
+    pub acquirep: extern "C" fn(*mut P),
+    pub proc_idle: extern "C" fn(*mut P, i64, bool),
+    pub find_gc_worker: extern "C" fn(*mut P, i64) -> *mut G,
+    pub assign_gc_worker: extern "C" fn(*mut P, i64) -> bool,
+    pub should_schedule_worker: extern "C" fn(*mut P) -> bool,
+    pub need_idle_worker: extern "C" fn() -> bool,
+    pub idle_worker: extern "C" fn(*mut P) -> *mut G,
+    pub wake_finalizers: extern "C" fn(),
+    pub sysmon: extern "C" fn(i64) -> bool,
+    pub goroutine_ends: extern "C" fn(*mut G),
+    pub add_scannable: extern "C" fn(*mut P, i64),
+    pub wb_flush: extern "C" fn(),
 }
+use runtime2::{G, M, P};
 #[repr(C)]
 pub struct Root {
     pub ptr: *const u8,
     pub size: usize,
+    pub n: usize,
+    /// Which words of each of the n elements contain pointers.
+    pub mask: *const u8,
 }
 
 static mut PROGRAM: *const Program = std::ptr::null();
@@ -90,7 +108,6 @@ pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *co
     PROGRAM = p;
     ARGS = (argc, argv);
     os::checkfds();
-    gc::init();
     stack::init();
     signal::init();
     proc::run_main()

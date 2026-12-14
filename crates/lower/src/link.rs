@@ -19,12 +19,24 @@ const CALLED: &[&str] = &[
     "runtime.rtItab", "runtime.rtPanicWrap", "runtime.gopanic", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
     "runtime.nilinterhash", "runtime.makechan", "runtime.chansend1", "runtime.chanrecv1", "runtime.chanrecv2", "runtime.closechan",
     "runtime.chanlen", "runtime.chancap", "runtime.selectgo", "runtime.selectnbsend", "runtime.selectnbrecv", "runtime.block",
+    "runtime.newobject", "runtime.mallocgcTinySC2",
+    "runtime.mallocgcSmallScanNoHeaderSC1", "runtime.mallocgcSmallScanNoHeaderSC2", "runtime.mallocgcSmallScanNoHeaderSC3",
+    "runtime.mallocgcSmallScanNoHeaderSC4", "runtime.mallocgcSmallScanNoHeaderSC5", "runtime.mallocgcSmallScanNoHeaderSC6",
+    "runtime.mallocgcSmallScanNoHeaderSC7", "runtime.mallocgcSmallNoScanSC2", "runtime.mallocgcSmallNoScanSC3",
+    "runtime.mallocgcSmallNoScanSC4", "runtime.mallocgcSmallNoScanSC5", "runtime.mallocgcSmallNoScanSC6", "runtime.mallocgcSmallNoScanSC7",
+    "runtime.makeslice", "runtime.growslice", "runtime.typedslicecopy", "runtime.memclrHasPointers", "runtime.wbMove", "runtime.wbZero",
+    "runtime.concatstring2", "runtime.concatstring3", "runtime.concatstring4", "runtime.concatstring5", "runtime.concatstrings",
+    "runtime.convT16", "runtime.convT32", "runtime.convT64", "runtime.convTstring", "runtime.convTslice", "runtime.intstring",
+    "runtime.slicebytetostring", "runtime.slicerunetostring", "runtime.stringtoslicebyte", "runtime.stringtoslicerune",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
 const HOOKS: &[&str] = &[
-    "runtime.rtMain", "runtime.rtError", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtGoexit", "runtime.rtClearPools",
-    "runtime.rtCheckTimers", "runtime.rtTakeTimers", "runtime.mrandinit", "runtime.rtSemacquire", "runtime.rtSemrelease",
-    "runtime.rtBubbleStatus", "runtime.rtBubbleActive", "runtime.cgocallbackg",
+    "runtime.rtMain", "runtime.rtError", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtGoexit",
+    "runtime.rtCheckTimers", "runtime.rtTakeTimers", "runtime.rtBubbleStatus", "runtime.rtBubbleActive", "runtime.cgocallbackg",
+    "runtime.rtSchedinit", "runtime.rtMinit", "runtime.rtProcInit", "runtime.rtProcDestroy", "runtime.rtProcsResized", "runtime.rtAcquirep",
+    "runtime.rtProcIdle", "runtime.rtFindGCWorker", "runtime.rtAssignGCWorker", "runtime.rtShouldScheduleWorker", "runtime.rtNeedIdleWorker",
+    "runtime.rtIdleWorker", "runtime.rtWakeFinalizers", "runtime.rtSysmon", "runtime.rtGoroutineEnds", "runtime.rtAddScannable",
+    "runtime.wbBufFlush",
 ];
 
 /// Names that functions of overlay/runtime show in place of their own.

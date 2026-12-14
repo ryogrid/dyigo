@@ -14,7 +14,7 @@ const REGULAR_MEMORY: u8 = 1 << 3;
 const GC_MASK_ON_DEMAND: u8 = 1 << 4;
 const DIRECT_IFACE: u8 = 1 << 5;
 /// Larger pointer bitmaps are built at run time.
-const MAX_MASK_WORDS: u64 = 1 << 14;
+pub(crate) const MAX_MASK_WORDS: u64 = 1 << 14;
 
 fn off(sym: &str) -> String {
     if sym == "null" { "i32 0".into() } else { format!("i32 trunc (i64 ptrtoint (ptr {sym} to i64) to i32)") }
@@ -151,7 +151,7 @@ impl Emit {
     }
 
     /// Marks the pointer words of a value of type `t` at word `at`.
-    fn pointer_words(&self, t: Ty, at: u64, out: &mut Vec<u64>) {
+    pub(crate) fn pointer_words(&self, t: Ty, at: u64, out: &mut Vec<u64>) {
         let types = &self.p.types;
         match types.ukind(t) {
             Kind::Basic(Basic::String | Basic::UnsafePointer) | Kind::Slice(_) => out.push(at),
@@ -169,11 +169,12 @@ impl Emit {
                     }
                 }
             }
+            _ if !types.has_pointers(t) => {}
             _ => out.push(at),
         }
     }
     /// Size of the prefix of a value that can contain pointers.
-    fn ptr_bytes(&self, t: Ty) -> u64 {
+    pub(crate) fn ptr_bytes(&self, t: Ty) -> u64 {
         let types = &self.p.types;
         if !types.has_pointers(t) {
             return 0;

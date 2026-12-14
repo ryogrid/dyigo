@@ -37,6 +37,8 @@ pub const Grunning: u32 = 2;
 pub const Gsyscall: u32 = 3;
 pub const Gwaiting: u32 = 4;
 pub const Gdead: u32 = 6;
+/// Stopped itself for `suspendG`.
+pub const Gpreempted: u32 = 9;
 /// Belongs to an M for threads of C code that is not in use.
 pub const Gdeadextra: u32 = 10;
 pub const Gscan: u32 = 0x1000;
@@ -49,8 +51,6 @@ pub const Pdead: u32 = 4;
 
 // Some values of waitReason.
 pub const WAIT_IO: u8 = 2;
-pub const WAIT_FINALIZER: u8 = 10;
-pub const WAIT_STOPPING_THE_WORLD: u8 = 33;
 
 /// `G::stackguard0` if the goroutine is to be preempted. crates/emit/src/runtime.rs compares with it.
 pub const stackPreempt: usize = -1314isize as usize;
@@ -118,18 +118,29 @@ pub struct G {
     pub bubble: *mut u8,
     pub racectx: usize,
 
-    // ---- the rest is for this library only
-
+    // For the collector, see there.
+    pub gcscandone: bool,
+    pub in_mark_assist: bool,
+    _flags: [bool; 3],
+    _sig: [u32; 2],
     /// Not 0 in system calls: above it, the stack does not change.
     pub syscallsp: usize,
+    /// Address of the go statement.
+    pub gopc: usize,
+    pub startpc: usize,
+    pub gc_assist_bytes: i64,
+    _valgrind: usize,
+    /// What this goroutine has added to the size of stacks that the pacer expects.
+    pub scannable: usize,
+    _profile: [usize; 2],
+
+    // ---- the rest is for this library only
+
     pub syscallpc: usize,
     pub syscallbp: usize,
     /// rbx, r12 to r15 at that time.
     pub syscallregs: [usize; 5],
     pub parent_goid: u64,
-    /// Address of the go statement.
-    pub gopc: usize,
-    pub startpc: usize,
     /// Is not counted as a goroutine of the program (isSystemGoroutine).
     pub system: bool,
     /// Part of the stack that may be used without asking, see `stack::newstack`.
@@ -143,8 +154,6 @@ pub struct G {
     /// Handshake of `recover`, see panic.rs.
     pub armed: bool,
     pub callee: *const u8,
-    /// In `gc::gc_start`.
-    pub collecting: bool,
 }
 
 #[repr(C)]
@@ -183,13 +192,18 @@ pub struct M {
     pub cheaprand64: u64,
     pub chacha8: [u64; 38],
 
+    _gsignal: *mut G,
+    pub preempt_gen: AtomicU32,
+    pub alllink: *mut M,
+    /// mLockProfile, profStack and createstack of the Go part.
+    pub profile: [usize; 7 + 3 + 32],
+
     // ---- the rest is for this library only
 
     pub mstartfn: Option<unsafe extern "C" fn()>,
     /// Have the random numbers of the Go part been initialised?
     pub rand_init: bool,
     pub park: Note,
-    pub alllink: *mut M,
     pub schedlink: *mut M,
     pub syscalltick: u32,
     /// Stack pointer in `rt_mstart`, to end the thread.
@@ -232,6 +246,19 @@ pub struct P {
     pub sudogcache: Slice,
     pub sudogbuf: [*mut u8; 128],
     pub timers: Timers,
+    /// pinnerCache and nextGCMarkWorker. The collector scans the structure up to here.
+    _pointers: [*mut u8; 2],
+    /// The P has to run `Schedt::safe_point_fn` at the next safe point.
+    pub run_safe_point_fn: AtomicU32,
+    /// When it last entered the status Pgcstop.
+    pub gc_stop_time: i64,
+    pub goroutines_created: u64,
+    /// Type wbBuf: the write barrier buffer.
+    pub wb_next: usize,
+    pub wb_end: usize,
+    wb_buf: [usize; 512],
+    /// Used by Go code only: mcache, gcw and others.
+    go: [usize; GO_P],
 
     // ---- the rest is for this library only
 
@@ -251,8 +278,9 @@ pub struct P {
     pub runnext: AtomicPtr<G>,
     /// Goroutines that have ended.
     pub gfree: GList,
-    pub mcache: crate::gc::Cache,
 }
+/// Words for the fields of type p that only Go code uses.
+const GO_P: usize = 1400;
 
 #[repr(C)]
 pub struct Sysmontick {
@@ -269,6 +297,7 @@ pub struct GList {
     pub size: i32,
 }
 /// The same with access to the end.
+#[repr(C)]
 pub struct GQueue {
     pub head: *mut G,
     pub tail: *mut G,
@@ -276,14 +305,28 @@ pub struct GQueue {
 }
 
 /// The state of the scheduler. All fields that are not atomic need `lock`.
+#[repr(C)]
 pub struct Schedt {
+    // The first part is type schedt of overlay/runtime/runtime2_dyigo.go.
+    pub lock: Mutex,
+    pub gcwaiting: AtomicBool,
+    pub npidle: AtomicI32,
+    pub nmspinning: AtomicI32,
+    pub runq: GQueue,
+    /// Integral of GOMAXPROCS over the time up to `procresizetime`.
+    pub totaltime: i64,
+    pub procresizetime: i64,
+    /// Used by Go code only: idleTime and histograms.
+    pub go: [usize; GO_SCHED],
+
+    // ---- the rest is for this library only
+
     pub goidgen: AtomicU64,
     /// Time of the last network poll, 0 if somebody is polling now.
     pub lastpoll: AtomicI64,
     /// Until when that one sleeps.
     pub poll_until: AtomicI64,
     pub polling_net: AtomicI32,
-    pub lock: Mutex,
     /// Ms waiting for work.
     pub midle: *mut M,
     pub nmidle: i32,
@@ -298,10 +341,13 @@ pub struct Schedt {
     /// System goroutines.
     pub ngsys: AtomicI32,
     pub pidle: AtomicPtr<P>,
-    pub npidle: AtomicI32,
-    pub nmspinning: AtomicI32,
     pub needspinning: AtomicU32,
-    pub runq: GQueue,
+    /// Goroutines of the program do not run, only those of the runtime; `disabled` has those that could.
+    pub disable_user: bool,
+    pub disabled: GQueue,
+    pub goroutines_created: u64,
+    /// Goroutines in system calls without a P.
+    pub ngsyscall_no_p: AtomicI32,
     pub gfree_lock: Mutex,
     /// Goroutines that have ended, and those of them whose stack has no memory.
     pub gfree: GList,
@@ -310,35 +356,47 @@ pub struct Schedt {
     pub gfree_busy: i32,
     /// Ms whose thread has ended or is about to.
     pub freem: *mut M,
-    pub gcwaiting: AtomicBool,
     pub stopwait: i32,
     pub stopnote: Note,
+    /// For `for_each_p`.
+    pub safe_point_fn: *const Code,
+    pub safe_point_wait: i32,
+    pub safe_point_note: Note,
     pub sysmonwait: AtomicBool,
     pub sysmonnote: Note,
     /// GOMAXPROCS was set by the environment or by a call.
     pub custom_gomaxprocs: bool,
 }
 
+/// Words for the fields of type schedt that only Go code uses.
+pub const GO_SCHED: usize = 8192;
+
 macro_rules! offsets {
     ($t:ty: $($f:ident),*) => { [$(std::mem::offset_of!($t, $f)),*] };
 }
 /// Compares offsets of fields with those that Go code has, in the order of rtLayout in
-/// overlay/runtime/runtime2.go.
+/// overlay/runtime/runtime2_dyigo.go, and the sizes of what it uses of P and Schedt.
 #[no_mangle]
-pub unsafe extern "C" fn rt_check_layout(got: *const usize, n: usize) {
+pub unsafe extern "C" fn rt_check_layout(got: *const usize, n: usize, p_end: usize, sched_size: usize) {
     let want = [
         &offsets!(G: stackguard0, m, sched, param, atomicstatus, goid, schedlink, waitsince, waitreason, preempt, preempt_stop,
             paniconfault, active_stack_chans, parking_on_chan, coroexit, nocgocallback, fips_indicator, fips_only_bypass, dit_wanted,
-            lockedm, writebuf, waiting, labels, timer, sleep_when, select_done, coroarg, bubble, racectx, syscallsp)[..],
+            lockedm, writebuf, waiting, labels, timer, sleep_when, select_done, coroarg, bubble, racectx, gcscandone, in_mark_assist,
+            syscallsp, gopc, startpc, gc_assist_bytes, scannable, syscallpc)[..],
         &offsets!(M: g0, curg, p, nextp, oldp, id, mallocing, throwing, locks, dying, preemptoff, printlock, traceback, dit_enabled,
             incgo, isextra, spinning, ncgo, locked_ext, locked_int, lockedg, waitunlockf, waitlock, cheaprand, cheaprand64, chacha8,
-            mstartfn)[..],
-        &offsets!(P: id, status, link, m, sudogcache, sudogbuf, timers, schedtick)[..],
+            preempt_gen, alllink, mstartfn)[..],
+        &offsets!(P: id, status, link, m, sudogcache, sudogbuf, timers, _pointers, run_safe_point_fn, gc_stop_time, goroutines_created,
+            wb_next, go)[..],
         &offsets!(Timers: mu, heap, len, zombies, race_ctx, min_when_heap, min_when_modified)[..],
+        &offsets!(Schedt: lock, gcwaiting, npidle, nmspinning, runq, totaltime, procresizetime, go)[..],
     ]
     .concat();
     let got = std::slice::from_raw_parts(got, n);
-    if got != want {
-        crate::fatal(&format!("runtime: structures of crates/rt and overlay/runtime differ: {want:?} {got:?}"));
+    let room = std::mem::offset_of!(P, schedtick) >= p_end && std::mem::offset_of!(Schedt, goidgen) >= sched_size;
+    if got != want || !room {
+        let text = format!("runtime: structures of crates/rt and overlay/runtime differ: {want:?} {got:?}, end of p: {p_end}, size of schedt: {sched_size}\n");
+        crate::write_stderr(text.as_bytes());
+        libc::_exit(2);
     }
 }

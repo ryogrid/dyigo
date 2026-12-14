@@ -4,7 +4,7 @@
 use crate::asm::getg;
 use crate::proc;
 use crate::types::{Eface, Type};
-use crate::{gc, nil_dereference, program, Code};
+use crate::{nil_dereference, program, Code};
 use std::ptr::{addr_of, addr_of_mut, null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
@@ -65,11 +65,7 @@ pub unsafe extern "C" fn rt_frame_push(f: *mut DeferFrame) {
     (*g).frame = f;
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn rt_defer(f: *mut DeferFrame, thunk: Closure, direct: bool) {
-    rt_defer_in(gc::alloc_raw(size_of::<Defer>(), false).cast(), f, thunk, direct)
-}
-/// The same with a record in the frame of the function.
+/// `d` is a record in the frame of the function, or a new one on the heap.
 #[no_mangle]
 pub unsafe extern "C" fn rt_defer_in(d: *mut Defer, f: *mut DeferFrame, thunk: Closure, direct: bool) {
     *d = Defer { next: (*f).defers, thunk, direct };

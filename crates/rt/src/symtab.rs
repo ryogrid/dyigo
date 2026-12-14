@@ -329,7 +329,8 @@ std::arch::global_asm!(
     ".globl rt_traceback", "rt_traceback:", "mov r8, rbp", "mov r9, [rsp]", "jmp {traceback}",
     // The same for the `go` statement.
     ".globl rt_go", "rt_go:", "mov rsi, [rsp]", "jmp {go}",
-    callers = sym callers, traceback = sym traceback, go = sym proc::newproc,
+    ".globl rt_go_system", "rt_go_system:", "mov rsi, [rsp]", "jmp {go_system}",
+    callers = sym callers, traceback = sym traceback, go = sym proc::newproc, go_system = sym proc::newproc_system,
 );
 
 /// Fills `pcs` with the addresses of the callers after skipping `skip` of them;
@@ -366,26 +367,25 @@ unsafe fn collect_pcs(walk: impl FnOnce(&mut dyn FnMut(Physical) -> bool), mut s
 #[no_mangle]
 pub unsafe extern "C" fn rt_goroutine_profile(pcs: *mut usize, depth: usize, labels: *mut *mut u8, max: usize) -> usize {
     let (me, mut n) = (getg(), 0);
-    crate::gc::stop_the_world(|| {
-        let mut add = |g: *mut G| {
-            if n < max {
-                let to = pcs.add(n * depth);
-                let k = collect_pcs(|f| walk_other(g, f), 0, to, depth);
-                if k < depth {
-                    *to.add(k) = 0;
-                }
-                *labels.add(n) = (*g).labels;
+    let mut add = |g: *mut G| {
+        if n < max {
+            let to = pcs.add(n * depth);
+            let k = collect_pcs(|f| walk_other(g, f), 0, to, depth);
+            if k < depth {
+                *to.add(k) = 0;
             }
-            n += 1;
-        };
-        add(me);
-        proc::for_each_g(|g| {
-            if g != me && !(*g).system && !matches!(readgstatus(g), Gidle | Gdead | Gdeadextra) {
-                add(g);
-            }
-        });
+            crate::gc::shade((*g).labels);
+            *labels.add(n) = (*g).labels;
+        }
+        n += 1;
+    };
+    add(me);
+    proc::for_each_g(|g| {
+        if g != me && !(*g).system && !matches!(readgstatus(g), Gidle | Gdead | Gdeadextra) {
+            add(g);
+        }
     });
-    n
+        n
 }
 
 // ---- tracebacks
@@ -661,7 +661,8 @@ unsafe extern "C" fn traceback(buf: *mut u8, max: usize, skip: usize, mode: usiz
             proc::freezetheworld();
             systemstack(|| print_others(&mut out, me, mode & 0xff));
         } else {
-            crate::gc::stop_the_world(|| print_others(&mut out, me, mode & 0xff));
+            // The caller has stopped the world.
+            print_others(&mut out, me, mode & 0xff);
         }
     }
     out.n
@@ -747,7 +748,7 @@ pub unsafe fn trace_signal(context: *const libc::ucontext_t) -> ! {
     let pc = regs[libc::REG_RIP as usize] as usize;
     let g = getg();
     // Code of other libraries may hold the lock of malloc.
-    if level() > 0 && (g.is_null() || crate::gc::rt_is_static(pc) || g == (*(*g).m).g0 && !(*(*g).m).incgo) {
+    if level() > 0 && (g.is_null() || crate::gc::is_static(pc) || g == (*(*g).m).g0 && !(*(*g).m).incgo) {
         let mut me = null_mut();
         if !g.is_null() && g == (*(*g).m).curg {
             me = g;

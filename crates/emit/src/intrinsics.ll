@@ -196,23 +196,6 @@ define ptr @"sync/atomic.LoadPointer"(ptr nest %c, ptr %p) {
   ret ptr %v
 }
 
-define void @"sync/atomic.StorePointer"(ptr nest %c, ptr %p, ptr %v) {
-  store atomic volatile ptr %v, ptr %p seq_cst, align 8
-  ret void
-}
-
-define ptr @"sync/atomic.SwapPointer"(ptr nest %c, ptr %p, ptr %v) {
-  %o = atomicrmw volatile xchg ptr %p, ptr %v seq_cst
-  ret ptr %o
-}
-
-define i8 @"sync/atomic.CompareAndSwapPointer"(ptr nest %c, ptr %p, ptr %o, ptr %n) {
-  %r = cmpxchg volatile ptr %p, ptr %o, ptr %n seq_cst seq_cst
-  %k = extractvalue {ptr, i1} %r, 1
-  %b = zext i1 %k to i8
-  ret i8 %b
-}
-
 define i32 @"internal/runtime/atomic.Load"(ptr nest %c, ptr %p) {
   %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
@@ -581,10 +564,14 @@ define i64 @"internal/runtime/sys.GetCallerPC"(ptr nest %c) {
 }
 
 define void @"internal/runtime/sys.Prefetch"(ptr nest %c, i64 %p) {
+  %q = inttoptr i64 %p to ptr
+  call void @llvm.prefetch.p0(ptr %q, i32 0, i32 3, i32 1)
   ret void
 }
 
 define void @"internal/runtime/sys.PrefetchStreamed"(ptr nest %c, i64 %p) {
+  %q = inttoptr i64 %p to ptr
+  call void @llvm.prefetch.p0(ptr %q, i32 0, i32 0, i32 1)
   ret void
 }
 
@@ -639,5 +626,11 @@ define void @"runtime.entersyscall"(ptr nest %c) {
 
 define void @"runtime.entersyscallblock"(ptr nest %c) {
   call void @rt_entersyscallblock()
+  ret void
+}
+
+; Keeps stores in front of it from being moved behind later ones. The processor keeps them in order.
+define void @"runtime.publicationBarrier"(ptr nest %c) {
+  fence release
   ret void
 }

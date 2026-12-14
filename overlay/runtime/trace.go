@@ -12,6 +12,24 @@ func traceRelease(traceLocker)  {}
 func (traceLocker) ok() bool           { return false }
 func (traceLocker) GoSwitch(*g, bool) {}
 
+func (traceLocker) GCStart()                                         {}
+func (traceLocker) GCDone()                                          {}
+func (traceLocker) GCActive()                                        {}
+func (traceLocker) GCSweepStart()                                    {}
+func (traceLocker) GCSweepSpan(bytesSwept uintptr)                   {}
+func (traceLocker) GCSweepDone()                                     {}
+func (traceLocker) GCMarkAssistStart()                               {}
+func (traceLocker) GCMarkAssistDone()                                {}
+func (traceLocker) GoUnpark(gp *g, skip int)                         {}
+func (traceLocker) HeapAlloc(live uint64)                            {}
+func (traceLocker) HeapGoal()                                        {}
+func (traceLocker) HeapObjectAlloc(addr uintptr, typ *_type)         {}
+func (traceLocker) HeapObjectFree(addr uintptr)                      {}
+func (traceLocker) SpanAlloc(s *mspan)                               {}
+func (traceLocker) SpanFree(s *mspan)                                {}
+
+func traceAllocFreeEnabled() bool { return false }
+
 type traceBlockReason uint8
 
 // For gopark, which does not use them.

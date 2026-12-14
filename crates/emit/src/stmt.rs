@@ -206,7 +206,9 @@ impl Emit {
                     self.emit(&format!("call void @rt_defer_in(ptr {d}, ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
                     return;
                 }
-                self.emit(&format!("call void @rt_defer(ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
+                let record = self.p.types.mk(Kind::Array(3, Basic::UnsafePointer.ty()));
+                let d = self.new_object(record);
+                self.emit(&format!("call void @rt_defer_in(ptr {d}, ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
             }
             Stmt::DeferCallee(c) => {
                 let (code, ..) = self.callee(c);
@@ -214,7 +216,9 @@ impl Emit {
             }
             Stmt::Go(c) => {
                 let c = self.expr(c);
-                self.emit(&format!("call void @rt_go(ptr {})", null(&c)));
+                // Goroutines of the runtime do not count as those of the program (isSystemGoroutine).
+                let system = self.p.funcs[self.f.id as usize].symbol.starts_with("runtime.");
+                self.emit(&format!("call void @rt_go{}(ptr {})", if system { "_system" } else { "" }, null(&c)));
             }
             Stmt::Recover { dst, token } => {
                 let t = token.map_or("null".into(), |t| self.load_var(t));
@@ -323,7 +327,7 @@ impl Emit {
                     let (p, n) = self.parts(x.ty, &v);
                     let size = self.p.types.size_align(e).0;
                     let bytes = self.val(&format!("mul i64 {n}, {size}"));
-                    self.emit(&format!("call void @llvm.memset.p0.i64(ptr {p}, i8 0, i64 {bytes}, i1 false)"));
+                    self.clear_elements(e, &p, &bytes);
                 } else {
                     let rt = self.rtype(x.ty);
                     self.emit(&format!("call void @\"runtime.mapclear\"(ptr nest null, ptr {rt}, ptr {})", null(&v)));
@@ -338,10 +342,18 @@ impl Emit {
                 }
             }
             Stmt::Copy { dst, to, from } => {
-                let size = self.p.types.size_align(self.p.types.elem(to.ty)).0;
+                let el = self.p.types.elem(to.ty);
+                let size = self.p.types.size_align(el).0;
                 let (d, s) = (self.expr(to), self.expr(from));
                 let ((dp, dn), (sp, sn)) = (self.parts(to.ty, &d), self.parts(from.ty, &s));
-                let n = self.val(&format!("call i64 @rt_copy(ptr {dp}, i64 {dn}, ptr {sp}, i64 {sn}, i64 {size})"));
+                let n = if self.p.types.has_pointers(el) {
+                    self.typed_copy(el, &dp, &dn, &sp, &sn)
+                } else {
+                    let n = self.val(&format!("call i64 @llvm.smin.i64(i64 {dn}, i64 {sn})"));
+                    let bytes = self.val(&format!("mul i64 {n}, {size}"));
+                    self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {dp}, ptr {sp}, i64 {bytes}, i1 false)"));
+                    n
+                };
                 self.set_dst(*dst, &n);
             }
             Stmt::MapIterInit { it, map } => {
@@ -443,10 +455,10 @@ impl Emit {
         // In the frame: an array of the constant size, or a small one for small sizes.
         let fixed = c.parse::<u64>().ok();
         let room = fixed.unwrap_or(MAX_VARIABLE / size.max(1));
+        let call = format!("call ptr @\"runtime.makeslice\"(ptr nest null, ptr {rt}, i64 {n}, i64 {c})");
         if mem != Storage::Stack || room == 0 {
-            let out = self.alloca(t);
-            self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {c})"));
-            return self.take_slice(t, &out);
+            let p = self.val(&call);
+            return self.aggregate(SLICE, &[("ptr", &p), ("i64", n), ("i64", c)]);
         }
         let array = self.p.types.mk(Kind::Array(room as i64, el));
         let (stack, heap, done) = (self.new_label("stack"), self.new_label("heap"), self.new_label("done"));
@@ -461,14 +473,12 @@ impl Emit {
         let from = self.f.block.clone();
         self.br(&done);
         self.label(&heap);
-        let out = self.alloca(t);
-        self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {c})"));
+        let q = self.val(&call);
         let q = if fixed.is_some() {
             self.term("unreachable"); // it has panicked
             None
         } else {
-            let v = self.take_slice(t, &out);
-            Some(self.extract(SLICE, &v, 0))
+            Some(q)
         };
         self.label(&done);
         let p = match q {
@@ -564,15 +574,17 @@ impl Emit {
             self.br(&ok);
             self.label(&heap);
         }
-        let new = self.val(&format!("call {{ptr, i64}} @rt_growslice(ptr {base}, i64 {len}, i64 {cap}, ptr {rt}, i64 {extra})"));
-        let (p, c) = (self.extract("{ptr, i64}", &new, 0), self.extract("{ptr, i64}", &new, 1));
+        let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {extra}, ptr {rt})"));
+        let (p, c) = (self.extract(SLICE, &new, 0), self.extract(SLICE, &new, 2));
         self.emit(&format!("store ptr {p}, ptr {ptr_slot}"));
         self.emit(&format!("store i64 {c}, ptr {cap_slot}"));
         self.label(&ok);
         let p = self.val(&format!("load ptr, ptr {ptr_slot}"));
         let off = self.val(&format!("mul i64 {len}, {size}"));
         let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
-        if let Some(src) = src {
+        if let Some(src) = src.as_ref().filter(|_| self.p.types.has_pointers(el)) {
+            self.typed_copy(el, &to, &extra, src, &extra);
+        } else if let Some(src) = src {
             let n = self.val(&format!("mul i64 {extra}, {size}"));
             self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {to}, ptr {src}, i64 {n}, i1 false)"));
         }
@@ -668,8 +680,7 @@ impl Emit {
         let c = self.val(&format!("icmp slt i64 {n}, 0"));
         self.cond_br(&c, &bad, &good);
         self.label(&bad);
-        let out = self.alloca(t);
-        self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {n})"));
+        self.val(&format!("call ptr @\"runtime.makeslice\"(ptr nest null, ptr {rt}, i64 {n}, i64 {n})"));
         self.term("unreachable"); // it has panicked
         self.label(&good);
         let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
@@ -679,15 +690,15 @@ impl Emit {
         let from = self.f.block.clone();
         self.cond_br(&c, &grow, &ok);
         self.label(&grow);
-        let new = self.val(&format!("call {{ptr, i64}} @rt_growslice(ptr {base}, i64 {len}, i64 {cap}, ptr {rt}, i64 {n})"));
-        let (p1, c1) = (self.extract("{ptr, i64}", &new, 0), self.extract("{ptr, i64}", &new, 1));
+        let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {n}, ptr {rt})"));
+        let (p1, c1) = (self.extract(SLICE, &new, 0), self.extract(SLICE, &new, 2));
         self.label(&ok);
         let p = self.val(&format!("phi ptr [{base}, %{from}], [{p1}, %{grow}]"));
         let cap = self.val(&format!("phi i64 [{cap}, %{from}], [{c1}, %{grow}]"));
         let off = self.val(&format!("mul i64 {len}, {size}"));
         let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
         let bytes = self.val(&format!("mul i64 {n}, {size}"));
-        self.emit(&format!("call void @llvm.memset.p0.i64(ptr {to}, i8 0, i64 {bytes}, i1 false)"));
+        self.clear_elements(el, &to, &bytes);
         let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
         self.set_dst(Some(dst), &v);
     }

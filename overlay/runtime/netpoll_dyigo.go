@@ -40,7 +40,3 @@ const (
 )
 
 func read(fd int32, p unsafe.Pointer, n int32) int32 { return rt_read(fd, p, n) }
-
-// makeArg converts pd to an interface. Interfaces hold pointers to types that are not in
-// the heap like any other pointer here.
-func (pd *pollDesc) makeArg() (i any) { return pd }

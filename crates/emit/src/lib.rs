@@ -3,6 +3,7 @@
 //! Values of "big" types are represented by a pointer to memory that is never
 //! modified afterwards; all other values are SSA operands.
 
+mod barrier;
 mod calls;
 mod data;
 mod expr;
@@ -41,6 +42,8 @@ struct FuncState {
     block: String,
     terminated: bool,
     vars: HashMap<VarId, Loc>,
+    /// Addresses in the frame of the function, besides those of allocas.
+    in_frame: HashSet<String>,
     has_frame: bool,
     kept: HashSet<String>,
     /// Slices with an array in the frame for their first elements.
@@ -126,7 +129,7 @@ impl Emit {
             let kind = if g.symbol == "runtime.staticuint64s" { "constant " } else { "global " };
             self.define(&name, kind, &format!("{ll} {init}, align {align}"));
             if self.p.types.has_pointers(g.ty) && size > 0 {
-                roots.push(format!("{{ptr, i64}} {{ptr {name}, i64 {size}}}"));
+                roots.push(self.root(&name, g.ty));
             }
         }
         self.p.globals = globals;
@@ -147,7 +150,7 @@ impl Emit {
         self.reflect_calls();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
-        self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
+        self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64, i64, ptr}}] [{}]", roots.join(", ")));
         self.define("@go.itabs", "constant ", &format!("[{} x ptr] [{}]", itabs.len(), itabs.join(", ")));
         let hooks: Vec<_> = self.p.hooks.clone().into_iter().map(|f| format!("ptr {}", self.symbol(f))).collect();
         let start = self.static_closure(self.p.start);
@@ -167,6 +170,21 @@ impl Emit {
         self.defs.insert("rt_type_hash".into(), units::Def::plain("data", runtime::TYPE_HASH.0, runtime::TYPE_HASH.1));
         let main = "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n";
         self.defs.insert("main".into(), units::Def::plain("data", main, "declare i32 @main(i32, ptr)\n"));
+    }
+
+    /// struct Root of crates/rt for a variable: address, size and number of elements, pointers of each.
+    fn root(&mut self, name: &str, mut t: Ty) -> String {
+        let mut n = 1;
+        while let Kind::Array(k, e) = *self.p.types.ukind(t) {
+            (n, t) = (n * k, e);
+        }
+        let mut words = vec![];
+        self.pointer_words(t, 0, &mut words);
+        let size = self.p.types.size_align(t).0;
+        let mut bits = vec![0u8; (size as usize / 8).div_ceil(8)];
+        words.iter().for_each(|w| bits[*w as usize / 8] |= 1 << (w % 8));
+        let mask = self.bytes(&bits);
+        format!("{{ptr, i64, i64, ptr}} {{ptr {name}, i64 {size}, i64 {n}, ptr {mask}}}")
     }
 
     fn symbol(&self, f: FuncId) -> String {
@@ -247,7 +265,10 @@ impl Emit {
         // The frame of a function that enters a system call is looked at during that.
         let noinline = f.noinline || s.body.contains("@\"runtime.entersyscall");
         let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
-        let (attributes, gc) = if f.nosplit { (ATTRS.replace(" \"split-stack\"", ""), "") } else { (ATTRS.to_string(), GC) };
+        let attributes = if f.nosplit { ATTRS.replace(" \"split-stack\"", "") } else { ATTRS.to_string() };
+        // As in the oracle, loops of the runtime are not preempted: it relies on that (isAsyncSafePoint).
+        let runtime = f.package == "runtime" || f.package.starts_with("internal/runtime/");
+        let gc = if f.nosplit || runtime { "" } else { GC };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
             "define hidden {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
@@ -367,7 +388,20 @@ impl Emit {
         let (offs, size) = self.closure_layout(&captures);
         let p = match mem {
             Storage::Stack => self.alloca_ll(&format!("[{size} x i8]"), 8),
-            _ => self.val(&format!("call ptr @rt_alloc(i64 {size}, i8 zeroext 0)")),
+            _ => {
+                let mut words = vec![];
+                for (v, off) in captures.iter().zip(&offs) {
+                    let x = &self.p.vars[*v as usize];
+                    if x.by_ref() {
+                        words.push(off / 8);
+                    } else if self.p.types.has_pointers(x.ty) {
+                        self.pointer_words(x.ty, off / 8, &mut words);
+                    }
+                }
+                let ptr_bytes = words.last().map_or(0, |w| (w + 1) * 8);
+                let rt = self.gc_type(size.next_multiple_of(8), ptr_bytes, &words);
+                self.allocate(size.next_multiple_of(8), &rt, ptr_bytes > 0)
+            }
         };
         let code = self.symbol(f);
         self.emit(&format!("store ptr {code}, ptr {p}"));
@@ -376,10 +410,10 @@ impl Emit {
             let x = self.p.vars[*v as usize].clone();
             if x.by_ref() {
                 let b = self.var_addr(*v).0;
-                self.emit(&format!("store ptr {b}, ptr {a}"));
+                self.store_new(Basic::UnsafePointer.ty(), &b, &a);
             } else {
                 let x1 = self.load_var(*v);
-                self.store(x.ty, &x1, &a);
+                self.store_new(x.ty, &x1, &a);
             }
         }
         p
@@ -431,7 +465,7 @@ impl Emit {
         match self.loc(v) {
             Loc::Boxed(slot) => {
                 let p = self.new_object(t);
-                self.store(t, val, &p);
+                self.store_new(t, val, &p);
                 let volatile = if self.f.kept.contains(&slot) { "volatile " } else { "" };
                 self.emit(&format!("store {volatile}ptr {p}, ptr {slot}"));
             }
@@ -607,7 +641,12 @@ impl Emit {
         self.alloca_ll(&ll, a)
     }
     fn offset(&mut self, p: &str, off: u64) -> String {
-        if off == 0 { p.to_string() } else { self.val(&format!("getelementptr i8, ptr {p}, i64 {off}")) }
+        if off == 0 {
+            return p.to_string();
+        }
+        let a = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
+        self.derive(p, &a);
+        a
     }
     fn nil_check(&mut self, p: &str) {
         if p.starts_with('@') {
@@ -617,12 +656,6 @@ impl Emit {
         let c = self.val(&format!("icmp eq ptr {p}, null"));
         self.check(&c, "@rt_panic_nil(ptr nest null)");
     }
-    /// Allocates a zeroed object of type `t` on the heap.
-    fn new_object(&mut self, t: Ty) -> String {
-        let (size, noscan) = (self.p.types.size_align(t).0, !self.p.types.has_pointers(t));
-        self.val(&format!("call ptr @rt_alloc(i64 {size}, i8 zeroext {})", noscan as u8))
-    }
-
     /// A zeroed object of type `t`.
     fn object(&mut self, t: Ty, mem: Storage) -> String {
         let (size, align) = self.p.types.size_align(t);
@@ -706,35 +739,10 @@ impl Emit {
         let align = self.p.types.size_align(t).1;
         self.val(&format!("load {ll}, ptr {p}, align {align}"))
     }
-    /// Loads a slice that a runtime function left at `p`, and clears the pointer there: the
-    /// collector would see it as long as this function runs.
-    fn take_slice(&mut self, t: Ty, p: &str) -> String {
-        let v = self.load(t, p);
-        self.emit(&format!("store volatile ptr null, ptr {p}, align 8"));
-        v
-    }
-    /// Every pointer store of generated code goes through here (write barriers, M6).
-    fn store(&mut self, t: Ty, v: &str, p: &str) {
-        self.store_volatile(t, v, p, false)
-    }
-    fn store_volatile(&mut self, t: Ty, v: &str, p: &str, volatile: bool) {
-        let (size, align) = self.p.types.size_align(t);
-        if size == 0 {
-            return;
-        }
-        if self.big(t) {
-            self.emit(&format!(
-                "call void @llvm.memmove.p0.p0.i64(ptr align {align} {p}, ptr {v}, i64 {size}, i1 {volatile})"
-            ));
-            return;
-        }
-        let ll = self.llty(t);
-        self.emit(&format!("store {}{ll} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }));
-    }
     fn to_first_class(&mut self, t: Ty, v: &str) -> String {
         if self.by_address(t) && !self.huge(t) {
             let p = self.new_object(t);
-            self.store(t, v, &p);
+            self.store_new(t, v, &p);
             return p;
         }
         if self.big(t) && !self.huge(t) {

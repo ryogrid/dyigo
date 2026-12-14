@@ -88,16 +88,6 @@ pub extern "C" fn rt_spin(n: u32) {
     (0..n).for_each(|_| std::hint::spin_loop());
 }
 
-/// Memory that is never freed and not scanned by the collector.
-#[no_mangle]
-pub unsafe extern "C" fn rt_persistentalloc(size: usize, align: usize) -> *mut u8 {
-    let mut p = null_mut();
-    if libc::posix_memalign(&mut p, align.max(8), size) != 0 {
-        crate::fatal("runtime: cannot allocate memory");
-    }
-    libc::memset(p, 0, size);
-    p.cast()
-}
 #[no_mangle]
 pub extern "C" fn rt_itabs() -> Pair {
     let p = crate::program();
