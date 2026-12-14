@@ -3,7 +3,6 @@
 
 mod errorcheck;
 mod recipe;
-mod regex;
 mod run;
 mod typesdata;
 

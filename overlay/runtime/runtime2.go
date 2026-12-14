@@ -58,6 +58,7 @@ type g struct {
 	preempt        bool
 	stackguard0    uintptr
 	bubble         *synctestBubble
+	nocgocallback  bool
 	self           m
 }
 
@@ -175,8 +176,6 @@ func cgoCheckPtrWrite(dst *unsafe.Pointer, src unsafe.Pointer)                {}
 func addb(p *byte, n uintptr) *byte {
 	return (*byte)(unsafe.Pointer(uintptr(unsafe.Pointer(p)) + n))
 }
-
-var cgoAlwaysFalse bool
 
 type notInHeap struct{}
 

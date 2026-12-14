@@ -3,11 +3,11 @@
 //! Every package is compiled by a process of its own (`-one`), which frees its
 //! memory and lets packages be compiled in parallel.
 
-use crate::{fail, Options, TempDir};
+use crate::{fail, quit, Options, TempDir};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -134,13 +134,13 @@ pub fn main(args: impl Iterator<Item = String>) {
     drop(t);
     // Known failures do not matter to the ratchet.
     if !holds || !ok && !ratchet {
-        exit(1);
+        quit(1);
     }
 }
 
 fn usage(msg: &str) -> ! {
     eprintln!("dyigo: {msg}\n{USAGE}");
-    exit(2)
+    quit(2)
 }
 
 impl Test {

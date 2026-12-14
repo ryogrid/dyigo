@@ -6,6 +6,7 @@
 //!   originals;
 //! - a line "p: rules" in overlay/MANIFEST applies: "only a.go b.go" keeps
 //!   just these originals, "noarch" selects files as for an unknown architecture,
+//!   "cgo" permits files that import "C",
 //!   "string x f" declares a constant x with the contents of the file f of the
 //!   distribution, in place of a file that is generated when that is built.
 
@@ -16,6 +17,7 @@ use std::path::Path;
 #[derive(Clone, Default)]
 pub struct Rule {
     pub noarch: bool,
+    pub cgo: bool,
     /// The name of a constant and the file with its value.
     pub string: Option<(String, String)>,
     pub only: Option<Vec<String>>,
@@ -35,6 +37,7 @@ impl Rules {
             while let Some(w) = words.next() {
                 match (w, &mut rule.only) {
                     ("noarch", None) => rule.noarch = true,
+                    ("cgo", None) => rule.cgo = true,
                     ("string", None) => rule.string = words.next().zip(words.next()).map(|(x, f)| (x.into(), f.into())),
                     ("only", None) => rule.only = Some(vec![]),
                     (f, Some(v)) => v.push(f.into()),

@@ -285,7 +285,7 @@ impl Emit {
             }
             // Like gc, all zero-size objects share one address.
             ExprKind::Global(_) if self.p.types.size_align(e.ty).0 == 0 => "@rt_zerobase".into(),
-            ExprKind::Global(g) => global_name(&self.p.globals[*g as usize].symbol),
+            ExprKind::Global(g) => global_name(&self.p.globals[*g as usize]),
             ExprKind::Deref(x) => {
                 let p = self.expr(x);
                 self.nil_check(&p);

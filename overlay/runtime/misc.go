@@ -24,8 +24,6 @@ func rt_fcntl(fd, cmd, arg int32) (r, errno int)
 //go:linkname godebug_registerMetric internal/godebug.registerMetric
 func godebug_registerMetric(name string, read func() uint64) {}
 
-func setenv_c(k, v string)            {}
-func unsetenv_c(k string)             {}
 func inUserArenaChunk(p uintptr) bool { return false }
 
 //go:linkname secret_count runtime/secret.count
@@ -59,51 +57,4 @@ var staticuint64s = [256]uint64{
 	0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf,
 	0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec, 0xed, 0xee, 0xef,
 	0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff,
-}
-
-// A Pinner is a set of Go objects each pinned to a fixed location in
-// memory. Objects do not move, so this only keeps them reachable.
-type Pinner struct {
-	refs []any
-}
-
-// Pin pins a Go object, preventing it from being moved or freed by the garbage
-// collector until the [Pinner.Unpin] method has been called.
-func (p *Pinner) Pin(pointer any) {
-	e := efaceOf(&pointer)
-	if e._type == nil {
-		panic(errorString("runtime.Pinner: argument is nil"))
-	}
-	if k := e._type.Kind(); k != 22 && k != 26 {
-		panic(errorString("runtime.Pinner: argument is not a pointer: " + toRType(e._type).string()))
-	}
-	l := &pinned
-	lock(&l.lock)
-	if l.n == nil {
-		l.n = make(map[unsafe.Pointer]int)
-	}
-	if base, _ := rt_object(e.data); base != 0 {
-		l.n[e.data]++
-		p.refs = append(p.refs, pointer)
-	}
-	unlock(&l.lock)
-}
-
-// Unpin unpins all pinned objects of the [Pinner].
-func (p *Pinner) Unpin() {
-	l := &pinned
-	lock(&l.lock)
-	for _, r := range p.refs {
-		q := efaceOf(&r).data
-		if l.n[q]--; l.n[q] == 0 {
-			delete(l.n, q)
-		}
-	}
-	unlock(&l.lock)
-	p.refs = nil
-}
-
-var pinned struct {
-	lock mutex
-	n    map[unsafe.Pointer]int
 }

@@ -2,11 +2,12 @@
 
 mod test;
 
-use dyigo_load::{Loader, Source};
+use dyigo_load::{cgo, Loader, Source};
 use dyigo_syntax::{Error, SourceMap};
 use dyigo_types2::{Checker, Config};
 use std::path::{Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::Command;
+use std::sync::OnceLock;
 
 const USAGE: &str = "usage: dyigo <command> [flags] files.go | directory
 
@@ -22,7 +23,10 @@ flags:
   -o file              output file (build)
   -lang=go1.N          language version
   -tags=a,b            additional build tags
-  -I path=dir|a.go,..  where to find the package of an import path";
+  -I path=dir|a.go,..  where to find the package of an import path
+
+Packages outside of the standard library may import \"C\", unless CGO_ENABLED=0. The
+environment variables of cmd/go for this (CC, CGO_CFLAGS, ...) have their meaning.";
 
 #[derive(Clone)]
 struct Options {
@@ -58,17 +62,29 @@ fn flag(o: &mut Options, f: &str) -> bool {
     true
 }
 
+/// Output of cgo, which exists only if a package needed it.
+static CGO_WORK: OnceLock<PathBuf> = OnceLock::new();
+
+/// Ends the process and removes what it leaves behind.
+fn quit(status: i32) -> ! {
+    if let Some(d) = CGO_WORK.get() {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    std::process::exit(status)
+}
+
 fn fail(msg: impl std::fmt::Display) -> ! {
     eprintln!("dyigo: {msg}");
-    exit(1)
+    quit(1)
 }
 
 fn main() {
     // Deeply nested programs need more than the default stack.
     let t = std::thread::Builder::new().stack_size(1 << 30).spawn(run).unwrap_or_else(|e| fail(e));
     if t.join().is_err() {
-        exit(2); // the panic message has been printed
+        quit(2); // the panic message has been printed
     }
+    quit(0)
 }
 
 fn run() {
@@ -98,14 +114,14 @@ fn run() {
     }
     if o.files.is_empty() && o.dir.is_none() {
         eprintln!("{USAGE}");
-        exit(2);
+        quit(2);
     }
     match cmd.as_str() {
         "check" => {
             check(&o, false);
         }
         "emit-llvm" => {
-            for m in front_end(&o) {
+            for m in front_end(&o).0 {
                 println!("; module {}", m.name);
                 match dyigo_llvm::compile(&m.name, &m.ir, o.opt, None, true) {
                     Ok(t) => print!("{}", t.unwrap()),
@@ -127,7 +143,7 @@ fn run() {
                 Some(0) => {}
                 Some(c) => {
                     eprintln!("exit status {c}");
-                    exit(1)
+                    quit(1)
                 }
                 None => fail(status),
             }
@@ -138,7 +154,7 @@ fn run() {
 
 fn report(map: &SourceMap, errs: Vec<Error>) -> ! {
     print_errors(map, errs);
-    exit(1)
+    quit(1)
 }
 
 fn print_errors(map: &SourceMap, mut errs: Vec<Error>) {
@@ -178,6 +194,15 @@ fn loader(o: &Options) -> Loader {
     for t in &o.tags {
         l.tags.set(t, true);
     }
+    if std::env::var_os("CGO_ENABLED").is_none_or(|v| v != "0") {
+        let tool = std::env::var_os("DYIGO_CGO").map(PathBuf::from).unwrap_or_else(|| {
+            let tool = "pkg/tool/linux_amd64/cgo";
+            let own = goroot().join(tool);
+            if own.exists() { own } else { Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/oracle").join(tool) }
+        });
+        let work = CGO_WORK.get_or_init(|| temp_name("dyigo-cgo")).clone();
+        l.cgo = Some(cgo::Cgo { tool, work });
+    }
     l.extra.extend(o.extra.iter().cloned());
     if let Some(d) = o.dir.as_deref().or(o.test.as_ref().map(|_| Path::new("."))) {
         let d = d.canonicalize().unwrap_or_else(|e| fail(e));
@@ -192,23 +217,23 @@ fn loader(o: &Options) -> Loader {
 fn load_test(l: &mut Loader, path: &str) -> dyigo_load::Program {
     let mut program = match l.load_test(path) {
         Ok(Some(p)) => p,
-        Ok(None) => exit(test::NO_TEST_FILES),
+        Ok(None) => quit(test::NO_TEST_FILES),
         Err(e) => {
             eprintln!("dyigo: {e}");
-            exit(test::SETUP_FAILED)
+            quit(test::SETUP_FAILED)
         }
     };
     let mut errs = std::mem::take(&mut program.import_errors);
     if !errs.is_empty() {
         errs.append(&mut program.syntax_errors);
         print_errors(&l.source_map.borrow(), errs);
-        exit(test::SETUP_FAILED)
+        quit(test::SETUP_FAILED)
     }
     program
 }
 
 /// Loads and checks the program. `build` if code is to be generated.
-fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
+fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<cgo::Build>) {
     let mut l = loader(o);
     let mut program = match (&o.test, &o.dir) {
         (Some(path), _) => load_test(&mut l, path),
@@ -238,6 +263,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     let mut out = vec![];
     let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
     // Errors found by the parser end the compilation after the type checker.
+    let builds = program.packages.iter_mut().filter_map(|p| p.cgo.take()).collect();
     let (clean, count) = (errs.is_empty(), program.packages.len());
     for (i, p) in program.packages.into_iter().enumerate() {
         c.conf.go_version = p.go_version.clone();
@@ -297,11 +323,11 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
             report(&map.borrow(), vec![Error { pos, msg: "function main is undeclared in the main package".into() }]);
         }
     }
-    (c, out)
+    (c, out, builds)
 }
 
-fn front_end(o: &Options) -> Vec<dyigo_emit::Module> {
-    let (mut c, pkgs) = check(o, true);
+fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
+    let (mut c, pkgs, builds) = check(o, true);
     match dyigo_lower::lower(&mut c, &pkgs, &dyigo_emit::intrinsic_names()) {
         Ok(mut p) => {
             // cmd/link does this in the oracle.
@@ -309,17 +335,22 @@ fn front_end(o: &Options) -> Vec<dyigo_emit::Module> {
                 let root = goroot().canonicalize().unwrap_or_else(|e| fail(e));
                 g.init = dyigo_tir::Data::Str(root.into_os_string().into_encoded_bytes());
             }
-            dyigo_emit::emit(p, c.source.clone())
+            (dyigo_emit::emit(p, c.source.clone()), builds)
         }
         Err(e) => report(&c.source.borrow(), e),
     }
 }
 
+/// A name in the directory for temporary files that nothing else uses.
+fn temp_name(prefix: &str) -> PathBuf {
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()))
+}
+
 struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> TempDir {
-        let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
-        let d = std::env::temp_dir().join(format!("dyigo-{}-{nanos}", std::process::id()));
+        let d = temp_name("dyigo");
         std::fs::create_dir(&d).unwrap_or_else(|e| fail(e));
         TempDir(d)
     }
@@ -396,61 +427,77 @@ fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path)
     Ok(out)
 }
 
+/// Calls `f` for all items in several threads. Returns its results in their order.
+fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> Result<R, String> + Sync) -> Result<Vec<R>, String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results = std::sync::Mutex::new(vec![]);
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get()).min(items.len());
+    std::thread::scope(|s| {
+        for _ in 0..jobs {
+            let work = || loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(x) = items.get(i) else { break };
+                let r = f(x);
+                results.lock().unwrap().push((i, r));
+            };
+            // LLVM recurses deeply on large functions.
+            std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, work).unwrap_or_else(|e| fail(e));
+        }
+    });
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|r| r.0);
+    results.into_iter().map(|r| r.1).collect()
+}
+
 fn build(o: &Options, out: &Path) {
-    let modules = front_end(o);
+    let (modules, builds) = front_end(o);
     let dir = TempDir::new();
+    if let Err(e) = link(o, &modules, &builds, out, &dir.0) {
+        drop(dir);
+        fail(e);
+    }
+}
+
+/// Generates code and puts the program together.
+fn link(o: &Options, modules: &[dyigo_emit::Module], builds: &[cgo::Build], out: &Path, dir: &Path) -> Result<(), String> {
     let cache = cache_dir();
     if let Some(c) = &cache {
         prune_cache(c);
     }
-    // Compile in parallel, the largest modules first.
+    // The largest modules first.
     let mut order: Vec<_> = modules.iter().collect();
     order.sort_by_key(|m| std::cmp::Reverse(m.ir.len()));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let results = std::sync::Mutex::new(vec![]);
-    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get()).min(order.len());
-    std::thread::scope(|s| {
-        for _ in 0..jobs {
-            // LLVM recurses deeply on large functions.
-            let work = || {
-                while let Some(m) = order.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    let r = object(o, m, cache.as_deref(), &dir.0);
-                    results.lock().unwrap().push(r);
-                }
-            };
-            std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, work).unwrap_or_else(|e| fail(e));
-        }
-    });
-    let mut objs = vec![];
-    for r in results.into_inner().unwrap() {
-        match r {
-            Ok(p) => objs.push(p),
-            Err(e) => {
-                drop(dir);
-                fail(e);
-            }
-        }
-    }
+    let mut objs = parallel(&order, |m| object(o, m, cache.as_deref(), dir))?;
     objs.sort();
+    let foreign = builds.iter().map(|b| b.compile()).collect::<Result<Vec<_>, _>>()?.concat();
+    for warnings in parallel(&foreign, |c| c.run())? {
+        eprint!("{warnings}");
+    }
+    objs.extend(foreign.into_iter().map(|c| c.out));
+    objs.extend(builds.iter().flat_map(|b| b.objects.iter().cloned()));
     // The runtime library is installed next to the compiler.
     let rt = std::env::var_os("DYIGO_RT").map(PathBuf::from).unwrap_or_else(|| {
         std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("libdyigo_rt.a"))).unwrap_or_default()
     });
     if !rt.exists() {
-        drop(dir);
-        fail(format!("runtime library {} not found; build the whole workspace first", rt.display()));
+        return Err(format!("runtime library {} not found; build the whole workspace first", rt.display()));
     }
-    let r = Command::new("cc")
+    let linker = if builds.is_empty() { vec!["cc".into()] } else { cgo::linker(builds.iter().any(|b| b.cxx()))? };
+    let r = Command::new(&linker[0])
+        .args(&linker[1..])
         .args(["-fuse-ld=lld", "-no-pie", "-Wl,-z,now", "-Wl,--gc-sections", "-o"])
         .arg(out)
         .args(&objs)
         .arg(&rt)
+        // For libraries loaded at run time.
+        .args(builds.iter().flat_map(|b| &b.exports).map(|e| format!("-Wl,--export-dynamic-symbol={e}")))
+        // Those that import others come first, as static libraries need it.
+        .args(builds.iter().rev().flat_map(|b| &b.ldflags))
         .args(["-lpthread", "-lm", "-ldl"])
         .output();
-    drop(dir);
     match r {
-        Ok(r) if r.status.success() => {}
-        Ok(r) => fail(format!("link failed:\n{}", String::from_utf8_lossy(&r.stderr))),
-        Err(e) => fail(format!("cannot run cc: {e}")),
+        Ok(r) if r.status.success() => Ok(()),
+        Ok(r) => Err(format!("link failed:\n{}", String::from_utf8_lossy(&r.stderr))),
+        Err(e) => Err(format!("cannot run {}: {e}", linker[0])),
     }
 }

@@ -7,6 +7,7 @@
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref)]
 #![allow(non_upper_case_globals)]
 
+pub mod cgo;
 pub mod chan;
 pub mod gc;
 pub mod os;
@@ -50,6 +51,7 @@ pub struct Hooks {
     pub clear_pools: extern "C" fn(),
     pub timers: Code,
     pub run_timer: extern "C" fn(*mut timer::Timer, usize, i64),
+    pub cgocallback: extern "C" fn(cgo::CFunc, *mut libc::c_void, bool),
 }
 #[repr(C)]
 pub struct Root {

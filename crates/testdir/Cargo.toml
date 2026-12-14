@@ -8,3 +8,4 @@ license-file.workspace = true
 dyigo-syntax = { path = "../syntax" }
 dyigo-load = { path = "../load" }
 dyigo-types2 = { path = "../types2" }
+dyigo-regex = { path = "../regex" }

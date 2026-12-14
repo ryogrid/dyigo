@@ -464,6 +464,27 @@ pub unsafe extern "C" fn rt_object(p: usize) -> Pair {
     sched::unlock();
     r
 }
+/// Is `p` in an object without pointers?
+#[no_mangle]
+pub unsafe extern "C" fn rt_object_noscan(p: usize) -> bool {
+    sched::lock();
+    let r = (*addr_of!(HEAP)).find(p).is_some_and(|(s, _)| (*s).noscan);
+    sched::unlock();
+    r
+}
+/// Is `p` in a Go variable that can contain pointers?
+#[no_mangle]
+pub unsafe extern "C" fn rt_is_global(p: usize) -> bool {
+    static SORTED: std::sync::OnceLock<Vec<(usize, usize)>> = std::sync::OnceLock::new();
+    let v = SORTED.get_or_init(|| {
+        let roots = unsafe { std::slice::from_raw_parts(crate::program().roots, crate::program().nroots) };
+        let mut v: Vec<_> = roots.iter().map(|r| (r.ptr as usize, r.ptr as usize + r.size)).collect();
+        v.sort();
+        v
+    });
+    let i = v.partition_point(|r| r.0 <= p);
+    i > 0 && p < v[i - 1].1
+}
 /// Is `p` in the data of the executable, or the address of zero-size objects?
 #[no_mangle]
 pub unsafe extern "C" fn rt_is_static(p: usize) -> bool {

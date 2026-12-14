@@ -84,6 +84,9 @@ pub struct Func {
     /// Declared without body: implemented elsewhere.
     pub external: bool,
     pub noinline: bool,
+    /// Parameters and results form one C struct: the function passes the address of the first
+    /// one to C (`//go:cgo_unsafe_args`).
+    pub c_frame: bool,
     /// For method wrappers: the method behind it, to forward the handshake.
     pub wrapper_of: Option<FuncId>,
 }
@@ -92,6 +95,8 @@ pub struct Global {
     pub symbol: String,
     pub ty: Ty,
     pub init: Data,
+    /// Defined by C code, with exactly this symbol.
+    pub foreign: bool,
 }
 
 /// Static data of a global.

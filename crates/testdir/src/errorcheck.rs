@@ -1,7 +1,7 @@
 //! Matches the output of the compiler against `// ERROR "regexp"` comments
 //! (errorCheck in testdir_test.go).
 
-use crate::regex::Regex;
+use dyigo_regex::Regex;
 
 struct Wanted {
     pattern: String,

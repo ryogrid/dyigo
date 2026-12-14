@@ -46,6 +46,7 @@ version = "0.1.0"
 name = "dyigo-load"
 version = "0.1.0"
 dependencies = [
+ "dyigo-regex",
  "dyigo-syntax",
 ]
 
@@ -59,6 +60,10 @@ dependencies = [
  "num-bigint",
  "num-traits",
 ]
+
+[[package]]
+name = "dyigo-regex"
+version = "0.1.0"
 
 [[package]]
 name = "dyigo-rt"
@@ -76,6 +81,7 @@ name = "dyigo-testdir"
 version = "0.1.0"
 dependencies = [
  "dyigo-load",
+ "dyigo-regex",
  "dyigo-syntax",
  "dyigo-types2",
 ]

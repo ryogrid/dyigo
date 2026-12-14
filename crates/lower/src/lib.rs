@@ -172,6 +172,9 @@ impl Lower<'_> {
         for f in inits.into_iter().flatten() {
             self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![] });
         }
+        if let Some(f) = self.runtime_function("runtime.rtInitDone") {
+            self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![] });
+        }
         let main = packages.last().expect("no packages");
         let scope = self.c.package(main.id).scope;
         let m = self.c.scope_lookup(scope, "main");
@@ -269,7 +272,8 @@ impl Lower<'_> {
         g
     }
     pub(crate) fn new_global(&mut self, symbol: String, ty: Ty, init: Data) -> GlobalId {
-        self.p.globals.push(Global { symbol, ty, init });
+        let foreign = self.links.foreign.contains(&symbol);
+        self.p.globals.push(Global { symbol, ty, init, foreign });
         self.p.globals.len() as GlobalId - 1
     }
 
@@ -376,6 +380,7 @@ impl Lower<'_> {
         // Its closures belong there, too.
         self.package = self.p.funcs[id as usize].package.clone();
         self.p.funcs[id as usize].pos = d.pos;
+        self.p.funcs[id as usize].c_frame = self.links.c_frames.contains(&d.pos);
         self.enter(id, gf.old_loops);
         let sig = self.c.obj_type(o);
         self.signature(d.recv.as_ref(), &d.sig, sig);

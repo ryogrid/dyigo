@@ -58,7 +58,7 @@ impl Loader {
     }
 
     fn walk(&self, dir: &Path, name: &str, module: bool, matches: &dyn Fn(&str) -> bool, out: &mut Vec<(String, PathBuf)>) {
-        if !name.is_empty() && matches(name) && self.has_go_files(dir) {
+        if !name.is_empty() && matches(name) && self.has_go_files(dir, module) {
             out.push((name.into(), dir.into()));
         }
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -76,13 +76,17 @@ impl Loader {
         }
     }
 
-    fn has_go_files(&self, dir: &Path) -> bool {
+    fn has_go_files(&self, dir: &Path, module: bool) -> bool {
+        let mut tags = self.tags.clone();
+        if module && self.cgo.is_some() {
+            tags.set("cgo", true);
+        }
         self.list(dir).is_ok_and(|files| {
             files.iter().any(|(name, path)| {
                 name.ends_with(".go")
                     && !name.starts_with(['_', '.'])
-                    && self.tags.match_name(name)
-                    && std::fs::read(path).is_ok_and(|src| self.tags.match_header(&src).unwrap_or(true))
+                    && tags.match_name(name)
+                    && std::fs::read(path).is_ok_and(|src| tags.match_header(&src).unwrap_or(true))
             })
         })
     }

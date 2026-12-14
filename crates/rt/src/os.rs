@@ -89,3 +89,12 @@ pub extern "C" fn rt_typelinks() -> Pair {
     let p = crate::program();
     Pair(p.typelinks as usize, p.ntypelinks)
 }
+/// For C code of the program. `v` is null to remove the variable.
+#[no_mangle]
+pub unsafe extern "C" fn rt_setenv(k: *const libc::c_char, v: *const libc::c_char) {
+    if v.is_null() {
+        libc::unsetenv(k);
+    } else {
+        libc::setenv(k, v, 1);
+    }
+}

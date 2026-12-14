@@ -30,6 +30,10 @@ func rtMain(c int32, v **byte, start func()) {
 	exithook.Gosched = Gosched
 	exithook.Goid = rt_goid
 	exithook.Throw = throw
+	if iscgo {
+		mainInitDoneChan = make(chan bool)
+		rt_cgo_init()
+	}
 	start()
 	exithook.Run(0)
 	exit(0)
@@ -86,9 +90,6 @@ func defaultGOMAXPROCSUpdateGODEBUG() {}
 
 // NumCPU returns the number of logical CPUs usable by the current process.
 func NumCPU() int { return rt_numcpu() }
-
-// NumCgoCall returns the number of cgo calls made by the current process.
-func NumCgoCall() int64 { return 0 }
 
 // NumGoroutine returns the number of goroutines that currently exist.
 func NumGoroutine() int { return rt_gcount() }
