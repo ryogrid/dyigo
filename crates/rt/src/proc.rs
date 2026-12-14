@@ -1489,8 +1489,9 @@ pub unsafe extern "C" fn entersyscallblock(pc: usize, sp: usize, bp: usize) {
     (*mp).oldp = null_mut();
     ((*gp).syscallpc, (*gp).syscallbp) = (pc, bp);
     (*gp).syscallsp = sp;
-    casgstatus(gp, Grunning, Gsyscall);
+    // In this order: the P of a thread in a system call can be taken away at any time.
     handoffp(releasep());
+    casgstatus(gp, Grunning, Gsyscall);
     (*mp).locks -= 1;
 }
 
