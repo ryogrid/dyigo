@@ -18,8 +18,8 @@ wait. The garbage collector (M6) is expected to matter much for its speed.
 2. **cgo**: C code compiled against a cgo package links and runs unchanged, with
    the same ABI at the Go/C boundary in both directions.
 3. **Code generation through LLVM** only.
-4. **Engine**: the goroutine scheduler and the garbage collector are ports of the
-   official go1.27.4 `src/runtime`, in Rust.
+4. **Engine**: the goroutine scheduler is a port of that of the official go1.27.4 `src/runtime` in Rust; the allocator and
+   the garbage collector are its own files.
 5. **Always working**: every milestone ends with a compiler that runs real
    programs, measured by the official tests.
 
@@ -40,7 +40,7 @@ its memory model, 64-bit words and Linux system calls need no abstraction layer.
 | # | Decision | Reason | Rejected alternative |
 |---|---|---|---|
 | D1 | Emit **textual LLVM IR**, then parse, optimise and emit objects in-process through a small FFI to `libLLVM`'s C API | Needs only the shared library (no dev headers, no `llvm-config`); every module can be dumped and read; exposes all IR features | `inkwell`: typed API, but needs a dev install, and wraps only part of what we need |
-| D2 | Runtime is a **Rust static library** (`dyigo-rt`) linked into each program | Requested; keeps the scheduler and GC out of the language being compiled | Compiling Go's own `runtime` package. It depends on compiler intrinsics, Plan 9 assembly and stack maps that LLVM does not give us |
+| D2 | Runtime is a **Rust static library** (`dyigo-rt`) linked into each program | Requested; keeps the scheduler and GC out of the language being compiled | Compiling Go's own `runtime` package. It depends on compiler intrinsics, Plan 9 assembly and stack maps that LLVM does not give us. Changed in M6 for the allocator and the collector, which hardly do, see 04 |
 | D3 | Standard library is the **official Go source**, compiled by dyigo, with a small overlay | The behaviour is then official by construction | Reimplementation |
 | D4 | Type descriptors follow **`internal/abi` layouts** exactly | `reflect`, `internal/runtime/maps` and others then compile unmodified | Own format |
 | D5 | Goroutine stacks **do not move**. Each is a contiguous, lazily committed reservation; generated code checks for overflow on function entry | LLVM cannot supply the precise maps that copying needs. The same entry check doubles as a preemption poll | Copying stacks; LLVM `split-stack` as intended, with several pieces per stack (its prologue is used, see 04) |
@@ -55,12 +55,12 @@ its memory model, 64-bit words and Linux system calls need no abstraction layer.
 
 | # | Risk | Impact | Mitigation |
 |---|---|---|---|
-| R1 | LLVM keeps only a derived pointer outside its object (strength reduction, one-past-the-end), so a conservative scan misses the object | Use-after-free | Interior pointers are recognised; allocations whose end can be addressed get slack; GC stress mode runs in CI. Stops happen only at calls and at polls in loops; at the latter, strength reduction may still have left only a derived pointer, so a residual risk remains. Last resort: statepoints |
+| R1 | LLVM keeps only a derived pointer outside its object (strength reduction, one-past-the-end), so a conservative scan misses the object | Use-after-free | Interior pointers are recognised. Loops use the bases of the addresses they compute at the poll (`crates/llvm/src/keep.rs`), so strength reduction cannot drop them. A residual risk remains where code without a loop uses the last elements of an array that fills its size class before and after a call, and the code generator keeps the common address of their end. Stress modes of the collector (04). Last resort: statepoints |
 | R2 | Conservative roots retain garbage | Tests of finalizers, `weak` and `AddCleanup` may be flaky | Zero dead stack on reuse; triage such tests individually |
 | R3 | Nil dereference is undefined behaviour in LLVM, and `null_pointer_is_valid` does not help: LLVM still deletes unused loads and stores before a faulting load | Lost panics, wrong state after recovery | Checks stay explicit branches in the IR. Only LLVM's machine-level ImplicitNullChecks pass may remove their cost |
 | R4 | Data races are undefined behaviour for plain LLVM accesses | Racy programs worse than Go allows | Open. Word-sized shared accesses could become `unordered` atomics, which LLVM does not vectorise; to be decided with escape analysis, which knows what is shared (M4) |
 | R5 | Whole-program builds get slow as the stdlib enters | Slow iteration | One module per package, parallel codegen, then a content-addressed object cache |
-| R6 | Size of the engine port (about 30k lines of Go) | Schedule | The prototype engine stays selectable until the port passes the same tests |
+| R6 | Size of the engine port (about 30k lines of Go) | Schedule | Closed: the collector is compiled, not ported |
 | R7 | libLLVM version drift | Broken builds | Supported version pinned (18 today); all FFI in one crate |
 | R9 | Asynchronous preemption is unsafe in LLVM code (write barrier sequences, red zone, TLS addresses) | Lost objects, corruption | Cooperative polls at function entry and loop back-edges; signals only request a poll |
 | R10 | LLVM caches thread-local addresses across calls that switch threads | A goroutine uses another M's state | `g` and the stack guard are accessed by single instructions with the segment register; a disassembly test guards it |

@@ -130,7 +130,12 @@ impl Emit {
             }
             // runtime.zeroVal, an array of bytes, is used as a value of any type.
             let align = if size >= 8 { align.max(8) } else { align.max(1) };
-            let (ll, init) = self.global_init(&globals, g.ty, &g.init);
+            let (on, mut init) = (Data::Int(1.into()), &g.init);
+            // As the linker of the oracle does: without a reader, there is no memory profile.
+            if g.symbol == "runtime.disableMemoryProfiling" && !self.p.funcs.iter().any(|f| f.symbol == "runtime.memProfileInternal" && !f.unused) {
+                init = &on;
+            }
+            let (ll, init) = self.global_init(&globals, g.ty, init);
             // reflect relies on faults of writes to this.
             let kind = if g.symbol == "runtime.staticuint64s" { "constant " } else { "global " };
             self.define(&name, kind, &format!("{ll} {init}, align {align}"));

@@ -8,7 +8,7 @@ the submodule itself is never edited.
 
 | Package | Treatment |
 |---|---|
-| `runtime` | Selected files of the oracle, the rest in the overlay, implemented by calls into `rt` |
+| `runtime` | Selected files of the oracle, among them the allocator and the collector; the rest in the overlay, implemented by calls into `rt` (04). A function without body named `original_F` in the overlay stands for the original `F` that the overlay replaces |
 | `internal/runtime/atomic`, `sync/atomic`, `math/bits` | Compiler intrinsics to LLVM atomics and bit operations. Pointer stores, swaps and CAS go through barrier-aware functions |
 | `internal/runtime/maps` | Compiled as is, with the portable group matching and hash |
 | `internal/cpu` | Reports no optional instructions, so that the Go variants are used |
