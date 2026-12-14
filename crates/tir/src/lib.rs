@@ -286,6 +286,8 @@ pub enum Stmt {
     MapIterNext { it: VarId, more: VarId, key: Option<VarId>, value: Option<VarId> },
     /// Decodes the rune at `pos` and its width.
     DecodeRune { s: Expr, pos: Expr, rune: VarId, width: VarId },
+    /// The values are in use until here, as far as the collector can see.
+    KeepAlive(Vec<Expr>),
     /// Loop body of a range-over-func called in the wrong state.
     PanicRangeState(Expr),
 }

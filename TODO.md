@@ -14,9 +14,38 @@ Split items that take more than a day.
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
-With other work on the machine, `stack.go` and `fixedbugs/issue27695.go` can time out.
+With other work on the machine, `stack.go` can time out. `chan/goroutines.go` needs 10000 threads.
 All passing `run` tests also pass with a collection at every allocation, except
 16 that take too long. `net/http` and everything it imports type checks without errors.
+
+### Tests of the standard library
+
+Top-level tests with `dyigo test -short`, `DYIGO_GOROOT` being the built oracle. Skipped tests
+are not counted; `tests/expected-std.txt` lists those that pass.
+
+| Packages | Number | Pass | Fail |
+|---|---|---|---|
+| `errors`, `cmp`, `maps`, `slices`, `sort`, `strconv`, `unicode/...`, `iter`, `unique`, `weak` | 12 | 379 | 9 |
+| `strings`, `bytes`, `bufio`, `container/...`, `index/suffixarray`, `text/...`, `regexp/...`, `html/...` | 14 | 658 | 13 |
+| `math/...` | 6 | 458 | 1 |
+| `sync/...`, `context`, `time`, `runtime/debug` | 5 | 377 | 5 |
+| `io/...`, `os/...`, `path/...`, `syscall`, `net`, `embed/...` | 13 | 814 | 6 |
+| `fmt`, `flag`, `log/...`, `expvar`, `testing/...` | 14 | 329 | 9 |
+| `encoding/...`, `hash/...`, `compress/...`, `archive/...`, `image/...`, `mime/...`, `database/sql` | 30 | 651 | 4 |
+| `go/...` | 16 | 375 | 0 |
+| `internal/...` without `coverage` and `fuzz` | 37 | 257 | 1 |
+| Total | 147 | 4298 | 48 |
+
+`text/template`, `encoding/{json,gob,xml,binary}`, `reflect` and `internal/reflectlite` are not in
+the table. Causes of the failures:
+
+- 45 count allocations, which needs escape analysis (M4).
+- `unique.TestHandle` and `TestNestedHandle`: temporaries on the stack keep objects alive, since
+  stacks are scanned conservatively.
+- `os/signal.TestSignalTrace`: there is no execution tracer.
+
+Not run: `internal/synctest.TestWaitGroupManyBubbles` has 10000 goroutines at a time, each a
+thread (M5). The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
 
 ## M0 Foundation
 
@@ -68,7 +97,7 @@ All passing `run` tests also pass with a collection at every allocation, except
 Left over, without a failing test:
 
 - [ ] Size limits in instances of generic functions
-- [ ] `go:embed`: `dyigo build` reports it as unsupported
+- [x] `go:embed`
 
 ## M3 Standard library
 
@@ -84,10 +113,10 @@ Left over, without a failing test:
 - [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
 - [x] PC-line table, `runtime.Callers`, tracebacks
 - [x] `reflect` with call wrappers and make-func stubs
-- [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
+- [x] Timers, semaphores, network poller, bubbles of `testing/synctest`, finalizers, cleanups, weak pointers
 - [x] Coroutines for `iter.Pull`
 - [x] `syscall`, `time`, `os`, `fmt`
-- [ ] `testing` with a reduced `testdeps`; run the library's own tests
+- [x] `testing` with a reduced `testdeps`; run the library's own tests
 - [ ] Export data and object cache
 - [x] Minimal cgo, reusing `cmd/cgo`: calls in both directions, threads created by C, pointer
       checks (see [design/05](design/05-cgo-abi.md) for what M7 adds)

@@ -339,6 +339,11 @@ impl Lower<'_> {
         if let Some(f) = self.instances.get(&(o, targs.clone())) {
             return *f;
         }
+        let f = self.make_func_instance(o, targs);
+        self.note_keeping(o, f);
+        f
+    }
+    fn make_func_instance(&mut self, o: ObjId, targs: Vec<Ty>) -> FuncId {
         // Functions declared without body are defined elsewhere.
         if self.decls.get(&o).is_some_and(|d| d.0.body.is_none()) {
             if let Some(d) = self.bodyless(o) {

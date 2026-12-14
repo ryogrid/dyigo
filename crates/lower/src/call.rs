@@ -184,9 +184,41 @@ impl Lower<'_> {
         let mut all = vec![];
         let callee = self.callee(fun, &mut all);
         all.extend(self.args(&sig, args, *spread));
+        let kept = self.keep_alive(&callee, &mut all);
         let dsts: Vec<_> = sig.results.iter().map(|t| self.dst(*t)).collect();
         self.push(Stmt::Call { dsts: dsts.iter().copied().map(Some).collect(), callee, args: all });
+        if !kept.is_empty() {
+            self.push(Stmt::KeepAlive(kept));
+        }
         dsts.into_iter().map(|v| self.var(v)).collect()
+    }
+
+    /// For functions that take pointers as uintptr: puts the operands of `uintptr(pointer)` among
+    /// the arguments into variables, which must live until the call returns. Oracle:
+    /// rewriteArgument in cmd/compile/internal/escape/call.go.
+    fn keep_alive(&mut self, callee: &Callee, args: &mut [TE]) -> Vec<TE> {
+        let mut kept = vec![];
+        if !matches!(callee, Callee::Static(f) if self.links.keeping.contains(f)) {
+            return kept;
+        }
+        let mut keep = |l: &mut Self, e: &mut TE| {
+            if l.p.types.basic(e.ty) != Some(Basic::Uintptr) {
+                return;
+            }
+            if let ExprKind::Convert(x) = &mut e.kind {
+                if l.p.types.basic(x.ty) == Some(Basic::UnsafePointer) && !x.is_const() {
+                    **x = l.temp((**x).clone());
+                    kept.push((**x).clone());
+                }
+            }
+        };
+        for a in args {
+            match &mut a.kind {
+                ExprKind::SliceLit(_, v) => v.iter_mut().for_each(|x| keep(self, &mut x.1)),
+                _ => keep(self, a),
+            }
+        }
+        kept
     }
 
     /// Functions of internal/abi that only the compiler can implement.
@@ -424,6 +456,7 @@ impl Lower<'_> {
         let mut all = vec![];
         let callee = self.callee(fun, &mut all);
         all.extend(self.args(&sig, args, *spread));
+        let kept = self.keep_alive(&callee, &mut all);
         let (callee, vals) = self.freeze(callee, all);
         if let Callee::Method(x, _) = &callee {
             self.check_iface(x); // the method is looked up now
@@ -436,6 +469,10 @@ impl Lower<'_> {
             }
             let dsts = sig.results.iter().map(|_| None).collect();
             l.push(Stmt::Call { dsts, callee, args });
+            if !kept.is_empty() {
+                let kept = kept.into_iter().map(|v| l.reuse(v)).collect();
+                l.push(Stmt::KeepAlive(kept));
+            }
             l.push(Stmt::Return);
         });
         (c, false)

@@ -296,6 +296,12 @@ impl Emit {
                 }
             }
             Stmt::Append { dst, slice, elems, spread } => self.append(*dst, slice, elems, spread.as_ref()),
+            Stmt::KeepAlive(v) => {
+                for x in v {
+                    let v = self.expr(x);
+                    self.emit(&format!("call void asm sideeffect \"\", \"X,~{{memory}}\"(ptr {v})"));
+                }
+            }
             Stmt::Copy { dst, to, from } => {
                 let size = self.p.types.size_align(self.p.types.elem(to.ty)).0;
                 let (d, s) = (self.expr(to), self.expr(from));

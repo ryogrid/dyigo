@@ -38,6 +38,10 @@ pub(crate) struct Links {
     pub foreign: HashSet<String>,
     /// Go functions called by C code (`//go:cgo_export_static`).
     pub exported: Vec<String>,
+    /// Positions of functions with `//go:uintptrescapes` or `//go:uintptrkeepalive`.
+    keep_alive: HashSet<Pos>,
+    /// These functions, and those without a Go body.
+    pub keeping: HashSet<FuncId>,
     /// Positions of functions with `//go:cgo_unsafe_args`.
     pub c_frames: HashSet<Pos>,
 }
@@ -53,6 +57,7 @@ impl Lower<'_> {
                         // The entry point, which code generation makes.
                         (["go:cgo_export_static", "main"], _) => {}
                         (["go:cgo_export_static", name, ..], _) => self.links.exported.push(name.to_string()),
+                        (["go:uintptrescapes" | "go:uintptrkeepalive"], Some(f)) => drop(self.links.keep_alive.insert(f)),
                         (["go:cgo_unsafe_args"], Some(f)) => drop(self.links.c_frames.insert(f)),
                         _ => {}
                     }
@@ -96,6 +101,13 @@ impl Lower<'_> {
         }
     }
 
+    /// Remembers whether `f`, which was declared as `o`, keeps pointers alive that are passed as
+    /// uintptr.
+    pub(crate) fn note_keeping(&mut self, o: ObjId, f: FuncId) {
+        if self.decls.get(&o).is_some_and(|d| d.0.body.is_none() || self.links.keep_alive.contains(&d.0.pos)) {
+            self.links.keeping.insert(f);
+        }
+    }
     /// The symbol of a function or variable, as its linkname directive says.
     pub(crate) fn link_symbol(&self, o: ObjId) -> String {
         self.links.names.get(&o).cloned().unwrap_or_else(|| self.symbol(o))
