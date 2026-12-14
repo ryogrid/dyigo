@@ -14,7 +14,13 @@ Each milestone produces something that runs, and has a measurable exit criterion
 | M7 | cgo and tools | cgo, c-archive, c-shared; dyigo compiles `cmd/cgo` and `cmd/go` | Official cgo tests; `cmd/go` drives dyigo |
 | M8 | Completion | Remaining failures, assembly decision, self-check on large programs | Every test in scope passes or has a written reason |
 
-M4 may overlap M5. A **minimal cgo path** (calling a C function, no callbacks) is
+M4 and M5 run **in parallel** after M3: M4 changes the compiler (`crates/lower`,
+`crates/emit`), M5 the runtime (`crates/rt`, `overlay/runtime`). They meet in the function
+prologue and loop back-edges (stack checks, preemption polls), which belong to M5,
+and in what escape analysis puts on stacks, which the collector scans
+conservatively in any case.
+
+A **minimal cgo path** (calling a C function, no callbacks) is
 tried at the end of M3, because it validates D9 early; its cost is small once
 `cgocall` can simply call C on the thread's own stack.
 

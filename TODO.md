@@ -130,6 +130,9 @@ Left over, without a failing test:
 
 ## M5 Scheduler port
 
+Replaces the one kernel thread per goroutine of the prototype by M:N scheduling:
+many goroutines on few threads, switched in user space. Runs in parallel with M4.
+
 - [ ] Stop-the-world and root enumeration interface
 - [ ] Opaque `getg`, context switch, system stack thunks, disassembly test
 - [ ] Reserved stacks with entry checks
