@@ -517,7 +517,7 @@ impl Loader {
         if p.name.is_empty() {
             p.name = file.package.name.clone();
         }
-        // The checker keeps references into the tree for the whole compilation.
+        // The checker keeps references into the tree; `free_front_end` of the driver frees it.
         p.files.push(Box::leak(Box::new(file)));
         p.file_names.push(path);
     }

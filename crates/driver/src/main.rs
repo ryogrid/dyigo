@@ -86,13 +86,16 @@ fn quit(status: i32) -> ! {
     std::process::exit(status)
 }
 
-/// With DYIGO_TIMES set, prints the time since the last call, which `what` has taken.
+/// With DYIGO_TIMES set, prints the time since the last call, which `what` has taken, and the
+/// memory in use.
 fn time(what: &str) {
     static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
     if std::env::var_os("DYIGO_TIMES").is_some() {
         let now = std::time::Instant::now();
         if let Some(t) = LAST.lock().unwrap().replace(now) {
-            eprintln!("{what:>8} {:6.0} ms", (now - t).as_secs_f64() * 1e3);
+            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let mb = |key| status.lines().find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0) >> 10;
+            eprintln!("{what:>8} {:6.0} ms, memory {:5} MB, peak {:5} MB", (now - t).as_secs_f64() * 1e3, mb("VmRSS:"), mb("VmHWM:"));
         }
     }
 }
@@ -154,7 +157,8 @@ fn run() {
             front_end(&o);
         }
         "emit-llvm" => {
-            for m in front_end(&o).0 {
+            let modules = front_end(&o).0;
+            for m in (0..modules.len()).map(|i| modules.make(i)) {
                 println!("; module {}", m.name);
                 match dyigo_llvm::compile(&m.name, &m.ir, o.opt, None, true) {
                     Ok(t) => print!("{}", t.unwrap()),
@@ -370,19 +374,36 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     (c, out, builds)
 }
 
-fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
+/// Frees the checker's data and the syntax trees, which are about half of the memory in use then.
+fn free_front_end(c: Checker, pkgs: Vec<dyigo_lower::Package>) {
+    let mut files: Vec<_> = pkgs.iter().flat_map(|p| &p.files).map(|f| *f as *const dyigo_syntax::ast::File).collect();
+    drop((c, pkgs));
+    // Variants of a package for tests share files.
+    files.sort();
+    files.dedup();
+    for f in files {
+        // SAFETY: `Loader::add_file` has leaked a box. Only the checker and the packages, which are
+        // gone, refer to syntax trees; TIR is made of owned data.
+        drop(unsafe { Box::from_raw(f as *mut dyigo_syntax::ast::File) });
+    }
+}
+
+fn front_end(o: &Options) -> (dyigo_emit::Modules, Vec<cgo::Build>) {
     let (mut c, pkgs, builds) = check(o, true);
     time("check");
     let known = dyigo_emit::intrinsic_names();
+    let source = c.source.clone();
     match dyigo_lower::lower(&mut c, &pkgs, &known, o.library.is_some()) {
         Ok(mut p) => {
+            free_front_end(c, pkgs);
+            pool::release();
             time("lower");
             if o.opt != dyigo_llvm::OptLevel::None && !o.log_escape {
                 let list = dyigo_inline::inline(&mut p, &known);
                 if o.log_inline {
                     for (f, cost) in list {
                         let f = &p.funcs[f as usize];
-                        println!("{}: {} cost {cost}", c.source.borrow().position(f.pos), f.name);
+                        println!("{}: {} cost {cost}", source.borrow().position(f.pos), f.name);
                     }
                     quit(0)
                 }
@@ -396,7 +417,7 @@ fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
             if o.log_escape {
                 let mut log = vec![];
                 dyigo_escape::analyze(&mut p, Some(&mut log));
-                let map = c.source.borrow();
+                let map = source.borrow();
                 for d in log {
                     println!("{}: {}", map.position(d.pos), d.what);
                 }
@@ -404,11 +425,12 @@ fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
             }
             dyigo_escape::analyze(&mut p, None);
             time("escape");
-            let modules = dyigo_emit::emit(p, c.source.clone());
+            let modules = dyigo_emit::emit(p, source);
+            pool::release();
             time("emit");
             (modules, builds)
         }
-        Err(e) => report(&c.source.borrow(), e),
+        Err(e) => report(&source.borrow(), e),
     }
 }
 
@@ -472,7 +494,7 @@ fn prune_cache(dir: &Path) {
 }
 
 /// Compiles a module to an object file, or finds it in the cache.
-fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
+fn object(o: &Options, m: dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
     let compile = |out: &Path| {
         dyigo_llvm::compile(&m.name, &m.ir, o.opt, Some(out), false)
             .map_err(|e| format!("internal compiler error: module {}: {e}", m.name))
@@ -496,6 +518,30 @@ fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path)
         let _ = f.set_modified(std::time::SystemTime::now()); // for prune_cache
     }
     Ok(out)
+}
+
+/// Keeps the sum of the sizes of modules that are compiled at the same time below a limit. LLVM
+/// needs about 12 times the size of their text.
+#[derive(Default)]
+struct Budget {
+    used: std::sync::Mutex<usize>,
+    freed: std::sync::Condvar,
+}
+impl Budget {
+    const LIMIT: usize = 100 << 20;
+    /// Waits until there is room, or nothing else is compiled.
+    fn take(&self, size: usize) -> Part<'_> {
+        let mut used = self.freed.wait_while(self.used.lock().unwrap(), |used| *used > 0 && *used + size > Budget::LIMIT).unwrap();
+        *used += size;
+        Part(self, size)
+    }
+}
+struct Part<'a>(&'a Budget, usize);
+impl Drop for Part<'_> {
+    fn drop(&mut self) {
+        *self.0.used.lock().unwrap() -= self.1;
+        self.0.freed.notify_all();
+    }
 }
 
 /// Calls `f` for all items in several threads. Returns its results in their order.
@@ -530,15 +576,19 @@ fn build(o: &Options, out: &Path) {
 }
 
 /// Generates code and puts the program together.
-fn link(o: &Options, modules: &[dyigo_emit::Module], builds: &[cgo::Build], out: &Path, dir: &Path) -> Result<(), String> {
+fn link(o: &Options, modules: &dyigo_emit::Modules, builds: &[cgo::Build], out: &Path, dir: &Path) -> Result<(), String> {
     let cache = cache_dir();
     if let Some(c) = &cache {
         prune_cache(c);
     }
     // The largest modules first.
-    let mut order: Vec<_> = modules.iter().collect();
-    order.sort_by_key(|m| std::cmp::Reverse(m.ir.len()));
-    let mut objs = parallel(&order, |m| object(o, m, cache.as_deref(), dir))?;
+    let mut order: Vec<_> = (0..modules.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(modules.size(*i)));
+    let budget = Budget::default();
+    let mut objs = parallel(&order, |i| {
+        let _part = budget.take(modules.size(*i));
+        object(o, modules.make(*i), cache.as_deref(), dir)
+    })?;
     objs.sort();
     time("compile");
     let foreign = builds.iter().map(|b| b.compile()).collect::<Result<Vec<_>, _>>()?.concat();

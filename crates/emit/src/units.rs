@@ -5,10 +5,12 @@ use crate::{Emit, Module};
 use dyigo_syntax::hash::HashMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::sync::Mutex;
 
 pub(crate) struct Def {
     unit: String,
-    pub text: String,
+    /// Taken when its module is made.
+    text: Mutex<String>,
     /// What other modules declare.
     decl: String,
     scope: Option<Scope>,
@@ -121,7 +123,7 @@ pub(crate) fn intrinsics() -> HashMap<String, String> {
 impl Def {
     /// A function without debug information.
     pub fn plain(unit: &str, text: &str, decl: &str) -> Def {
-        Def { unit: unit.into(), text: text.into(), decl: decl.into(), scope: None }
+        Def { unit: unit.into(), text: Mutex::new(text.into()), decl: decl.into(), scope: None }
     }
 }
 
@@ -132,15 +134,15 @@ impl Emit {
         self.defined.insert(sym.to_string());
         let text = format!("{sym} = hidden {kind}{body}\n");
         let decl = format!("{sym} = external hidden {kind}i8\n");
-        self.defs.insert(k, Def { unit: "data".into(), text, decl, scope: None });
+        self.defs.insert(k, Def { unit: "data".into(), text: Mutex::new(text), decl, scope: None });
     }
     pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: Scope) {
         *self.unit_sizes.entry(package.to_string()).or_default() += 1;
         let unit = package.to_string();
-        self.defs.insert(key(sym), Def { unit, text, decl, scope: Some(scope) });
+        self.defs.insert(key(sym), Def { unit, text: Mutex::new(text), decl, scope: Some(scope) });
     }
 
-    pub(crate) fn modules(self) -> Vec<Module> {
+    pub(crate) fn modules(self) -> Modules {
         let mut units: BTreeMap<String, Vec<(&String, &Def)>> = BTreeMap::new();
         let mut file_sizes: HashMap<&str, usize> = HashMap::default();
         for Scope { files, .. } in self.defs.values().filter_map(|d| d.scope.as_ref()) {
@@ -157,137 +159,156 @@ impl Emit {
             }
             units.entry(unit).or_default().push((k, d));
         }
-        let mut runtime: HashMap<String, &str> = HashMap::default();
+        let mut runtime: HashMap<String, &'static str> = HashMap::default();
         for line in crate::runtime::RUNTIME.lines().filter(|l| !l.is_empty()) {
             let mut r = BTreeSet::new();
             references(&line[..line.find('(').unwrap_or(line.len())], &mut r);
             runtime.insert(r.into_iter().next().unwrap(), line);
         }
-        let units: Vec<_> = units.into_iter().collect();
-        let make = |(name, defs): &(String, Vec<(&String, &Def)>)| {
-            let mut ir = format!("target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n");
-            let mut work = BTreeSet::new();
-            let mut meta = String::new();
-            let mut files: HashMap<&str, usize> = HashMap::default();
-            let mut inlined: HashMap<(&String, &String, usize), usize> = HashMap::default();
-            let mut next = 10;
-            for (_, d) in defs {
-                references(&d.text, &mut work);
-                let Some(Scope { name: func, linkage_name, files: names, line, artificial, inlines, locations }) = &d.scope else {
-                    ir += &d.text;
-                    continue;
-                };
-                let mut file = |file, next: &mut usize, meta: &mut String| {
-                    *files.entry(file).or_insert_with(|| {
-                        *next += 1;
-                        let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
-                        writeln!(meta, "!{next} = !DIFile(filename: \"{}\", directory: \"{}\")", crate::escape(base.as_bytes()), crate::escape(dir.as_bytes())).unwrap();
-                        *next
-                    })
-                };
-                let f = file(&names[0].0, &mut next, &mut meta);
-                let subprogram = |name: &str, linkage_name: &str, f: usize, line: usize, artificial: bool, next: &mut usize, meta: &mut String| {
-                    *next += 1;
-                    let flags = if artificial { ", flags: DIFlagArtificial" } else { "" };
-                    writeln!(
-                        meta,
-                        "!{next} = distinct !DISubprogram(name: \"{name}\", linkageName: \"{linkage_name}\", scope: !{f}, file: !{f}, line: {line}, type: !3, \
-                         scopeLine: {line}{flags}, spFlags: DISPFlagDefinition, unit: !1)"
-                    )
-                    .unwrap();
-                    *next
-                };
-                // Scope and file of the function and of those inlined into it.
-                let mut outer = vec![(subprogram(func, linkage_name, f, *line, *artificial, &mut next, &mut meta), &names[0].0)];
-                for x in inlines {
-                    let id = match inlined.get(&(&x.linkage_name, &x.file, x.line)) {
-                        Some(id) => *id,
-                        None => {
-                            let f = file(&x.file, &mut next, &mut meta);
-                            let id = subprogram(&x.name, &x.linkage_name, f, x.line, x.artificial, &mut next, &mut meta);
-                            inlined.insert((&x.linkage_name, &x.file, x.line), id);
-                            id
-                        }
-                    };
-                    outer.push((id, &x.file));
-                }
-                let mut scopes = vec![];
-                for (name, inline) in names {
-                    let (id, own) = outer[*inline];
-                    if name == own {
-                        scopes.push(id);
-                        continue;
-                    }
-                    let f = file(name, &mut next, &mut meta);
-                    next += 1;
-                    writeln!(meta, "!{next} = !DILexicalBlockFile(scope: !{id}, file: !{f}, discriminator: 0)").unwrap();
-                    scopes.push(next);
-                }
-                let calls: Vec<_> = (0..=inlines.len()).map(|i| next + i).collect();
-                next += inlines.len();
-                for (x, id) in inlines.iter().zip(&calls[1..]) {
-                    let scope = scopes[x.scope];
-                    let at = if x.outer == 0 { String::new() } else { format!(", inlinedAt: !{}", calls[x.outer]) };
-                    writeln!(meta, "!{id} = distinct !DILocation(line: {}, column: {}, scope: !{scope}{at})", x.at.0, x.at.1).unwrap();
-                }
-                let first = next + 1;
-                next += locations.len();
-                for (i, l) in locations.iter().enumerate() {
-                    let at = if l.inline == 0 { String::new() } else { format!(", inlinedAt: !{}", calls[l.inline]) };
-                    writeln!(meta, "!{} = !DILocation(line: {}, column: {}, scope: !{}{at})", first + i, l.at.0, l.at.1, scopes[l.file]).unwrap();
-                }
-                let text = resolve(&d.text, outer[0].0, first);
+        let size = |keys: &[String]| keys.iter().map(|k| self.defs[k].text.lock().unwrap().len()).sum();
+        let units = units.into_iter().map(|(name, defs)| (name, defs.into_iter().map(|d| d.0.clone()).collect::<Vec<_>>()));
+        let units = units.map(|(name, keys)| Unit { size: size(&keys), name, keys }).collect();
+        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime }
+    }
+}
+
+struct Unit {
+    name: String,
+    /// Symbols of its definitions.
+    keys: Vec<String>,
+    /// About the length of its text.
+    size: usize,
+}
+
+/// The modules of a program. Their texts are large, so each is made only when it is wanted.
+pub struct Modules {
+    units: Vec<Unit>,
+    defs: BTreeMap<String, Def>,
+    intrinsics: HashMap<String, String>,
+    externals: HashMap<String, String>,
+    runtime: HashMap<String, &'static str>,
+}
+
+impl Modules {
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.units.len()
+    }
+    /// About the size of the text of a module.
+    pub fn size(&self, i: usize) -> usize {
+        self.units[i].size
+    }
+    /// The text of a module, which can be had only once.
+    pub fn make(&self, i: usize) -> Module {
+        let Unit { name, keys, .. } = &self.units[i];
+        let defs: Vec<(&String, &Def)> = keys.iter().map(|k| (k, &self.defs[k])).collect();
+        let mut ir = format!("target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n");
+        let mut work = BTreeSet::new();
+        let mut meta = String::new();
+        let mut files: HashMap<&str, usize> = HashMap::default();
+        let mut inlined: HashMap<(&String, &String, usize), usize> = HashMap::default();
+        let mut next = 10;
+        for (_, d) in &defs {
+            let text = std::mem::take(&mut *d.text.lock().unwrap());
+            references(&text, &mut work);
+            let Some(Scope { name: func, linkage_name, files: names, line, artificial, inlines, locations }) = &d.scope else {
                 ir += &text;
-            }
-            let own: BTreeSet<&String> = defs.iter().map(|d| d.0).collect();
-            let mut done = BTreeSet::new();
-            while let Some(s) = work.pop_first() {
-                if own.contains(&s) || !done.insert(s.clone()) {
-                    continue;
-                }
-                if let Some(d) = self.defs.get(&s) {
-                    ir += &d.decl;
-                } else if let Some(d) = self.intrinsics.get(&s) {
-                    references(d, &mut work);
-                    ir += d;
-                    ir.push('\n');
-                } else if let Some(d) = runtime.get(&s) {
-                    ir += d;
-                    ir.push('\n');
-                } else if let Some(d) = self.externals.get(&s) {
-                    ir += d;
-                } else {
-                    panic!("undefined symbol {s:?} in module {name}");
-                }
-            }
-            if !meta.is_empty() {
-                let f = files.values().min().unwrap();
-                write!(
-                    ir,
-                    "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
-                     !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
-                     emissionKind: FullDebug, nameTableKind: None)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
-                     !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
+                continue;
+            };
+            let mut file = |file, next: &mut usize, meta: &mut String| {
+                *files.entry(file).or_insert_with(|| {
+                    *next += 1;
+                    let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
+                    writeln!(meta, "!{next} = !DIFile(filename: \"{}\", directory: \"{}\")", crate::escape(base.as_bytes()), crate::escape(dir.as_bytes())).unwrap();
+                    *next
+                })
+            };
+            let f = file(&names[0].0, &mut next, &mut meta);
+            let subprogram = |name: &str, linkage_name: &str, f: usize, line: usize, artificial: bool, next: &mut usize, meta: &mut String| {
+                *next += 1;
+                let flags = if artificial { ", flags: DIFlagArtificial" } else { "" };
+                writeln!(
+                    meta,
+                    "!{next} = distinct !DISubprogram(name: \"{name}\", linkageName: \"{linkage_name}\", scope: !{f}, file: !{f}, line: {line}, type: !3, \
+                     scopeLine: {line}{flags}, spFlags: DISPFlagDefinition, unit: !1)"
                 )
                 .unwrap();
-            }
-            Module { name: name.to_string(), ir }
-        };
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let jobs = std::thread::available_parallelism().map_or(4, |n| n.get()).min(units.len());
-        let mut out: Vec<Option<Module>> = units.iter().map(|_| None).collect();
-        let done = std::sync::Mutex::new(&mut out);
-        std::thread::scope(|s| {
-            for _ in 0..jobs {
-                s.spawn(|| {
-                    while let Some((i, u)) = Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).and_then(|i| Some((i, units.get(i)?))) {
-                        let m = make(u);
-                        done.lock().unwrap()[i] = Some(m);
+                *next
+            };
+            // Scope and file of the function and of those inlined into it.
+            let mut outer = vec![(subprogram(func, linkage_name, f, *line, *artificial, &mut next, &mut meta), &names[0].0)];
+            for x in inlines {
+                let id = match inlined.get(&(&x.linkage_name, &x.file, x.line)) {
+                    Some(id) => *id,
+                    None => {
+                        let f = file(&x.file, &mut next, &mut meta);
+                        let id = subprogram(&x.name, &x.linkage_name, f, x.line, x.artificial, &mut next, &mut meta);
+                        inlined.insert((&x.linkage_name, &x.file, x.line), id);
+                        id
                     }
-                });
+                };
+                outer.push((id, &x.file));
             }
-        });
-        out.into_iter().flatten().collect()
+            let mut scopes = vec![];
+            for (name, inline) in names {
+                let (id, own) = outer[*inline];
+                if name == own {
+                    scopes.push(id);
+                    continue;
+                }
+                let f = file(name, &mut next, &mut meta);
+                next += 1;
+                writeln!(meta, "!{next} = !DILexicalBlockFile(scope: !{id}, file: !{f}, discriminator: 0)").unwrap();
+                scopes.push(next);
+            }
+            let calls: Vec<_> = (0..=inlines.len()).map(|i| next + i).collect();
+            next += inlines.len();
+            for (x, id) in inlines.iter().zip(&calls[1..]) {
+                let scope = scopes[x.scope];
+                let at = if x.outer == 0 { String::new() } else { format!(", inlinedAt: !{}", calls[x.outer]) };
+                writeln!(meta, "!{id} = distinct !DILocation(line: {}, column: {}, scope: !{scope}{at})", x.at.0, x.at.1).unwrap();
+            }
+            let first = next + 1;
+            next += locations.len();
+            for (i, l) in locations.iter().enumerate() {
+                let at = if l.inline == 0 { String::new() } else { format!(", inlinedAt: !{}", calls[l.inline]) };
+                writeln!(meta, "!{} = !DILocation(line: {}, column: {}, scope: !{}{at})", first + i, l.at.0, l.at.1, scopes[l.file]).unwrap();
+            }
+            ir += &resolve(&text, outer[0].0, first);
+        }
+        let own: BTreeSet<&String> = defs.iter().map(|d| d.0).collect();
+        let mut done = BTreeSet::new();
+        while let Some(s) = work.pop_first() {
+            if own.contains(&s) || !done.insert(s.clone()) {
+                continue;
+            }
+            if let Some(d) = self.defs.get(&s) {
+                ir += &d.decl;
+            } else if let Some(d) = self.intrinsics.get(&s) {
+                references(d, &mut work);
+                ir += d;
+                ir.push('\n');
+            } else if let Some(d) = self.runtime.get(&s) {
+                ir += d;
+                ir.push('\n');
+            } else if let Some(d) = self.externals.get(&s) {
+                ir += d;
+            } else {
+                panic!("undefined symbol {s:?} in module {name}");
+            }
+        }
+        if !meta.is_empty() {
+            let f = files.values().min().unwrap();
+            write!(
+                ir,
+                "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
+                 !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
+                 emissionKind: FullDebug, nameTableKind: None)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
+                 !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
+            )
+            .unwrap();
+        }
+        Module { name: name.clone(), ir }
     }
 }
 
