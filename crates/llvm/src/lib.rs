@@ -15,6 +15,7 @@ type Ref = *mut c_void;
 
 extern "C" {
     fn LLVMParseCommandLineOptions(argc: c_int, argv: *const *const c_char, overview: *const c_char);
+    fn malloc_trim(pad: usize) -> c_int;
     fn LLVMContextCreate() -> Ref;
     fn LLVMContextDispose(c: Ref);
     fn LLVMContextSetDiscardValueNames(c: Ref, discard: c_int);
@@ -123,9 +124,18 @@ impl Drop for Guard {
 }
 
 /// Parses, verifies and optimises `ir`, and writes an object file to `out`.
-/// With `print`, returns the optimised IR.
-pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool) -> Result<Option<String>, String> {
+/// With `print`, returns the optimised IR. Gives memory that LLVM has freed back to the system.
+pub fn compile(name: &str, ir: String, t: &Target, out: Option<&Path>, print: bool) -> Result<Option<String>, String> {
     init(&t.args);
+    let large = ir.len() > 1 << 20;
+    let result = compile_module(name, ir, t, out, print);
+    if large {
+        // SAFETY: no conditions. The allocator would keep it for each thread.
+        unsafe { malloc_trim(0) };
+    }
+    result
+}
+fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print: bool) -> Result<Option<String>, String> {
     let opt = t.opt;
     let cname = CString::new(name).map_err(|e| e.to_string())?;
     let triple = CString::new(TRIPLE).unwrap();
@@ -133,6 +143,7 @@ pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool
         let ctx = Guard::new(LLVMContextCreate(), LLVMContextDispose);
         // LLVMParseIRInContext takes ownership of the buffer.
         let buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.as_ptr().cast(), ir.len(), cname.as_ptr());
+        drop(ir); // it can be large
         let mut module = null_mut();
         let mut msg = null_mut();
         if LLVMParseIRInContext(ctx.get(), buf, &mut module, &mut msg) != 0 {
@@ -206,7 +217,7 @@ mod tests {
     fn folds_and_emits() {
         let out = std::env::temp_dir().join(format!("dyigo-llvm-{}.o", std::process::id()));
         let ir = "define i64 @f() {\n %a = add i64 40, 2\n ret i64 %a\n}\n";
-        let text = compile("t", ir, &Target::level(OptLevel::Default, 1), Some(&out), true).unwrap().unwrap();
+        let text = compile("t", ir.into(), &Target::level(OptLevel::Default, 1), Some(&out), true).unwrap().unwrap();
         assert!(text.contains("ret i64 42"), "{text}");
         assert_eq!(&std::fs::read(&out).unwrap()[..4], b"\x7fELF");
         std::fs::remove_file(out).unwrap();
@@ -214,6 +225,6 @@ mod tests {
 
     #[test]
     fn reports_bad_ir() {
-        assert!(compile("t", "define i64 @f() { ret i32 0 }", &Target::level(OptLevel::None, 1), None, false).is_err());
+        assert!(compile("t", "define i64 @f() { ret i32 0 }".into(), &Target::level(OptLevel::None, 1), None, false).is_err());
     }
 }

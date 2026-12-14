@@ -214,7 +214,7 @@ fn run() {
             let modules = front_end(&o).0;
             for m in (0..modules.len()).map(|i| modules.make(i)) {
                 println!("; module {}", m.name);
-                match dyigo_llvm::compile(&m.name, &m.ir, &o.target(), None, true) {
+                match dyigo_llvm::compile(&m.name, m.ir.clone(), &o.target(), None, true) {
                     Ok(t) => print!("{}", t.unwrap()),
                     Err(e) => fail(format!("internal compiler error: {e}\n{}", m.ir)),
                 }
@@ -560,13 +560,13 @@ fn prune_cache(dir: &Path) {
 
 /// Compiles a module to an object file, or finds it in the cache.
 fn object(o: &Options, m: dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
-    let compile = |out: &Path| {
-        dyigo_llvm::compile(&m.name, &m.ir, &o.target(), Some(out), false)
+    let compile = |ir: String, out: &Path| {
+        dyigo_llvm::compile(&m.name, ir, &o.target(), Some(out), false)
             .map_err(|e| format!("internal compiler error: module {}: {e}", m.name))
     };
     let Some(cache) = cache else {
         let out = dir.join(format!("{}.o", m.name.replace('/', "_")));
-        compile(&out)?;
+        compile(m.ir, &out)?;
         return Ok(out);
     };
     // FNV-1a with 128 bits. Size and time of the compiler stand for what it does with the text.
@@ -582,7 +582,7 @@ fn object(o: &Options, m: dyigo_emit::Module, cache: Option<&Path>, dir: &Path) 
     let out = cache.join(format!("{hash:032x}.o"));
     if !out.exists() {
         let tmp = cache.join(format!("{hash:032x}.{}.tmp", std::process::id()));
-        compile(&tmp)?;
+        compile(m.ir, &tmp)?;
         std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     } else if let Ok(f) = std::fs::File::open(&out) {
         let _ = f.set_modified(std::time::SystemTime::now()); // for prune_cache

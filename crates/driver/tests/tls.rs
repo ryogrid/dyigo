@@ -27,8 +27,9 @@ fn no_addresses_of_thread_locals() {
             }
             checks += l.contains("%fs:0x70,") as usize;
             current += l.contains("%fs:0xffffffffffff") as usize;
-            // The address of the stack guard, for other threads, and a hash table. They do not call the scheduler.
-            let allowed = ["guard_address", "4proc5minit", "6symtab5table"].iter().any(|f| function.contains(f));
+            // The address of the stack guard, for other threads, and a hash table. They do not call the
+            // scheduler. thread_main can contain minit; it stays on its thread, as all of g0 does.
+            let allowed = ["guard_address", "4proc5minit", "4proc11thread_main", "6symtab5table"].iter().any(|f| function.contains(f));
             assert!(l.contains("%fs:0x70") || l.contains("%fs:0xffffffffffff") || allowed, "{opt:?}: {function}: {l}");
         }
         assert!(checks > 100 && current > 10, "{checks} {current}");
