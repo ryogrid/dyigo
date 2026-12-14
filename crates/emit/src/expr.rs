@@ -200,6 +200,9 @@ impl Emit {
                 if self.p.types.is_float(t) { self.val(&format!("fneg {ll} {v}")) } else { self.val(&format!("sub {ll} 0, {v}")) }
             }
             ExprKind::Binary(op, a, b) => {
+                if let Some(v) = self.combined(e) {
+                    return v;
+                }
                 let bt = b.ty;
                 let (a, b) = (self.expr(a), self.expr(b));
                 self.arith(*op, &a, t, &b, bt)

@@ -96,6 +96,7 @@ impl Emit {
                 } else {
                     self.frame_load(*t, &base, *off)
                 };
+                let v = self.pack(*t, &v);
                 args += &format!(", {} {v}", self.llparam(*t));
             }
             let vals = self.call_values(&sig.results, &code, "%fn", &args, &[]);
@@ -122,7 +123,8 @@ impl Emit {
         };
         for (i, (t, off)) in sig.params.iter().zip(&params).enumerate() {
             let p = self.offset(&frame, *off);
-            self.store(*t, &format!("%p{i}"), &p);
+            let v = self.unpack_value(*t, &format!("%p{i}"));
+            self.store(*t, &v, &p);
         }
         let valid = self.alloca_ll("i8", 8);
         let imp = self.offset("%ctx", 8);

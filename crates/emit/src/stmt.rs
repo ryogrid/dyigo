@@ -91,6 +91,7 @@ impl Emit {
                 1 | 2 if runtime => if self.p.types.is_unsigned(a.ty) || self.p.types.basic(a.ty) == Some(Basic::Bool) { " zeroext" } else { " signext" },
                 _ => "",
             };
+            let v = self.pack(a.ty, &v);
             list.push(format!(", {}{ext} {}", self.llparam(a.ty), v));
         }
         let (code, ctx, recv) = self.callee(callee);
@@ -136,8 +137,9 @@ impl Emit {
         };
         let mut vals: Vec<_> = results.iter().enumerate().map(place).collect();
         let (ret, out) = (self.llty_results(results), self.out_params(results, |i| format!(" {}", vals[i])));
-        // Paths on which errors are made are cold.
-        let cold = if ["@\"fmt.Errorf\"", "@\"errors.New\""].contains(&code) { " cold" } else { "" };
+        // Paths on which errors are made, or the program ends, are cold.
+        const COLD: [&str; 7] = ["fmt.Errorf", "errors.New", "runtime.throw", "runtime.fatal", "runtime.fatalthrow", "sync.throw", "sync.fatal"];
+        let cold = if code.strip_prefix("@\"").and_then(|c| c.strip_suffix('"')).is_some_and(|c| COLD.contains(&c)) { " cold" } else { "" };
         let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args}){cold}");
         if ret == "void" {
             self.emit(&s);
@@ -147,12 +149,12 @@ impl Emit {
         let mut rest: Vec<_> = vals.iter_mut().filter(|v| v.is_empty()).collect();
         if let [v] = &mut rest[..] {
             **v = r;
-            return vals;
+        } else {
+            for (i, v) in rest.into_iter().enumerate() {
+                *v = self.extract(&ret, &r, i);
+            }
         }
-        for (i, v) in rest.into_iter().enumerate() {
-            *v = self.extract(&ret, &r, i);
-        }
-        vals
+        results.iter().zip(vals).map(|(t, v)| self.unpack_value(*t, &v)).collect()
     }
 
     /// Calls a function of the runtime for a map and a key: the variant for the key type, if there

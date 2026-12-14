@@ -4,6 +4,7 @@
 //! modified afterwards; all other values are SSA operands.
 
 mod calls;
+mod combine;
 mod data;
 mod expr;
 mod liveness;
@@ -284,7 +285,8 @@ impl Emit {
             self.c_frame(&f.params, &f.results);
         }
         for (i, v) in f.params.iter().enumerate() {
-            self.declare(*v, &format!("%p{i}"));
+            let x = self.unpack_value(params[i], &format!("%p{i}"));
+            self.declare(*v, &x);
         }
         for v in &f.results {
             let x = &self.p.vars[*v as usize];
@@ -414,6 +416,7 @@ impl Emit {
             self.store(*t, v, &format!("%r{i}"));
         }
         let (vals, tys): (Vec<_>, Vec<_>) = vals.iter().zip(tys).filter(|x| !self.is_out(*x.1)).map(|(v, t)| (v.clone(), *t)).unzip();
+        let vals: Vec<_> = vals.iter().zip(&tys).map(|(v, t)| self.pack(*t, v)).collect();
         match vals.len() {
             0 => self.term("ret void"),
             1 => {
@@ -850,7 +853,65 @@ impl Emit {
     }
     /// What the type of a parameter is. Nothing modifies big values while the function runs.
     fn llparam(&self, t: Ty) -> String {
-        if self.big(t) { "ptr noalias nocapture readonly".into() } else { self.llty(t) }
+        if self.big(t) { "ptr noalias nocapture readonly".into() } else { self.packed(t).unwrap_or_else(|| self.llty(t)) }
+    }
+    /// The type that a struct with several small fields in a word is passed and returned as, so that
+    /// each word takes one register.
+    fn packed(&self, t: Ty) -> Option<String> {
+        if !matches!(self.p.types.ukind(t), Kind::Array(..) | Kind::Struct(_)) || self.big(t) {
+            return None;
+        }
+        let words = self.p.types.size_align(t).0.div_ceil(8) as usize;
+        if self.registers(t) <= words as i64 {
+            return None;
+        }
+        let mut list = vec![String::new(); words];
+        self.words(t, 0, &mut list);
+        // Only padding.
+        list.iter_mut().filter(|w| w.is_empty()).for_each(|w| *w = "i64".into());
+        Some(format!("{{{}}}", list.join(", ")))
+    }
+    /// The type of each word of a value: that of a part that fills it, or i64.
+    fn words(&self, t: Ty, off: u64, out: &mut [String]) {
+        match self.p.types.ukind(t) {
+            Kind::Struct(f) => f.iter().zip(self.p.types.struct_layout(t).0).for_each(|(f, o)| self.words(f.ty, off + o, out)),
+            Kind::Array(n, e) => {
+                let size = self.p.types.size_align(*e).0;
+                (0..if size == 0 { 0 } else { *n as u64 }).for_each(|i| self.words(*e, off + i * size, out));
+            }
+            _ => {
+                let (size, i) = (self.p.types.size_align(t).0, (off / 8) as usize);
+                match self.p.types.ukind(t) {
+                    Kind::Slice(_) => out[i..i + 3].clone_from_slice(&["ptr".into(), "i64".into(), "i64".into()]),
+                    Kind::Interface(_) => out[i..i + 2].fill("ptr".into()),
+                    Kind::Basic(Basic::String) => out[i..i + 2].clone_from_slice(&["ptr".into(), "i64".into()]),
+                    Kind::Basic(Basic::Complex128) => out[i..i + 2].fill("double".into()),
+                    _ if size == 8 && off % 8 == 0 => out[i] = if self.p.types.basic(t) == Some(Basic::Complex64) { "i64".into() } else { self.llty(t) },
+                    // Complex numbers can lie across two words.
+                    _ if size > 0 => out[i..=((off + size - 1) / 8) as usize].fill("i64".into()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    /// A value of type `t` as it is passed, and back.
+    fn pack(&mut self, t: Ty, v: &str) -> String {
+        match self.packed(t) {
+            Some(ll) => self.reinterpret(t, v, &self.llty(t), &ll),
+            None => v.into(),
+        }
+    }
+    fn unpack_value(&mut self, t: Ty, v: &str) -> String {
+        match self.packed(t) {
+            Some(ll) => self.reinterpret(t, v, &ll, &self.llty(t)),
+            None => v.into(),
+        }
+    }
+    fn reinterpret(&mut self, t: Ty, v: &str, from: &str, to: &str) -> String {
+        let words = self.p.types.size_align(t).0.div_ceil(8);
+        let a = self.alloca_ll(&format!("[{words} x i64]"), 8);
+        self.emit(&format!("store {from} {v}, ptr {a}, align 8"));
+        self.val(&format!("load {to}, ptr {a}, align 8"))
     }
     /// Is a result of this type stored where a parameter says?
     fn is_out(&self, t: Ty) -> bool {
@@ -892,7 +953,7 @@ impl Emit {
     /// The type of a result. Huge values are returned as pointers to heap objects
     /// that nothing modifies.
     fn llresult(&self, t: Ty) -> String {
-        if self.by_address(t) { "ptr".into() } else { self.llty(t) }
+        if self.by_address(t) { "ptr".into() } else { self.packed(t).unwrap_or_else(|| self.llty(t)) }
     }
     fn llty_results(&self, v: &[Ty]) -> String {
         let v: Vec<_> = v.iter().copied().filter(|t| !self.is_out(*t)).collect();
