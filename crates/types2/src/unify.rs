@@ -9,7 +9,7 @@
 use crate::predicates::{tag, IfacePair};
 use crate::types::*;
 use dyigo_syntax::ast::ChanDir;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 /// Catches infinite recursion, see go.dev/issue/48619.
 const DEPTH_LIMIT: usize = 50;

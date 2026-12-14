@@ -5,7 +5,7 @@ use crate::termlist::terms_is_all;
 use crate::types::*;
 use crate::version::{GO1_14, GO1_18};
 use dyigo_syntax::Pos;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 use std::rc::Rc;
 
 /// Avoids excessive checking times due to the quadratic term list operations.

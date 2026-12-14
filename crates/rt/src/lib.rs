@@ -8,9 +8,11 @@
 #![allow(non_upper_case_globals)]
 
 pub mod bubble;
+pub mod bytealg;
 pub mod cgo;
 pub mod chan;
 pub mod gc;
+pub mod iface;
 pub mod os;
 pub mod panic;
 pub mod print;

@@ -125,7 +125,7 @@ impl Lower<'_> {
             l.push(Stmt::Return);
             jumps = l.fx.last_mut().unwrap().range.take().unwrap().jumps;
         });
-        self.push(Stmt::Call { dsts: vec![], callee: Callee::Value(f), args: vec![closure] });
+        self.push(Stmt::Call { dsts: vec![], callee: Callee::Value(f), args: vec![closure], link: Link::Known });
 
         // A panic in the body must not have been swallowed by the iterator.
         let missed = self.is_int(state, PANIC);

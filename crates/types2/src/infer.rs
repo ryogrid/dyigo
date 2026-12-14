@@ -6,7 +6,7 @@ use crate::types::*;
 use crate::unify::{Unifier, ASSIGN, EXACT, INEXACT};
 use crate::version::GO1_21;
 use dyigo_syntax::Pos;
-use std::collections::{HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
 
 impl Checker {
     /// Infers the type arguments missing in `targs` (which may be shorter than
@@ -216,7 +216,7 @@ impl Checker {
     /// Does `typ` contain any of `tparams`? Only parameters and results of a
     /// generic function are considered, not its type parameter list.
     pub fn is_parameterized(&mut self, tparams: &[Ty], typ: Ty) -> bool {
-        self.is_parameterized1(tparams, typ, &mut HashMap::new())
+        self.is_parameterized1(tparams, typ, &mut HashMap::default())
     }
     fn is_parameterized1(&mut self, tparams: &[Ty], typ: Ty, seen: &mut HashMap<Ty, bool>) -> bool {
         if let Some(r) = seen.get(&typ) {
@@ -274,7 +274,7 @@ impl Checker {
     /// Sets inferred types to NIL that refer back to their type parameter,
     /// directly or indirectly. Substituting them would not end.
     pub fn kill_cycles(&mut self, tparams: &[Ty], inferred: &mut [Ty]) {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for t in tparams {
             self.find_cycle(*t, tparams, inferred, &mut seen);
         }

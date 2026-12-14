@@ -2,7 +2,7 @@
 
 use crate::types::*;
 use crate::typestring::{Qualifier, TypeWriter};
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 
 /// An embedded type at the current depth.
 struct EmbeddedType {
@@ -266,7 +266,7 @@ impl Checker {
             return true;
         }
         let (m, _) = self.missing_method(v, t, static_, equivalent, cause);
-        m.is_nil() || self.has_invalid_embedded_fields(v, &mut HashSet::new())
+        m.is_nil() || self.has_invalid_embedded_fields(v, &mut HashSet::default())
     }
     fn has_invalid_embedded_fields(&mut self, t: Ty, seen: &mut HashSet<Ty>) -> bool {
         let s = self.deref_struct_ptr(t);

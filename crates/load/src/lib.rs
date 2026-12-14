@@ -13,7 +13,8 @@ mod test;
 use dyigo_syntax::ast::{ExprId, File};
 use dyigo_syntax::{parse, Error, Pos, SourceMap};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use dyigo_syntax::hash::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 pub use tags::{Tags, RELEASE};
@@ -121,7 +122,7 @@ struct State {
 impl Loader {
     pub fn new(goroot: PathBuf) -> Loader {
         Loader {
-            goroot, tags: Tags::default(), cgo: None, overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::new(),
+            goroot, tags: Tags::default(), cgo: None, overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::default(),
             local_prefix: None, set_strings: vec![], source_map: Rc::default(), next_id: 0,
         }
     }

@@ -7,7 +7,7 @@ use crate::typestring::quote;
 use crate::version::{as_go_version, GO1_21, GO_CURRENT};
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Pos;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 /// The elements of a syntax list as individual nodes.
 pub fn refs(list: &'static [Expr]) -> Vec<E> {

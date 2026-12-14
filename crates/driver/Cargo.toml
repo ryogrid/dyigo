@@ -12,4 +12,6 @@ dyigo-lower = { path = "../lower" }
 dyigo-gccheck = { path = "../gccheck" }
 dyigo-tir = { path = "../tir" }
 dyigo-emit = { path = "../emit" }
+dyigo-inline = { path = "../inline" }
+dyigo-escape = { path = "../escape" }
 dyigo-llvm = { path = "../llvm" }

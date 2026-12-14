@@ -599,7 +599,9 @@ define void @"runtime.memclrNoHeapPointers"(ptr nest %c, ptr %p, i64 %n) {
 }
 
 define i8 @"runtime.memequal"(ptr nest %c, ptr %p, ptr %q, i64 %n) {
-  %r = call i8 @rt_streq(ptr %p, ptr %q, i64 %n)
+  %c = call i32 @memcmp(ptr %p, ptr %q, i64 %n)
+  %e = icmp eq i32 %c, 0
+  %r = zext i1 %e to i8
   ret i8 %r
 }
 

@@ -22,7 +22,9 @@ name = "dyigo"
 version = "0.1.0"
 dependencies = [
  "dyigo-emit",
+ "dyigo-escape",
  "dyigo-gccheck",
+ "dyigo-inline",
  "dyigo-llvm",
  "dyigo-load",
  "dyigo-lower",
@@ -40,11 +42,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "dyigo-escape"
+version = "0.1.0"
+dependencies = [
+ "dyigo-tir",
+]
+
+[[package]]
 name = "dyigo-gccheck"
 version = "0.1.0"
 dependencies = [
  "dyigo-syntax",
  "dyigo-types2",
+]
+
+[[package]]
+name = "dyigo-inline"
+version = "0.1.0"
+dependencies = [
+ "dyigo-tir",
 ]
 
 [[package]]

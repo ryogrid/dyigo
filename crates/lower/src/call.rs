@@ -122,6 +122,15 @@ impl Lower<'_> {
         Callee::Value(self.expr(x))
     }
 
+    /// How a call reaches its function.
+    fn call_link(&self, fun: E) -> Link {
+        let d = self.object(self.strip(fun)).and_then(|o| self.decls.get(&self.c.origin(o)));
+        match d {
+            Some((d, _)) if d.body.is_none() => if self.links.noescape.contains(&d.pos) { Link::NoEscape } else { Link::Escapes },
+            _ => Link::Known,
+        }
+    }
+
     fn call_sig(&mut self, fun: E) -> Sig {
         let x = self.strip(fun);
         let t = self.func_type(x, fun);
@@ -186,7 +195,8 @@ impl Lower<'_> {
         all.extend(self.args(&sig, args, *spread));
         let kept = self.keep_alive(&callee, &mut all);
         let dsts: Vec<_> = sig.results.iter().map(|t| self.dst(*t)).collect();
-        self.push(Stmt::Call { dsts: dsts.iter().copied().map(Some).collect(), callee, args: all });
+        let link = self.call_link(fun);
+        self.push(Stmt::Call { dsts: dsts.iter().copied().map(Some).collect(), callee, args: all, link });
         if !kept.is_empty() {
             self.push(Stmt::KeepAlive(kept));
         }
@@ -262,6 +272,7 @@ impl Lower<'_> {
         let Kind::Func(sig) = self.p.types.ukind(t).clone() else { unreachable!() };
         let (symbol, name) = self.closure_name(what);
         let f = self.new_func(&symbol, &name);
+        self.p.funcs[f as usize].outer = Some(self.cur());
         if what != "range" {
             self.closure_counts.insert((f, ""), 0);
         }
@@ -286,6 +297,7 @@ impl Lower<'_> {
         let t = self.to_c(t2t);
         let (symbol, name) = self.closure_name("func");
         let f = self.new_func(&symbol, &name);
+        self.p.funcs[f as usize].outer = Some(self.cur());
         self.closure_counts.insert((f, ""), 0);
         self.p.funcs[f as usize].pos = e.pos;
         self.p.funcs[f as usize].end = body.end;
@@ -302,7 +314,7 @@ impl Lower<'_> {
     fn freeze(&mut self, callee: Callee, args: Vec<TE>) -> (Callee, Vec<TE>) {
         let callee = match callee {
             Callee::Static(f) => Callee::Static(f),
-            Callee::Value(e) => Callee::Value(self.temp(e)),
+            Callee::Value(e) | Callee::Known(_, e) => Callee::Value(self.temp(e)),
             Callee::Method(e, i) => Callee::Method(self.temp(e), i),
         };
         (callee, args.into_iter().map(|a| self.temp(a)).collect())
@@ -381,7 +393,7 @@ impl Lower<'_> {
     fn reuse_callee(&mut self, c: Callee) -> Callee {
         match c {
             Callee::Static(f) => Callee::Static(f),
-            Callee::Value(e) => Callee::Value(self.reuse(e)),
+            Callee::Value(e) | Callee::Known(_, e) => Callee::Value(self.reuse(e)),
             Callee::Method(e, i) => Callee::Method(self.reuse(e), i),
         }
     }
@@ -458,6 +470,7 @@ impl Lower<'_> {
         all.extend(self.args(&sig, args, *spread));
         let kept = self.keep_alive(&callee, &mut all);
         let (callee, vals) = self.freeze(callee, all);
+        let link = self.call_link(fun);
         if let Callee::Method(x, _) = &callee {
             self.check_iface(x); // the method is looked up now
         }
@@ -468,7 +481,7 @@ impl Lower<'_> {
                 l.push(Stmt::DeferCallee(callee.clone()));
             }
             let dsts = sig.results.iter().map(|_| None).collect();
-            l.push(Stmt::Call { dsts, callee, args });
+            l.push(Stmt::Call { dsts, callee, args, link });
             if !kept.is_empty() {
                 let kept = kept.into_iter().map(|v| l.reuse(v)).collect();
                 l.push(Stmt::KeepAlive(kept));

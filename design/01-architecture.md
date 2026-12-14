@@ -8,6 +8,8 @@
    | dyigo-types2    checker, inference             -> types, objects, recorded facts
    | dyigo-gccheck   directives, size limits        -> errors only
    | dyigo-lower     monomorphisation, order        -> TIR
+   | dyigo-inline    inlining, devirtualisation     -> TIR
+   | dyigo-escape    stack or heap                  -> TIR
    | dyigo-emit      code generation                -> textual LLVM IR
    | dyigo-llvm      parse, verify, optimise, emit  -> .o
    | cc + lld        with libdyigo_rt.a, C objects  -> executable
@@ -23,6 +25,8 @@
 | `crates/gccheck` | Checks of gc outside types2: directives, linknames, size limits | `noder`, `types/size.go`, `ssagen/pgen.go` |
 | `crates/tir` | Concrete interned types and the typed IR | - |
 | `crates/lower` | Checked syntax to TIR | `noder`, `walk`, `rangefunc`, `staticinit` |
+| `crates/inline` | Inlining before the escape analysis, static calls of interface methods | `inline`, `devirtualize` |
+| `crates/escape` | Escape analysis | `escape` |
 | `crates/emit` | TIR to LLVM IR, type descriptors, layouts | `reflectdata`, `ssagen` |
 | `crates/llvm` | FFI to libLLVM; nothing else calls LLVM | - |
 | `crates/rt` | The runtime, built as a static library | `src/runtime`, `internal/runtime/*` |
@@ -45,8 +49,8 @@ evaluation is fixed before LLVM sees the program.
 The lowering also does range-over-func, package initialisation and **static
 initialisation** (constant composite literals become LLVM globals instead of
 code, as in `cmd/compile/internal/staticinit`; without it `unicode`'s tables alone
-would be thousands of allocations at start-up). Escape analysis (M4) and
-devirtualisation will be passes over TIR.
+would be thousands of allocations at start-up). Inlining and escape analysis are passes over
+TIR, see [03](03-codegen.md).
 
 Every store of generated code goes through one function in `emit`, where write
 barriers will be added.

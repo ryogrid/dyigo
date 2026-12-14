@@ -5,12 +5,12 @@ use crate::walk::{self, Node};
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Error;
 use dyigo_types2::{Checker, Ty, Type};
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 /// Finds cycles through anonymous interfaces (go.dev/issue/56103).
 pub fn interface_cycles(c: &mut Checker, files: &[&'static File]) -> Vec<Error> {
     let mut errors = vec![];
-    let mut finder = CycleFinder { c, cyclic: HashMap::new() };
+    let mut finder = CycleFinder { c, cyclic: HashMap::default() };
     walk::files(files, &mut |n| {
         let Node::Expr(e @ Expr { kind: ExprKind::InterfaceType(_), .. }) = n else { return true };
         let Some(t) = finder.c.info.types.get(&e.id).map(|t| t.typ) else { return false };

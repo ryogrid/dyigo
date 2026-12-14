@@ -56,6 +56,11 @@ makes them pass. The number in `TODO.md` always comes from this file.
 `--typesdata` has no list: every test must pass, except those in
 `TYPESDATA_FAILURES` of `crates/testdir/src/main.rs`.
 
+## Comparisons with gc
+
+`tools/compare-escape.py` compares decisions of the escape analysis line by line.
+`DYIGO_TIMES=1` prints how long each phase of a build takes.
+
 ## Other levels
 
 - Rust unit tests per crate.

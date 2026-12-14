@@ -11,7 +11,7 @@ use crate::errors::ErrorDesc;
 use crate::types::*;
 use crate::typestring::{Qualifier, TypeWriter};
 use dyigo_syntax::Pos;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 #[derive(Default)]
 pub struct MonoGraph {

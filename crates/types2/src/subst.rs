@@ -5,7 +5,7 @@ use dyigo_syntax::Pos;
 use std::rc::Rc;
 
 /// Type parameters to types. A NIL type leaves the parameter as it is.
-pub type SubstMap = std::collections::HashMap<Ty, Ty>;
+pub type SubstMap = dyigo_syntax::hash::HashMap<Ty, Ty>;
 
 pub fn make_subst_map(tpars: &[Ty], targs: &[Ty]) -> SubstMap {
     assert_eq!(tpars.len(), targs.len());

@@ -85,7 +85,7 @@ impl Lower<'_> {
                     root = x;
                 }
                 if let ExprKind::Var(v) = root.kind {
-                    self.p.vars[v as usize].reassigned = true;
+                    self.reassigned(v);
                 }
                 self.push(Stmt::Assign(Some(p), v));
             }
@@ -161,26 +161,70 @@ impl Lower<'_> {
         let l = self.lhs(x);
         let l = self.stable(l);
         let t = self.lhs_type(&l).unwrap();
-        let old = match &l {
+        match l {
             Lhs::Blank => unreachable!(),
-            Lhs::Place(p) => p.clone(),
-            Lhs::Map(m, k) => {
-                let dst = self.dst(t);
-                self.push(Stmt::MapGet { dst: Some(dst), ok: None, map: m.clone(), key: k.clone() });
-                self.var(dst)
+            Lhs::Place(p) => {
+                let r = rhs(self, t);
+                let v = self.arith(op, p.clone(), r);
+                self.assign(Lhs::Place(p), v);
             }
-        };
-        let r = rhs(self, t);
-        let v = self.arith(op, old, r);
-        self.assign(l, v);
+            Lhs::Map(map, key) => {
+                let r = rhs(self, t);
+                let r = self.temp(r);
+                if matches!(op, AB::Div | AB::Rem) {
+                    // A division by zero must not add the key.
+                    let dst = self.dst(t);
+                    self.push(Stmt::MapGet { dst: Some(dst), ok: None, map: map.clone(), key: key.clone() });
+                    let old = self.var(dst);
+                    let v = self.arith(op, old, r);
+                    return self.assign(Lhs::Map(map, key), v);
+                }
+                let pt = self.p.types.ptr(t);
+                let dst = self.dst(pt);
+                self.push(Stmt::MapSlot { dst, map, key });
+                let slot = self.var(dst).deref(&self.p.types);
+                let v = self.arith(op, slot.clone(), r);
+                self.push(Stmt::Assign(Some(slot), v));
+            }
+        }
     }
 
     // ---- control flow
+
+    /// The value of a condition that is known although it may not be a constant expression.
+    /// Oracle: staticBool in cmd/compile/internal/noder/writer.go.
+    fn static_bool(&self, e: E) -> Option<bool> {
+        let e = unparen(e);
+        if let Some(v) = &self.tv(e).val {
+            return Some(dyigo_types2::constant::bool_val(v));
+        }
+        match &e.kind {
+            A::Unary(ast::UnOp::Not, x) => Some(!self.static_bool(x)?),
+            A::Binary(AB::LAnd, x, y) => match self.static_bool(x) {
+                Some(false) => Some(false),
+                Some(true) => self.static_bool(y),
+                None => None,
+            },
+            A::Binary(AB::LOr, x, y) => match self.static_bool(x) {
+                Some(true) => Some(true),
+                Some(false) => self.static_bool(y),
+                None => None,
+            },
+            _ => None,
+        }
+    }
 
     pub(crate) fn block(&mut self, f: impl FnOnce(&mut Self)) -> Vec<Stmt> {
         self.begin();
         f(self);
         self.finish()
+    }
+    /// The body of a loop.
+    fn loop_block(&mut self, f: impl FnOnce(&mut Self)) -> Vec<Stmt> {
+        self.fx.last_mut().unwrap().depth += 1;
+        let b = self.block(f);
+        self.fx.last_mut().unwrap().depth -= 1;
+        b
     }
     fn depth(&self) -> usize {
         self.fx.len() - 1
@@ -322,7 +366,7 @@ impl Lower<'_> {
                 let (closure, direct) = self.thunk(e, true);
                 let frame = self.frame();
                 self.var(frame);
-                self.push(Stmt::Defer { frame, closure, direct });
+                self.push(Stmt::Defer { frame, closure, direct, mem: Storage::Heap });
             }
             S::Return(v) => self.ret(v),
             S::Break(l) => {
@@ -342,6 +386,18 @@ impl Lower<'_> {
             S::Block(b) => self.stmts(&b.stmts),
             S::If { init, cond, then, els } => {
                 self.init(init);
+                // Code that never runs does not count, neither for the linker nor for the escape
+                // analysis. Oracle: ifStmt in cmd/compile/internal/noder/writer.go.
+                match self.static_bool(cond) {
+                    Some(true) => return self.stmts(&then.stmts),
+                    Some(false) => {
+                        if let Some(e) = els {
+                            self.stmt(e, None);
+                        }
+                        return;
+                    }
+                    None => {}
+                }
                 let c = self.expr_as(cond, Basic::Bool.ty());
                 let a = self.block(|l| l.stmts(&then.stmts));
                 let b = self.block(|l| {
@@ -367,6 +423,9 @@ impl Lower<'_> {
                     vars = lhs.iter().filter(|l| !l.is_blank()).filter_map(|l| self.new_object(l)).filter_map(|o| self.vars.get(&o).copied()).collect();
                 }
                 let id = self.new_label();
+                self.fx.last_mut().unwrap().depth += 1;
+                let depth = self.fx.last().unwrap().depth;
+                vars.iter().for_each(|v| self.var_depths[*v as usize] = depth);
                 let body = self.block(|l| {
                     if let Some(c) = cond {
                         let c = l.expr_as(c, Basic::Bool.ty());
@@ -374,6 +433,8 @@ impl Lower<'_> {
                     }
                     l.with_target(label, id, Some(id), |l| l.stmts(&body.stmts));
                 });
+                let before: Vec<_> = vars.iter().map(|v| (*v, self.p.vars[*v as usize].changed)).collect();
+                let funcs = self.p.funcs.len();
                 let post = self.block(|l| {
                     // Each iteration has its own copy of the variables.
                     for v in vars {
@@ -384,6 +445,11 @@ impl Lower<'_> {
                         l.stmt(p, None);
                     }
                 });
+                if self.p.funcs.len() == funcs {
+                    // What changes is the new copy, which no closure knows yet.
+                    before.into_iter().for_each(|(v, c)| self.p.vars[v as usize].changed = c);
+                }
+                self.fx.last_mut().unwrap().depth -= 1;
                 self.push(Stmt::Loop { label: id, body, post });
             }
             S::Range { key, value, define, x, body, .. } => self.range(key.as_ref(), value.as_ref(), *define, x, body, label),
@@ -469,8 +535,15 @@ impl Lower<'_> {
     }
 
     fn switch(&mut self, tag: Option<E>, cases: &'static [ast::CaseClause], label: Option<&str>) {
+        let constant = cases.iter().flat_map(|c| c.exprs.iter().flatten()).all(|e| self.tv(e).val.is_some());
         let tag = tag.map(|t| {
-            let v = self.expr(t);
+            let mut v = self.expr(t);
+            if let (ExprKind::Convert(x), true) = (&v.kind, constant) {
+                let bytes = matches!(self.p.types.ukind(x.ty), Kind::Slice(e) if self.p.types.basic(*e) == Some(Basic::Uint8));
+                if bytes && self.p.types.is_string(v.ty) {
+                    v.mem = Storage::Shared; // only compared with the cases, before anything else happens
+                }
+            }
             self.temp(v)
         });
         let default = cases.iter().position(|c| c.exprs.is_none());
@@ -671,7 +744,7 @@ impl Lower<'_> {
                 let m = self.expr(x);
                 let it = self.dst(types::MAP_ITER);
                 self.push(Stmt::MapIterInit { it, map: m });
-                let stmts = self.block(|l| {
+                let stmts = self.loop_block(|l| {
                     let more = l.dst(bool);
                     let k = key.map(|_| l.dst(kt));
                     let v = value.filter(|_| used).map(|_| l.dst(vt));
@@ -687,7 +760,7 @@ impl Lower<'_> {
             Kind::Chan(_, t) => {
                 let c = self.expr(x);
                 let chan = self.temp(c);
-                let stmts = self.block(|l| {
+                let stmts = self.loop_block(|l| {
                     let (dst, ok) = (l.dst(t), l.dst(bool));
                     l.push(Stmt::Recv { dst: Some(dst), ok: Some(ok), chan });
                     let c = l.var(ok);
@@ -703,7 +776,7 @@ impl Lower<'_> {
                 let s = self.temp(s);
                 let next = self.new_var(".pos", int);
                 self.push(Stmt::Declare(next, TE::zero(int)));
-                let stmts = self.block(|l| {
+                let stmts = self.loop_block(|l| {
                     let n = l.var(next);
                     let pos = l.temp(n);
                     let len = TE::new(int, ExprKind::Len(Box::new(s.clone())));
@@ -761,7 +834,7 @@ impl Lower<'_> {
                 };
                 let i = self.new_var(".i", kt);
                 self.push(Stmt::Declare(i, TE::int(kt, 0)));
-                let stmts = self.block(|l| {
+                let stmts = self.loop_block(|l| {
                     let iv = l.var(i);
                     let c = l.compare(CmpOp::Lt, iv.clone(), n);
                     stop(l, c);
