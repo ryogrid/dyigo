@@ -462,10 +462,12 @@ impl Heap {
     }
     fn set_goal(&mut self) {
         let p = self.percent as usize;
-        let goal = if self.percent < 0 { usize::MAX } else { (self.live + self.live / 100 * p).max((4 << 20) / 100 * p) };
-        // Goroutines need new spans after each collection, and their free slots count as used:
-        // with a small goal there would be time for nothing else.
-        let goal = goal.saturating_add(unsafe { sched::count() }.min(64) * (64 << 10));
+        // At least sweepMinHeapDistance, as in the oracle's mgcpacer.go, and room for the spans that
+        // goroutines need after each collection, whose free slots count as used. Otherwise a low
+        // GOGC leaves time for nothing else.
+        let spans = unsafe { sched::count() }.min(64) * (64 << 10);
+        let distance = (self.live / 100 * p).max(1 << 20).max(spans);
+        let goal = if self.percent < 0 { usize::MAX } else { (self.live + distance).max((4 << 20) / 100 * p) };
         // Near the limit, collect more often, but not all the time.
         self.next_gc = goal.min(self.limit.max(self.live + self.live / 16 + (1 << 20)));
     }
@@ -549,13 +551,7 @@ pub unsafe extern "C" fn rt_alloc(size: u64, noscan: bool) -> *mut u8 {
 }
 
 unsafe extern "C" fn gc() {
-    // The oracle parks the caller, which lets goroutines that are about to block
-    // or end do so. Here it matters even more: a running thread keeps everything
-    // alive that is left on its stack.
-    let limit = crate::os::rt_nanotime() + 1_000_000;
-    while sched::others_running() && crate::os::rt_nanotime() < limit {
-        libc::sched_yield();
-    }
+    sched::settle();
     sched::lock();
     rt_with_regs(collect_here);
     sched::unlock();

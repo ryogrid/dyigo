@@ -125,7 +125,9 @@ unsafe fn update(t: *mut Timer) {
         if !STARTED {
             STARTED = true;
             sched::spawn_locked(addr_of!(crate::program().hooks.timers), true, false);
-        } else if h.at(0) == t && !WAITING.is_null() {
+        } else if h.at(0) == t && !WAITING.is_null() && (*WAITING).status == sched::Status::Parked {
+            // Not if its time has just come: it runs already, will look at the heap
+            // again, and must not be counted twice as running.
             sched::ready(WAITING);
             WAITING = null_mut();
         }
