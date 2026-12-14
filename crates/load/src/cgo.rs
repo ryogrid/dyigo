@@ -28,6 +28,7 @@ enum Lang {
 pub struct Build {
     /// Output directory of cgo, for objects as well.
     dir: PathBuf,
+    package_dir: PathBuf,
     sources: Vec<(PathBuf, Lang)>,
     /// Arguments of the compilers, as indexed by `Lang`.
     flags: [Vec<String>; 3],
@@ -77,7 +78,7 @@ impl Build {
             let (dir, name) = (file.parent().unwrap(), file.file_name().unwrap());
             let out = self.dir.join(format!("_x{i:03}.o"));
             let mut command = compiler(*lang)?;
-            command.extend(["-I", "."].map(String::from));
+            command.extend(["-I".into(), path(&self.package_dir)]);
             command.extend(compiler_flags());
             command.extend_from_slice(&self.flags[*lang as usize]);
             command.extend(["-o".into(), path(&out), "-c".into(), name.to_string_lossy().into()]);
@@ -519,7 +520,7 @@ impl Cgo {
         let types = std::fs::read_to_string(&go_files[0]).map_err(|e| e.to_string())?;
         let exports = types.lines().filter_map(|l| l.strip_prefix("//go:cgo_export_dynamic ")?.split_whitespace().last());
         Ok((go_files, Build {
-            dir: obj, sources, flags: [c, cxx, fortran].map(|f| cpp.iter().cloned().chain(f).collect()), objects, ldflags,
+            dir: obj, package_dir: dir, sources, flags: [c, cxx, fortran].map(|f| cpp.iter().cloned().chain(f).collect()), objects, ldflags,
             exports: exports.map(Into::into).collect(),
         }))
     }

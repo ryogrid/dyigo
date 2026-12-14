@@ -86,3 +86,31 @@ pub extern "C" fn _cgo_release_context(_context: usize) {}
 pub extern "C" fn _cgo_topofstack() -> *const u8 {
     std::ptr::null()
 }
+
+/// Functions that package syscall uses in programs with cgo, because libc applies them to all
+/// threads. Oracle: runtime/cgo/linux_syscall.c.
+#[repr(C)]
+pub struct ArgSet {
+    args: *const usize,
+    result: usize,
+}
+macro_rules! libc_calls {
+    ($($name:ident = $f:ident($($i:literal),*);)*) => {$(
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(x: *mut ArgSet) {
+            let r = libc::$f($(*(*x).args.add($i) as _),*);
+            (*x).result = if r == -1 { *libc::__errno_location() as usize } else { r as usize };
+        }
+    )*};
+}
+libc_calls! {
+    _cgo_libc_setegid = setegid(0);
+    _cgo_libc_seteuid = seteuid(0);
+    _cgo_libc_setgid = setgid(0);
+    _cgo_libc_setgroups = setgroups(0, 1);
+    _cgo_libc_setregid = setregid(0, 1);
+    _cgo_libc_setresgid = setresgid(0, 1, 2);
+    _cgo_libc_setresuid = setresuid(0, 1, 2);
+    _cgo_libc_setreuid = setreuid(0, 1);
+    _cgo_libc_setuid = setuid(0);
+}

@@ -6,7 +6,7 @@
 //!   originals;
 //! - a line "p: rules" in overlay/MANIFEST applies: "only a.go b.go" keeps
 //!   just these originals, "noarch" selects files as for an unknown architecture,
-//!   "cgo" permits files that import "C",
+//!   (p can end in "/..." to include all packages below), "cgo" permits files that import "C",
 //!   "string x f" declares a constant x with the contents of the file f of the
 //!   distribution, in place of a file that is generated when that is built.
 
@@ -49,7 +49,8 @@ impl Rules {
         Ok(Rules(rules))
     }
     pub fn get(&self, pkg: &str) -> Rule {
-        self.0.get(pkg).cloned().unwrap_or_default()
+        let ancestors = pkg.match_indices('/').map(|(i, _)| format!("{}/...", &pkg[..i]));
+        self.0.get(pkg).or_else(|| ancestors.filter_map(|p| self.0.get(&p)).last()).cloned().unwrap_or_default()
     }
 }
 

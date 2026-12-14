@@ -79,6 +79,8 @@ pub unsafe fn reserve(size: usize) -> *mut u8 {
     if p == libc::MAP_FAILED {
         crate::fatal("runtime: cannot reserve address space");
     }
+    // A core dump sent to a pipe contains the unused part as zeros, which never ends.
+    libc::madvise(p, size, libc::MADV_DONTDUMP);
     p.cast()
 }
 

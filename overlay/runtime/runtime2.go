@@ -70,6 +70,8 @@ type m struct {
 	mallocing   int32
 	throwing    throwType
 	traceback   uint8
+	lockedExt   uint32 // by LockOSThread
+	lockedInt   uint32 // by calls from C
 	ditEnabled  bool
 	cheaprand   uint32
 	cheaprand64 uint64

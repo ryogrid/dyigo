@@ -70,11 +70,30 @@ func Gosched() { rt_yield() }
 func Breakpoint() { breakpoint() }
 
 // LockOSThread wires the calling goroutine to its current operating system thread.
-// Every goroutine has a thread of its own, so there is nothing to do.
-func LockOSThread() {}
+// Every goroutine has a thread of its own, so this only counts.
+func LockOSThread() { getg().m.lockedExt++ }
 
 // UnlockOSThread undoes an earlier call to LockOSThread.
-func UnlockOSThread() {}
+func UnlockOSThread() {
+	if mp := getg().m; mp.lockedExt > 0 {
+		mp.lockedExt--
+	}
+}
+
+func lockedOSThread() bool {
+	mp := getg().m
+	return mp.lockedExt != 0 || mp.lockedInt != 0
+}
+
+//go:linkname syscall_runtime_doAllThreadsSyscall syscall.runtime_doAllThreadsSyscall
+func syscall_runtime_doAllThreadsSyscall(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2, err uintptr) {
+	if iscgo {
+		// In cgo, we are not aware of threads created in C, so this approach will not work.
+		panic("doAllThreadsSyscall not supported with cgo enabled")
+	}
+	throw("dyigo does not implement system calls on all threads")
+	return
+}
 
 // GOMAXPROCS sets the maximum number of CPUs that can be executing
 // simultaneously and returns the previous setting. If n < 1, it does not change

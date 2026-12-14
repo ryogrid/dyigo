@@ -46,7 +46,10 @@ func rtInitDone() {
 // set on a thread that was not created here: then fn may have to wait until all packages are
 // initialised.
 func cgocallbackg(fn, frame unsafe.Pointer, foreign bool) {
-	if getg().nocgocallback {
+	gp := getg()
+	gp.m.lockedInt++
+	defer func() { gp.m.lockedInt-- }()
+	if gp.nocgocallback {
 		panic("runtime: function marked with #cgo nocallback called back into Go")
 	}
 	if foreign && !mainInitDone.Load() {

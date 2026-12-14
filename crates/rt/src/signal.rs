@@ -22,9 +22,20 @@ pub unsafe fn init() {
     for s in [libc::SIGSEGV, libc::SIGBUS] {
         handle(s, fault, libc::SA_NODEFER);
     }
+    (1..65).filter(|s| harmless(*s)).for_each(|s| handle(s, ignore, libc::SA_RESTART));
     // Writes to broken pipes fail; package os asks for the signal if it matters.
     libc::signal(libc::SIGPIPE, libc::SIG_IGN);
 }
+
+/// Signals that have no effect on Go programs unless they ask for them, but otherwise end the
+/// process: those with just _SigNotify in sigtab_linux_generic.go.
+fn harmless(sig: i32) -> bool {
+    const LIST: [i32; 9] = [
+        libc::SIGUSR1, libc::SIGUSR2, libc::SIGALRM, libc::SIGXCPU, libc::SIGXFSZ, libc::SIGVTALRM, libc::SIGPROF, libc::SIGIO, libc::SIGPWR,
+    ];
+    LIST.contains(&sig) || sig >= 35
+}
+extern "C" fn ignore(_: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {}
 
 /// For signals that mean a fault in C code. Go code does not cause them.
 pub unsafe fn init_cgo() {
@@ -52,12 +63,22 @@ extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_
         _ => "SIGABRT: abort",
     };
     unsafe {
+        let g = getg();
+        // The first thread only waits, and gets signals sent to the process.
+        if g.is_null() && libc::gettid() != libc::getpid() {
+            // raisebadsignal: the matter of C code alone.
+            libc::signal(sig, libc::SIG_DFL);
+            let mut set = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, sig);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, null_mut());
+            libc::raise(sig);
+        }
         let pc = (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RIP as usize];
-        let _ = write!(Stderr, "{name}\nPC={pc:#x} m=0 sigcode={}", (*info).si_code);
+        let _ = write!(Stderr, "{name}\nPC={pc:#x} m=0 sigcode={}", (*info).si_code as i64 as u64);
         if sig == libc::SIGSEGV || sig == libc::SIGBUS {
             let _ = write!(Stderr, " addr={:#x}", (*info).si_addr() as usize);
         }
-        let g = getg();
         if !g.is_null() && (*g).status == sched::Status::Foreign {
             let _ = write!(Stderr, "\nsignal arrived during cgo execution\n\ngoroutine {} [syscall]:", (*g).id);
         }
@@ -157,6 +178,7 @@ pub unsafe extern "C" fn rt_signal_set(sig: u32, action: i64) {
     }
     match action {
         2 => handle(sig, notify, libc::SA_RESTART),
+        0 if harmless(sig) => handle(sig, ignore, libc::SA_RESTART),
         0 if sig != libc::SIGPIPE => drop(libc::signal(sig, libc::SIG_DFL)),
         _ => drop(libc::signal(sig, libc::SIG_IGN)),
     }
