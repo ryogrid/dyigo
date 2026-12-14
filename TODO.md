@@ -243,9 +243,14 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 - [x] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
 - [x] `cmd/goopg` builds (1:56 min cold; gc 0:42)
 - [ ] `initdb`, start, simple queries; its tests against the binary
-- [ ] Benchmark (TPC-H runner, pgbench-like load) against gc, with profiles
+- [ ] Benchmark against gc with profiles: the 22 queries of TPC-H at SF=1 (pgbench is I/O bound)
 
 ## M6 GC port
+
+A port of the official allocator and collector with, in principle, **the same logic**: size
+classes, spans, pacer, assists, sweeping, scavenger and their constants are taken over.
+No tuning for goopg or any other program; TPC-H only checks the result. Deviations are
+allowed where conservative stacks or LLVM force them, and are listed in design/04.
 
 - [ ] Size classes, mheap, mcentral, mcache, heap bitmaps
 - [ ] Write barriers on every path

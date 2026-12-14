@@ -26,7 +26,8 @@ tried at the end of M3, because it validates D9 early; its cost is small once
 
 **Priority** (decided after M3): M4 and M5 are merged when they work, even where targets are not
 reached; `TODO.md` says how to resume. Then goopg has to compile and run (modules, crypto,
-`golang.org/x/sys/unix`), and M6 follows. Speed is measured on goopg.
+`golang.org/x/sys/unix`), and M6 follows, as a port with the logic of the official collector and
+without tuning for particular programs. Generated code is measured with TPC-H on goopg.
 
 ## Way of working
 
