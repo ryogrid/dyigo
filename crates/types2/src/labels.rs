@@ -4,7 +4,7 @@ use crate::errors::ErrorDesc;
 use crate::types::*;
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Pos;
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 
 /// The label declarations of a block; `BlockId` refers to enclosing ones.
 struct BlockInfo {
@@ -24,7 +24,7 @@ struct Labels {
 
 impl Labels {
     fn new_block(&mut self, parent: Option<BlockId>, lstmt: LabeledStmt) -> BlockId {
-        self.blocks.push(BlockInfo { parent, lstmt, labels: HashSet::new() });
+        self.blocks.push(BlockInfo { parent, lstmt, labels: HashSet::default() });
         self.blocks.len() - 1
     }
     fn enclosing(&self, b: BlockId) -> impl Iterator<Item = &BlockInfo> {

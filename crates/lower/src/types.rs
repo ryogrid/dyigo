@@ -6,7 +6,8 @@ use dyigo_tir::*;
 use dyigo_types2 as t2;
 use dyigo_types2::store::is_exported;
 use dyigo_types2::{BasicKind, ObjId, PkgId};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 pub(crate) struct NamedInfo {
@@ -246,7 +247,7 @@ impl Lower<'_> {
             return None;
         }
         let mut current = vec![(start, vec![], is_ptr)];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while !current.is_empty() {
             let mut found = vec![];
             let mut next = vec![];
@@ -304,7 +305,7 @@ impl Lower<'_> {
     fn method_set(&mut self, t: Ty) -> Vec<(String, Ty)> {
         let types = &self.p.types;
         let mut names = BTreeSet::new();
-        let (mut work, mut seen) = (vec![t], HashSet::new());
+        let (mut work, mut seen) = (vec![t], HashSet::default());
         while let Some(t) = work.pop() {
             let t = match types.kind(t) {
                 Kind::Pointer(e) => *e,

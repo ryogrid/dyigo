@@ -9,13 +9,13 @@ use dyigo_syntax::ast::*;
 use dyigo_syntax::{Error, Pos};
 use dyigo_types2::constant::int64_val;
 use dyigo_types2::{Checker, Mode, ObjId, Ty, Type};
-use std::collections::{HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
 
 /// MAXWIDTH of amd64/galign.go
 const MAX_WIDTH: i64 = 1 << 50;
 
 pub fn check(c: &mut Checker, files: &[&'static File]) -> Vec<Error> {
-    let mut s = Sizes { c, done: HashMap::new(), checked: HashSet::new(), queue: vec![], errors: vec![], pos: 0 };
+    let mut s = Sizes { c, done: HashMap::default(), checked: HashSet::default(), queue: vec![], errors: vec![], pos: 0 };
     for d in files.iter().flat_map(|f| &f.decls) {
         match d {
             Decl::Const(_) => {}

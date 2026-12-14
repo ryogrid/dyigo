@@ -2,14 +2,14 @@
 
 use crate::types::*;
 use dyigo_syntax::ast::ExprKind;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 impl Checker {
     /// Reports direct cycles among package-level type declarations: those that
     /// lead from type name to type name, without any type literal in between.
     pub fn direct_cycles(&mut self) {
         // The path index of names being processed; `None` if done.
-        let mut path_idx = HashMap::new();
+        let mut path_idx = HashMap::default();
         for o in self.obj_list.clone() {
             if self.is_type_name(o) {
                 self.direct_cycle(o, &mut path_idx);

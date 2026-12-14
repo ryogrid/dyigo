@@ -8,7 +8,7 @@
 use crate::constant::Const;
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Pos;
-use std::collections::{HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
 use std::rc::Rc;
 
 macro_rules! handle {

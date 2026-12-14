@@ -17,7 +17,7 @@ use dyigo_syntax::{Error, Pos};
 use dyigo_tir::*;
 use dyigo_types2 as t2;
 use dyigo_types2::{Checker, ObjId, ObjKind};
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 use std::rc::Rc;
 
 /// A checked package, as input of the lowering.
@@ -88,7 +88,7 @@ pub(crate) struct FuncCtx {
 pub struct Lower<'a> {
     c: &'a mut Checker,
     /// Functions without body that code generation implements.
-    known: &'a std::collections::HashSet<String>,
+    known: &'a dyigo_syntax::hash::HashSet<String>,
     p: Program,
     errors: Vec<Error>,
     env: Rc<Env>,
@@ -141,11 +141,11 @@ struct GoFile {
 
 /// Lowers a program. `packages` are in dependency order; the last one is main, or a `library`
 /// of which all functions are wanted.
-pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::HashSet<String>, library: bool) -> Result<Program, Vec<Error>> {
+pub fn lower(c: &mut Checker, packages: &[Package], known: &dyigo_syntax::hash::HashSet<String>, library: bool) -> Result<Program, Vec<Error>> {
     let mut l = Lower {
-        c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
-        named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, decls: HashMap::new(), init_numbers: HashMap::new(), instances: HashMap::new(), queue: vec![],
-        globals: HashMap::new(), iface_queue: vec![], type_gens: HashMap::new(), live: Default::default(), direct_methods: HashMap::new(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), var_depths: vec![], at: 0, next_label: 0,
+        c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::default(), type_cache: HashMap::default(),
+        named: HashMap::default(), named_info: vec![], symbols: HashMap::default(), closure_counts: HashMap::default(), package_order: HashMap::default(), statics: 0, decls: HashMap::default(), init_numbers: HashMap::default(), instances: HashMap::default(), queue: vec![],
+        globals: HashMap::default(), iface_queue: vec![], type_gens: HashMap::default(), live: Default::default(), direct_methods: HashMap::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::default(), var_depths: vec![], at: 0, next_label: 0,
     };
     l.program(packages, library);
     if library {
@@ -242,7 +242,7 @@ impl Lower<'_> {
         };
         let mut types: Vec<_> = self.c.info.defs.iter().filter(|d| local(d.1)).map(|(pos, o)| (*pos, *o)).collect();
         types.sort();
-        let mut next: HashMap<t2::PkgId, u32> = HashMap::new();
+        let mut next: HashMap<t2::PkgId, u32> = HashMap::default();
         for (_, o) in types {
             let n = next.entry(self.c.obj(o).pkg).or_default();
             *n += 1;
@@ -434,7 +434,7 @@ impl Lower<'_> {
     }
 
     pub(crate) fn enter(&mut self, id: FuncId, old_loops: bool) {
-        self.fx.push(FuncCtx { id, blocks: vec![vec![]], at: 0, range: None, real: self.fx.len(), targets: vec![], labels: HashMap::new(), depth: 0, old_loops });
+        self.fx.push(FuncCtx { id, blocks: vec![vec![]], at: 0, range: None, real: self.fx.len(), targets: vec![], labels: HashMap::default(), depth: 0, old_loops });
     }
     pub(crate) fn leave(&mut self) {
         let mut f = self.fx.pop().unwrap();

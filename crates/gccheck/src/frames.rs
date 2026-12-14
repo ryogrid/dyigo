@@ -10,7 +10,7 @@ use crate::walk::{self, Node};
 use dyigo_syntax::ast::*;
 use dyigo_syntax::{Error, Pos};
 use dyigo_types2::{BuiltinId, Checker, Mode, ObjId, ObjKind, Ty, Type};
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 const MAX_STACK_SIZE: i64 = 1 << 30;
 /// ir.MaxStackVarSize
@@ -23,7 +23,7 @@ const INLINE_BUDGET: u32 = 80;
 const CALL_COST: u32 = 57;
 
 pub fn check(c: &mut Checker, files: &[&'static File]) -> Vec<Error> {
-    let mut funcs = HashMap::new();
+    let mut funcs = HashMap::default();
     for f in files {
         for d in &f.decls {
             let Decl::Func(d) = d else { continue };
@@ -33,7 +33,7 @@ pub fn check(c: &mut Checker, files: &[&'static File]) -> Vec<Error> {
             }
         }
     }
-    let mut s = Frames { c, funcs, inlined: HashMap::new(), frame: Frame::default(), body: &[] };
+    let mut s = Frames { c, funcs, inlined: HashMap::default(), frame: Frame::default(), body: &[] };
     let mut errors = vec![];
     for d in files.iter().flat_map(|f| &f.decls) {
         match d {

@@ -8,11 +8,11 @@ use dyigo_syntax::ast::*;
 use dyigo_syntax::{Error, Pos};
 use dyigo_types2::version::as_go_version;
 use dyigo_types2::{Checker, GoVersion};
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 
 /// Returns the valid linknames.
 pub fn check(c: &mut Checker, files: &[&'static File], o: &Options, errors: &mut Vec<Error>) -> Linknames {
-    let mut linknames = Linknames::new();
+    let mut linknames = Linknames::default();
     for f in files {
         let owners = owners(f);
         let imports = |path: &str| f.imports.iter().any(|i| i.path == path);
@@ -163,7 +163,7 @@ pub fn redeclared_symbols(c: &Checker, files: &[&'static File], linknames: &Link
     if linknames.is_empty() {
         return errors;
     }
-    let mut seen: HashMap<String, Pos> = HashMap::new();
+    let mut seen: HashMap<String, Pos> = HashMap::default();
     for d in files.iter().flat_map(|f| &f.decls) {
         let names = match d {
             Decl::Func(d) if d.body.is_some() && d.recv.is_none() && d.name.name != "init" => std::slice::from_ref(&d.name),

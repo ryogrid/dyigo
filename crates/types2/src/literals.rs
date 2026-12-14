@@ -6,7 +6,8 @@ use crate::store::is_exported;
 use crate::types::*;
 use crate::version::{GO1_13, GO1_27};
 use dyigo_syntax::ast::*;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
+use std::collections::BTreeMap;
 
 /// Maps paths to fields. Two paths collide if one is a prefix of the other
 /// (trie.go).
@@ -293,7 +294,7 @@ impl Checker {
         // If the map key type is an interface (but not a type parameter), the
         // type of a constant key matters when checking for duplicates.
         let key_is_interface = self.is_non_type_param_interface(key_type);
-        let mut visited: HashMap<KeyVal, Vec<Ty>> = HashMap::new();
+        let mut visited: HashMap<KeyVal, Vec<Ty>> = HashMap::default();
         for elem in elems {
             let Some(key) = &elem.key else {
                 self.error(elem.value.start(), "missing key in map literal");
@@ -327,7 +328,7 @@ impl Checker {
     /// type, and their indices against the length if known (`length` >= 0).
     /// Returns the length of the literal (maximum index value + 1).
     pub fn indexed_elts(&mut self, elts: &'static [Element], typ: Ty, length: i64) -> i64 {
-        let mut visited = HashSet::new();
+        let mut visited = HashSet::default();
         let (mut index, mut max) = (0i64, 0);
         for elem in elts {
             let pos = elem.key.as_ref().unwrap_or(&elem.value).start();

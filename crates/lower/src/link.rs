@@ -6,7 +6,7 @@ use dyigo_syntax::ast::Decl;
 use dyigo_syntax::Pos;
 use dyigo_tir::FuncId;
 use dyigo_types2::ObjId;
-use std::collections::{HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
 
 /// Go functions called by generated code.
 const CALLED: &[&str] = &[

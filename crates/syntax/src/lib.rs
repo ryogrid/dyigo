@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod branches;
 pub mod constraint;
+pub mod hash;
 pub mod line;
 pub mod parser;
 pub mod printer;

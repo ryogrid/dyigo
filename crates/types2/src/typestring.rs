@@ -5,7 +5,7 @@ use crate::context::Context;
 use crate::store::is_exported;
 use crate::types::*;
 use dyigo_syntax::ast::ChanDir;
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 use std::fmt::Write;
 
 /// How package names are printed.
@@ -40,7 +40,7 @@ pub fn quote(s: &str) -> String {
 
 impl<'a> TypeWriter<'a> {
     pub fn new(c: &'a Checker, qf: Qualifier) -> TypeWriter<'a> {
-        TypeWriter { c, buf: String::new(), seen: HashSet::new(), qf, ctxt: None, tparams: no_types(), param_names: true, pkg_info: false, tp_subscripts: false }
+        TypeWriter { c, buf: String::new(), seen: HashSet::default(), qf, ctxt: None, tparams: no_types(), param_names: true, pkg_info: false, tp_subscripts: false }
     }
     /// Interfaces in hashed types must have their type sets computed.
     pub fn hasher(c: &'a Checker, ctxt: &'a Context) -> TypeWriter<'a> {

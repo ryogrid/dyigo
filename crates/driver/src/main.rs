@@ -1,6 +1,7 @@
 //! The `dyigo` command.
 
 mod embed;
+mod pool;
 mod test;
 
 use dyigo_load::{cgo, Loader, Source};
@@ -18,6 +19,7 @@ commands:
   run        compile and run
   test       test packages; see dyigo test -h
   escape     print the decisions of the escape analysis; -pkg path for all functions of a package
+  inline     print the functions that can be inlined, in the same way
   emit-llvm  print the LLVM IR (after optimisation, unless -O0)
 
 flags:
@@ -29,6 +31,9 @@ flags:
 
 Packages outside of the standard library may import \"C\", unless CGO_ENABLED=0. The
 environment variables of cmd/go for this (CC, CGO_CFLAGS, ...) have their meaning.";
+
+#[global_allocator]
+static POOL: pool::Pool = pool::Pool;
 
 #[derive(Clone)]
 struct Options {
@@ -45,6 +50,8 @@ struct Options {
     test: Option<String>,
     /// Only print what the escape analysis decides.
     log_escape: bool,
+    /// Only print what can be inlined.
+    log_inline: bool,
     /// Import path of a package to be lowered with all its functions.
     library: Option<String>,
 }
@@ -53,7 +60,7 @@ impl Default for Options {
     fn default() -> Options {
         Options {
             files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![],
-            complete: false, test: None, log_escape: false, library: None,
+            complete: false, test: None, log_escape: false, log_inline: false, library: None,
         }
     }
 }
@@ -77,6 +84,17 @@ fn quit(status: i32) -> ! {
         let _ = std::fs::remove_dir_all(d);
     }
     std::process::exit(status)
+}
+
+/// With DYIGO_TIMES set, prints the time since the last call, which `what` has taken.
+fn time(what: &str) {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if std::env::var_os("DYIGO_TIMES").is_some() {
+        let now = std::time::Instant::now();
+        if let Some(t) = LAST.lock().unwrap().replace(now) {
+            eprintln!("{what:>8} {:6.0} ms", (now - t).as_secs_f64() * 1e3);
+        }
+    }
 }
 
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -104,7 +122,7 @@ fn run() {
         let mut value = || args.next().unwrap_or_else(|| fail(format!("{a} needs an argument")));
         match a.as_str() {
             "-complete" => o.complete = true,
-            "-pkg" if cmd == "escape" => o.library = Some(value()),
+            "-pkg" if matches!(&*cmd, "escape" | "inline") => o.library = Some(value()),
             f if flag(&mut o, f) => {}
             "-o" => o.out = Some(value().into()),
             "-I" => {
@@ -126,6 +144,10 @@ fn run() {
     match cmd.as_str() {
         "check" => {
             check(&o, false);
+        }
+        "inline" => {
+            o.log_inline = true;
+            front_end(&o);
         }
         "escape" => {
             o.log_escape = true;
@@ -171,7 +193,7 @@ fn report(map: &SourceMap, errs: Vec<Error>) -> ! {
 fn print_errors(map: &SourceMap, mut errs: Vec<Error>) {
     // As cmd/compile/internal/base does: sorted, without repetitions, and
     // only the first syntax error per line.
-    let (mut seen, mut lines) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    let (mut seen, mut lines) = (dyigo_syntax::hash::HashSet::default(), dyigo_syntax::hash::HashSet::default());
     errs.retain(|e| {
         let p = map.position(e.pos);
         let line = (p.file, p.line);
@@ -248,6 +270,7 @@ fn load_test(l: &mut Loader, path: &str) -> dyigo_load::Program {
 
 /// Loads and checks the program. `build` if code is to be generated.
 fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<cgo::Build>) {
+    time("");
     let mut l = loader(o);
     let mut program = match (&o.test, &o.dir) {
         (Some(path), _) => load_test(&mut l, path),
@@ -280,6 +303,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     if errs.iter().any(|e| e.msg.starts_with("syntax error")) {
         report(&map.borrow(), errs);
     }
+    time("load");
     let mut c = Checker::new(Config { ignore_branch_errors: true, ..Config::default() }, map.clone());
     let mut out = vec![];
     let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
@@ -348,11 +372,21 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
 
 fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
     let (mut c, pkgs, builds) = check(o, true);
+    time("check");
     let known = dyigo_emit::intrinsic_names();
     match dyigo_lower::lower(&mut c, &pkgs, &known, o.library.is_some()) {
         Ok(mut p) => {
+            time("lower");
             if o.opt != dyigo_llvm::OptLevel::None && !o.log_escape {
-                dyigo_inline::inline(&mut p, &known);
+                let list = dyigo_inline::inline(&mut p, &known);
+                if o.log_inline {
+                    for (f, cost) in list {
+                        let f = &p.funcs[f as usize];
+                        println!("{}: {} cost {cost}", c.source.borrow().position(f.pos), f.name);
+                    }
+                    quit(0)
+                }
+                time("inline");
             }
             // cmd/link does this in the oracle.
             if let Some(g) = p.globals.iter_mut().find(|g| g.symbol == "runtime.defaultGOROOT") {
@@ -369,7 +403,10 @@ fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
                 quit(0)
             }
             dyigo_escape::analyze(&mut p, None);
-            (dyigo_emit::emit(p, c.source.clone()), builds)
+            time("escape");
+            let modules = dyigo_emit::emit(p, c.source.clone());
+            time("emit");
+            (modules, builds)
         }
         Err(e) => report(&c.source.borrow(), e),
     }
@@ -503,6 +540,7 @@ fn link(o: &Options, modules: &[dyigo_emit::Module], builds: &[cgo::Build], out:
     order.sort_by_key(|m| std::cmp::Reverse(m.ir.len()));
     let mut objs = parallel(&order, |m| object(o, m, cache.as_deref(), dir))?;
     objs.sort();
+    time("compile");
     let foreign = builds.iter().map(|b| b.compile()).collect::<Result<Vec<_>, _>>()?.concat();
     for warnings in parallel(&foreign, |c| c.run())? {
         eprint!("{warnings}");
@@ -529,6 +567,7 @@ fn link(o: &Options, modules: &[dyigo_emit::Module], builds: &[cgo::Build], out:
         .args(builds.iter().rev().flat_map(|b| &b.ldflags))
         .args(["-lpthread", "-lm", "-ldl"])
         .output();
+    time("link");
     match r {
         Ok(r) if r.status.success() => Ok(()),
         Ok(r) => Err(format!("link failed:\n{}", String::from_utf8_lossy(&r.stderr))),

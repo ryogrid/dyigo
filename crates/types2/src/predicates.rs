@@ -3,7 +3,7 @@
 use crate::subst::make_subst_map;
 use crate::termlist::terms_is_all;
 use crate::types::*;
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 
 /// A stack of interface pairs being compared, to detect cycles.
 pub struct IfacePair<'a> {
@@ -152,7 +152,7 @@ impl Checker {
     /// `comparableType`: `None` if comparable, else the reason (possibly empty).
     /// If `dynamic`, interfaces other than type parameters are always comparable.
     pub fn comparable_type(&mut self, t: Ty, dynamic: bool) -> Option<String> {
-        self.comparable_type_seen(t, dynamic, &mut HashSet::new())
+        self.comparable_type_seen(t, dynamic, &mut HashSet::default())
     }
     fn comparable_type_seen(&mut self, t: Ty, dynamic: bool, seen: &mut HashSet<Ty>) -> Option<String> {
         if !seen.insert(t) {

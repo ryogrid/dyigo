@@ -39,6 +39,11 @@ impl Emit {
                 let f = null(&f).to_string();
                 (self.val(&format!("load ptr, ptr {f}")), f, None)
             }
+            Callee::Known(f, e) => {
+                let v = self.expr(e);
+                self.nil_check(&v);
+                (self.symbol(*f), null(&v).to_string(), None)
+            }
             Callee::Method(e, i) => {
                 let v = self.expr(e);
                 let (itab, data) = self.parts(e.ty, &v);
@@ -53,7 +58,7 @@ impl Emit {
         let results = match callee {
             // As the caller declares them: for a function found by its linkname that can be
             // uintptr instead of a pointer.
-            Callee::Static(f) => {
+            Callee::Static(f) | Callee::Known(f, _) => {
                 let own = self.results[*f as usize].iter().zip(dsts);
                 own.map(|(t, d)| d.map_or(*t, |v| self.p.vars[v as usize].ty)).collect()
             }
@@ -389,9 +394,20 @@ impl Emit {
                 let v = self.expr(s);
                 let (p, n) = self.parts(s.ty, &v);
                 let i = self.expr(pos);
+                let q = self.val(&format!("getelementptr i8, ptr {p}, i64 {i}"));
+                let c = self.val(&format!("load i8, ptr {q}"));
+                let c0 = self.val(&format!("zext i8 {c} to i32"));
+                let ascii = self.val(&format!("icmp ult i8 {c}, 128"));
+                let (slow, done) = (self.new_label("rune"), self.new_label("done"));
+                let from = self.f.block.clone();
+                self.cond_br(&ascii, &done, &slow);
+                self.label(&slow);
                 let r = self.val(&format!("call i64 @rt_decode_rune(ptr {p}, i64 {n}, i64 {i})"));
-                let w = self.val(&format!("lshr i64 {r}, 32"));
-                let r = self.val(&format!("trunc i64 {r} to i32"));
+                let w1 = self.val(&format!("lshr i64 {r}, 32"));
+                let r1 = self.val(&format!("trunc i64 {r} to i32"));
+                self.label(&done);
+                let w = self.val(&format!("phi i64 [1, %{from}], [{w1}, %{slow}]"));
+                let r = self.val(&format!("phi i32 [{c0}, %{from}], [{r1}, %{slow}]"));
                 self.set_dst(Some(*rune), &r);
                 self.set_dst(Some(*width), &w);
             }

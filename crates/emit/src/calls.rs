@@ -63,13 +63,13 @@ impl Emit {
         let f = std::mem::take(&mut self.f);
         let text = format!(
             "define hidden {ret} {symbol}({params}) {ATTRS} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
-            units::scope(0, 0), f.allocas, f.body
+            units::SUBPROGRAM, f.allocas, f.body
         );
         let decl = format!("declare hidden {ret} {symbol}({params}) nounwind\n");
         // Tracebacks show the stub, as in gc.
         let artificial = symbol.starts_with("@reflect.call");
         let name = if artificial { "reflect.call" } else { "reflect.makeFuncStub" };
-        let scope = units::Scope { name: name.into(), linkage_name: format!("{name}(...)"), files: f.files, line: 1, artificial, inlines: vec![] };
+        let scope = units::Scope { name: name.into(), linkage_name: format!("{name}(...)"), files: f.files, line: 1, artificial, inlines: vec![], locations: f.locations };
         self.define_func(symbol, "reflect.calls", text, decl, scope);
     }
 

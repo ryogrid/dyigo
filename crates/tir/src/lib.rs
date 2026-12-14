@@ -7,6 +7,7 @@
 //! order, which fixes the order of evaluation the way gc's order pass does.
 
 pub mod types;
+pub use dyigo_syntax::hash;
 mod scc;
 mod visit;
 
@@ -34,10 +35,10 @@ pub struct Program {
     pub start: FuncId,
     /// Method sets of the types whose values can be in interfaces, in the order
     /// of `types::method_order`.
-    pub methods: std::collections::HashMap<Ty, Vec<IfaceMethod>>,
+    pub methods: dyigo_syntax::hash::HashMap<Ty, Vec<IfaceMethod>>,
     /// The functions that call runtime.GC, by static calls; see `liveness.rs` in crates/emit.
     /// Nothing of theirs is on the stack except plain variables.
-    pub collecting: std::collections::HashSet<FuncId>,
+    pub collecting: dyigo_syntax::hash::HashSet<FuncId>,
 }
 
 #[derive(Clone, Debug)]
@@ -267,6 +268,8 @@ pub enum Callee {
     Static(FuncId),
     /// A func value; nil-checked.
     Value(Expr),
+    /// The same if it can only be this function.
+    Known(FuncId, Expr),
     /// The interface value and the index of the method in its type.
     Method(Expr, usize),
 }

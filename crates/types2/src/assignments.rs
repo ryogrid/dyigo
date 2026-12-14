@@ -6,7 +6,7 @@ use crate::expr::ConvError;
 use crate::types::*;
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Pos;
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 
 /// "1 value", "2 values"
 pub fn measure(x: usize, unit: &str) -> String {
@@ -390,7 +390,7 @@ impl Checker {
         let top = self.delayed.len();
         let scope = self.env.scope;
 
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut lhs_vars = vec![];
         let mut new_vars = vec![];
         let mut has_err = false;

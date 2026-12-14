@@ -4,15 +4,15 @@
 
 use crate::types::*;
 use crate::typestring::TypeWriter;
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 
 /// Finds identical instances by hash.
 #[derive(Default)]
 pub struct Context {
     // Interior mutability, because hashing happens under shared borrows.
-    ids: std::cell::RefCell<std::collections::HashMap<Ty, usize>>,
+    ids: std::cell::RefCell<dyigo_syntax::hash::HashMap<Ty, usize>>,
     /// Instances by hash: origin, type arguments, instance.
-    pub map: std::collections::HashMap<String, Vec<(Ty, TyList, Ty)>>,
+    pub map: dyigo_syntax::hash::HashMap<String, Vec<(Ty, TyList, Ty)>>,
 }
 
 impl Context {
@@ -27,7 +27,7 @@ impl Context {
 impl Checker {
     /// A hash of `orig` instantiated with `targs`. Collisions are permitted.
     pub fn instance_hash(&mut self, orig: Ty, targs: &[Ty]) -> String {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for t in targs {
             self.prepare_hash(*t, &mut seen);
         }

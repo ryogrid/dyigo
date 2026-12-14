@@ -3,7 +3,7 @@
 
 use crate::ast::*;
 use crate::{Error, Pos, SourceMap};
-use std::collections::HashMap;
+use crate::hash::HashMap;
 
 struct Label {
     /// Index of the block containing the declaration.
@@ -58,7 +58,7 @@ fn body(b: &Block_, map: &SourceMap, broken: &[Pos], errors: &mut Vec<Error>) {
     if broken.contains(&b.pos) {
         return;
     }
-    let mut c = Checker { map, errors: vec![], labels: HashMap::new(), blocks: vec![] };
+    let mut c = Checker { map, errors: vec![], labels: HashMap::default(), blocks: vec![] };
     let none = Targets { breaks: Breaks::None, continues: false, case: None };
     for (name, pos) in c.block(None, none, None, b.pos, &b.stmts) {
         match c.labels.get_mut(&*name.name) {

@@ -314,7 +314,7 @@ impl Lower<'_> {
     fn freeze(&mut self, callee: Callee, args: Vec<TE>) -> (Callee, Vec<TE>) {
         let callee = match callee {
             Callee::Static(f) => Callee::Static(f),
-            Callee::Value(e) => Callee::Value(self.temp(e)),
+            Callee::Value(e) | Callee::Known(_, e) => Callee::Value(self.temp(e)),
             Callee::Method(e, i) => Callee::Method(self.temp(e), i),
         };
         (callee, args.into_iter().map(|a| self.temp(a)).collect())
@@ -393,7 +393,7 @@ impl Lower<'_> {
     fn reuse_callee(&mut self, c: Callee) -> Callee {
         match c {
             Callee::Static(f) => Callee::Static(f),
-            Callee::Value(e) => Callee::Value(self.reuse(e)),
+            Callee::Value(e) | Callee::Known(_, e) => Callee::Value(self.reuse(e)),
             Callee::Method(e, i) => Callee::Method(self.reuse(e), i),
         }
     }

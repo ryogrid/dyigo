@@ -9,7 +9,7 @@ mod graph;
 
 use dyigo_tir::*;
 use graph::*;
-use std::collections::HashMap;
+use dyigo_tir::hash::HashMap;
 
 /// Sizes in bytes up to which variables and other allocations are on the stack.
 /// Oracle: cmd/compile/internal/ir/cfg.go.
@@ -33,7 +33,7 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>) {
     {
         let mut a = Analysis {
             unique: funcs.iter().position(|f| f.symbol == "unique.Make[string]").map(|i| i as FuncId),
-            p, funcs: &mut funcs, done: vec![], leaks: vec![], g: Graph::new(), vars: HashMap::new(), assigned: HashMap::new(), constants: HashMap::new(),
+            p, funcs: &mut funcs, done: vec![], leaks: vec![], g: Graph::new(), vars: HashMap::default(), assigned: HashMap::default(), constants: HashMap::default(),
             sites: vec![], log, func: 0, depth: 1, looping: vec![],
         };
         a.done = vec![false; a.funcs.len()];
@@ -50,8 +50,8 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>) {
 
 /// The functions that call runtime.GC, by static calls. Package reflect does it only in its own
 /// tests (`callGC`).
-fn collecting(funcs: &[Func]) -> std::collections::HashSet<FuncId> {
-    let mut callers: HashMap<FuncId, Vec<FuncId>> = HashMap::new();
+fn collecting(funcs: &[Func]) -> dyigo_tir::hash::HashSet<FuncId> {
+    let mut callers: HashMap<FuncId, Vec<FuncId>> = HashMap::default();
     for (i, f) in funcs.iter().enumerate().filter(|f| f.1.package != "reflect") {
         walk(&f.body, &mut |s| {
             if let Stmt::Call { callee: Callee::Static(c), .. } = s {
@@ -60,7 +60,7 @@ fn collecting(funcs: &[Func]) -> std::collections::HashSet<FuncId> {
         });
     }
     let mut queue: Vec<_> = funcs.iter().position(|f| f.symbol == "runtime.GC").into_iter().map(|i| i as FuncId).collect();
-    let mut found = std::collections::HashSet::new();
+    let mut found = dyigo_tir::hash::HashSet::default();
     while let Some(f) = queue.pop() {
         if found.insert(f) {
             queue.extend(callers.get(&f).into_iter().flatten());
@@ -185,11 +185,9 @@ impl Analysis<'_> {
             let mut body = std::mem::take(&mut self.funcs[*f as usize].body);
             let n = number(&mut body, &self.p.types, self.unique);
             self.sites.push((*f, vec![BLANK; n as usize]));
+            self.signature(*f);
             self.find_assigned(&body);
             bodies.push(body);
-        }
-        for f in list {
-            self.signature(*f);
         }
         for (i, f) in list.iter().enumerate() {
             (self.func, self.depth) = (*f, 1);
@@ -252,6 +250,13 @@ impl Analysis<'_> {
             walk_mut(&mut bodies[i], &mut |s| {
                 if let Some(m) = s.mem_mut() {
                     set(m, false);
+                }
+                if let Stmt::Call { callee, .. } = s {
+                    if let Callee::Value(e) = callee {
+                        if let [f] = self.callees(e)[..] {
+                            *callee = Callee::Known(f, std::mem::replace(e, Expr::bool(false)));
+                        }
+                    }
                 }
                 if let Stmt::MakeSlice { cap, mem: Storage::Stack, .. } = s {
                     if let Some(n) = constant(cap, &self.constants) {
@@ -355,6 +360,7 @@ impl Analysis<'_> {
             self.g.locs[l as usize].param = result.is_none();
             self.g.locs[l as usize].result = result;
             self.vars.insert(v, VarInfo { loc: l, used: Some(1), ..VarInfo::default() });
+            self.assigned.insert(v, None);
         }
     }
 
@@ -414,7 +420,7 @@ impl Analysis<'_> {
             return true;
         }
         seen.push(v);
-        if self.p.vars[v as usize].addr_taken || self.vars.get(&v).is_some_and(|i| !self.is_local(i.loc)) {
+        if self.p.vars[v as usize].addr_taken {
             return false;
         }
         let Some(Some(list)) = self.assigned.get(&v) else { return false };
@@ -427,10 +433,6 @@ impl Analysis<'_> {
             }
             Source::Var(v) => self.held(*v, out, seen),
         })
-    }
-    fn is_local(&self, l: LocId) -> bool {
-        let l = &self.g.locs[l as usize];
-        !l.param && l.result.is_none()
     }
     fn find_looping(&mut self, body: &[Stmt]) {
         let (mut seen, mut looping) = (vec![], vec![]);
@@ -617,7 +619,7 @@ impl Analysis<'_> {
         let ks: Vec<_> = dsts.iter().map(|d| self.dst(d)).collect();
         let callees = match callee {
             Callee::Static(f) => vec![*f],
-            Callee::Value(e) => {
+            Callee::Value(e) | Callee::Known(_, e) => {
                 let list = self.callees(e);
                 let known = !list.is_empty() || ks.iter().all(|k| k.dst == BLANK);
                 self.expr(Hole::to(if known { BLANK } else { CALLEE }), e);

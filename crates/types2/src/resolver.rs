@@ -10,7 +10,7 @@ use crate::typestring::quote;
 use crate::version::{GO1_18, GO1_27};
 use dyigo_syntax::ast::*;
 use dyigo_syntax::Pos;
-use std::collections::HashSet;
+use dyigo_syntax::hash::HashSet;
 
 /// A method with a valid receiver and a non-blank name.
 struct MethodInfo {
@@ -332,7 +332,7 @@ impl Checker {
     /// there was one, and the type name or NIL.
     fn resolve_base_type_name(&mut self, mut ptr: bool, name: &'static str) -> (bool, ObjId) {
         let scope = self.package(self.pkg).scope;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut name = Some(name);
         while let Some(n) = name {
             // Dot-imported objects are not in the package scope.

@@ -4,7 +4,7 @@
 //! Oracle: cmd/compile/internal/inline/inl.go and devirtualize/devirtualize.go.
 
 use dyigo_tir::*;
-use std::collections::{HashMap, HashSet};
+use dyigo_tir::hash::{HashMap, HashSet};
 
 const MAX_COST: i32 = 80;
 const CALL: i32 = 57;
@@ -15,7 +15,8 @@ const BIG: i32 = 5000;
 const MAX_COST_IN_BIG: i32 = 20;
 
 /// Inlines calls in all functions. Code generation implements the functions `known` itself.
-pub fn inline(p: &mut Program, known: &HashSet<String>) {
+/// Returns the functions that could be inlined, and their costs.
+pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
     let mut funcs = std::mem::take(&mut p.funcs);
     let cheap = |f: &Func| {
         let name = f.symbol.rsplit_once('.').map_or("", |n| n.1);
@@ -26,7 +27,8 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) {
             || ((byte_order || f.package == "internal/byteorder") && name.contains("Uint"))
     };
     let calls = funcs.iter().map(|f| if cheap(f) { 0 } else if f.symbol == "runtime.throw" { MAX_COST } else { CALL }).collect();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], calls, at: 0, next_label: 0, names: HashMap::new() };
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], calls, at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
+    let mut all = vec![];
     let order = components(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
     for c in order {
@@ -39,12 +41,14 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) {
             let x = &i.funcs[f as usize];
             let special = x.symbol.starts_with("internal/abi.EscapeNonString[") || known.contains(&x.symbol);
             if !special && !c.iter().any(|g| refers(&i.funcs[*g as usize].body, f)) {
-                i.costs[f as usize] = i.inlinable(f).filter(|n| *n <= MAX_COST);
+                let cost = i.inlinable(f);
+                all.extend(cost.map(|n| (f, n)));
+                i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST);
             }
         }
     }
-    let funcs = i.funcs;
-    p.funcs = funcs;
+    p.funcs = std::mem::take(&mut i.funcs);
+    all
 }
 
 /// Does the code call `f` or use it as a value?
@@ -73,6 +77,9 @@ struct Inliner<'a> {
     // State of a function.
     at: u32,
     next_label: LabelId,
+    /// Variables for parameters and results of inlined functions, which the syntax tree of gc
+    /// does not have.
+    passed: HashSet<VarId>,
     /// Symbols of copied closures.
     names: HashMap<String, u32>,
 }
@@ -92,7 +99,7 @@ impl Inliner<'_> {
         if x.external || x.noinline || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
             return None;
         }
-        let mut c = Cost { i: self, params: &x.params, total: 0, possible: true };
+        let mut c = Cost { i: self, params: x.params.clone(), total: 0, possible: true };
         let n = x.body.len();
         for (i, s) in x.body.iter().enumerate() {
             // The end of the function is no statement in the source.
@@ -156,7 +163,7 @@ impl Inliner<'_> {
     /// there were any.
     fn devirtualize(&self, body: &mut [Stmt]) -> bool {
         // Variables that are assigned only once, with values in an interface.
-        let mut dynamic: HashMap<VarId, Ty> = HashMap::new();
+        let mut dynamic: HashMap<VarId, Ty> = HashMap::default();
         let dynamic_type = |e: &Expr, dynamic: &HashMap<VarId, Ty>| match &e.kind {
             ExprKind::ToIface(x) if !self.p.types.is_interface(x.ty) => Some(x.ty),
             ExprKind::Var(v) => dynamic.get(v).copied(),
@@ -196,6 +203,7 @@ impl Inliner<'_> {
         let (params, results) = (self.funcs[f as usize].params.clone(), self.funcs[f as usize].results.clone());
         for (v, a) in params.iter().zip(args) {
             let v = self.var(*v, &mut c);
+            self.passed.insert(v);
             out.push(Stmt::Declare(v, a));
         }
         let mut body = vec![];
@@ -204,6 +212,7 @@ impl Inliner<'_> {
         let mut code = self.funcs[f as usize].body.clone();
         for r in &results {
             let v = self.var(*r, &mut c);
+            self.passed.insert(v);
             // A return statement sets unnamed results. If there is only one, it can declare them.
             let mut sets = 0;
             walk(&code, &mut |s| {
@@ -323,7 +332,8 @@ fn nodes(e: &Expr) -> i32 {
 
 struct Cost<'a> {
     i: &'a Inliner<'a>,
-    params: &'a [VarId],
+    /// Parameters, and temporaries with their values.
+    params: Vec<VarId>,
     total: i32,
     possible: bool,
 }
@@ -331,11 +341,31 @@ struct Cost<'a> {
 /// Counts as gc does for its syntax tree: temporaries that only the lowering has made are free.
 impl Cost<'_> {
     fn is_temp(&self, v: VarId) -> bool {
-        self.i.p.vars[v as usize].name == ".t"
+        self.i.p.vars[v as usize].name.starts_with('.') || self.i.passed.contains(&v)
     }
     fn stmt(&mut self, s: &Stmt) {
+        if let Stmt::Inlined { func, .. } = s {
+            let f = *func as usize;
+            self.total += 2 + if self.i.calls[f] == 0 { 0 } else { self.i.costs[f].unwrap_or(0) };
+            return;
+        }
+        match s {
+            // Counters and states of range loops.
+            Stmt::Assign(Some(Expr { kind: ExprKind::Var(v), .. }), _) if self.i.p.vars[*v as usize].name.starts_with('.') => return,
+            Stmt::If(_, body, _) if matches!(body[..], [Stmt::PanicRangeState(_)]) => return,
+            // A case of a switch.
+            Stmt::If(Expr { kind: ExprKind::Compare(_, x, y), .. }, body, _)
+                if matches!(body[..], [Stmt::Goto(_)]) && matches!(x.kind, ExprKind::Var(v) if self.is_temp(v)) =>
+            {
+                return self.expr(y);
+            }
+            // The condition of a loop.
+            Stmt::If(Expr { kind: ExprKind::Unary(UnOp::Not, c), .. }, body, _) if matches!(body[..], [Stmt::Break(_)]) => return self.expr(c),
+            Stmt::Declare(v, Expr { kind: ExprKind::Var(u), .. }) if self.is_temp(*v) && self.params.contains(u) => self.params.push(*v),
+            _ => {}
+        }
         self.total += match s {
-            Stmt::At(_) | Stmt::Label(_) | Stmt::Block { .. } | Stmt::Goto(_) | Stmt::Break(_) | Stmt::Continue(_) | Stmt::Inlined { .. } => 0,
+            Stmt::At(_) | Stmt::Label(_) | Stmt::Block { .. } | Stmt::Goto(_) | Stmt::Break(_) | Stmt::Continue(_) => 0,
             Stmt::Declare(v, e) => match &e.kind {
                 _ if self.is_temp(*v) => 0,
                 ExprKind::Zero => 2,
@@ -350,7 +380,7 @@ impl Cost<'_> {
                     2 + self.i.calls[*f as usize]
                 }
                 Callee::Value(Expr { kind: ExprKind::Var(v), .. }) if self.params.contains(v) => 1 + PARAM_CALL,
-                Callee::Value(_) | Callee::Method(..) => 1 + CALL,
+                Callee::Value(_) | Callee::Known(..) | Callee::Method(..) => 1 + CALL,
             },
             Stmt::Go(_) | Stmt::Defer { .. } | Stmt::DeferCallee(_) | Stmt::Recover { .. } | Stmt::Select { .. } => {
                 self.possible = false;

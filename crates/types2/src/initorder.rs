@@ -2,7 +2,8 @@
 
 use crate::errors::ErrorDesc;
 use crate::types::*;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
+use std::collections::BTreeSet;
 
 /// A node of the object dependency graph. An edge a->b means that a depends on b.
 struct GraphNode {
@@ -28,14 +29,14 @@ impl Checker {
 
         // Repeatedly remove the node with the fewest dependencies. In a valid
         // program it has none left; otherwise there are cycles.
-        let mut emitted = HashSet::new();
+        let mut emitted = HashSet::default();
         while let Some((_, ndeps, _, i)) = queue.pop_first() {
             let obj = nodes[i].obj;
             if ndeps > 0 {
                 // Nothing is found if obj only leads to a cycle; that is reported
                 // for an object on it. Afterwards the cycle is broken, because
                 // the dependency counts are reduced below.
-                if let Some(cycle) = self.find_path(obj, obj, &mut HashSet::new()) {
+                if let Some(cycle) = self.find_path(obj, obj, &mut HashSet::default()) {
                     self.report_cycle(&cycle);
                 }
             }

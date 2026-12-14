@@ -7,7 +7,7 @@
 //! the call.
 
 use dyigo_tir::*;
-use std::collections::{HashMap, HashSet};
+use dyigo_syntax::hash::{HashMap, HashSet};
 
 #[derive(Default)]
 struct Uses {
@@ -36,7 +36,7 @@ pub fn dead_variables(p: &Program, f: &Func, collecting: &HashSet<FuncId>) -> Op
     let vars: HashSet<VarId> = u.uses.keys().chain(u.declared.keys()).chain(&f.params).copied().collect();
     let keep = |v: &VarId| f.results.contains(v) || f.captures.contains(v) || f.frame == Some(*v) || f.token == Some(*v);
     let none = vec![];
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (call, at) in &u.calls {
         let dead = |v: &VarId| {
             let uses = u.uses.get(v).unwrap_or(&none);

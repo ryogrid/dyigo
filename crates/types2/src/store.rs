@@ -3,7 +3,7 @@
 use crate::types::*;
 use dyigo_syntax::ast::ChanDir;
 use dyigo_syntax::Pos;
-use std::collections::HashMap;
+use dyigo_syntax::hash::HashMap;
 use std::rc::Rc;
 
 impl Checker {
@@ -14,13 +14,13 @@ impl Checker {
             objs: vec![Object { kind: ObjKind::Nil, parent: ScopeId::NIL, pos: 0, pkg: PkgId::NIL, name: "".into(), typ: Ty::NIL, order: 0, scope_pos: 0 }],
             scopes: vec![Scope::default()],
             pkgs: vec![Package::default()],
-            pkg_map: HashMap::new(), import_map: HashMap::new(), import_errors: HashMap::new(),
+            pkg_map: HashMap::default(), import_map: HashMap::default(), import_errors: HashMap::default(),
             universe: ScopeId::NIL, unsafe_pkg: PkgId::NIL, any_type: Ty::NIL, error_type: Ty::NIL, comparable_type: Ty::NIL,
-            empty_interface: Ty::NIL, pkg: PkgId::NIL, next_id: 1, obj_map: HashMap::new(), obj_list: vec![], files: vec![],
-            versions: HashMap::new(), imports: vec![], dot_import_map: HashMap::new(), broken_aliases: Default::default(),
-            union_type_sets: HashMap::new(), used_vars: Default::default(), used_pkg_names: Default::default(),
-            mono: Default::default(), had_error: false, methods: HashMap::new(), untyped: HashMap::new(), delayed: vec![],
-            obj_path: vec![], obj_path_idx: HashMap::new(), cleaners: vec![], env: Env::default(), init_order: vec![],
+            empty_interface: Ty::NIL, pkg: PkgId::NIL, next_id: 1, obj_map: HashMap::default(), obj_list: vec![], files: vec![],
+            versions: HashMap::default(), imports: vec![], dot_import_map: HashMap::default(), broken_aliases: Default::default(),
+            union_type_sets: HashMap::default(), used_vars: Default::default(), used_pkg_names: Default::default(),
+            mono: Default::default(), had_error: false, methods: HashMap::default(), untyped: HashMap::default(), delayed: vec![],
+            obj_path: vec![], obj_path_idx: HashMap::default(), cleaners: vec![], env: Env::default(), init_order: vec![],
             ctxt: Default::default(),
         };
         c.define_universe();

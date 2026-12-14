@@ -41,12 +41,12 @@ macro_rules! walkers {
                     }
                     Stmt::Call { callee, args, .. } => {
                         args.$iter().for_each(&mut *f);
-                        if let Callee::Value(e) | Callee::Method(e, _) = callee {
+                        if let Callee::Value(e) | Callee::Known(_, e) | Callee::Method(e, _) = callee {
                             f(e);
                         }
                     }
                     Stmt::DeferCallee(callee) => {
-                        if let Callee::Value(e) | Callee::Method(e, _) = callee {
+                        if let Callee::Value(e) | Callee::Known(_, e) | Callee::Method(e, _) = callee {
                             f(e);
                         }
                     }
