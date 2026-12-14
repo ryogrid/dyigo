@@ -905,6 +905,11 @@ impl Analysis<'_> {
                         self.discard(x);
                     }
                     (Kind::Basic(Basic::Uintptr), Kind::Basic(Basic::UnsafePointer)) => self.unsafe_value(k, x),
+                    // System calls get addresses like this. gc does not see that they write to memory.
+                    (Kind::Basic(Basic::UnsafePointer), Kind::Basic(Basic::Uintptr)) => {
+                        let k = self.tee(&[k, Hole::to(MUTATOR)]);
+                        self.expr(k, x);
+                    }
                     (Kind::Slice(_), Kind::Array(..)) => self.expr(k.deref(), x),
                     _ => self.expr(k, x),
                 }

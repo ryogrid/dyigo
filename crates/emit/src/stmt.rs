@@ -116,6 +116,10 @@ impl Emit {
                 _ => None,
             });
         }
+        // Wrappers make tail calls. What is inlined into them must not, since tracebacks show it.
+        if self.f.wrapper && !matches!(callee, Callee::Static(f) if self.no_calls[*f as usize]) {
+            list.push(") noinline".into());
+        }
         let vals = self.call_values(&results, &code, &ctx, &list.concat(), &out);
         if code == "@\"rt_panic_nil\"" {
             return self.term("unreachable");
@@ -140,7 +144,8 @@ impl Emit {
         // Paths on which errors are made, or the program ends, are cold.
         const COLD: [&str; 7] = ["fmt.Errorf", "errors.New", "runtime.throw", "runtime.fatal", "runtime.fatalthrow", "sync.throw", "sync.fatal"];
         let cold = if code.strip_prefix("@\"").and_then(|c| c.strip_suffix('"')).is_some_and(|c| COLD.contains(&c)) { " cold" } else { "" };
-        let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args}){cold}");
+        let args = if args.ends_with(") noinline") { args.to_string() } else { format!("{args})") };
+        let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args}{cold}");
         if ret == "void" {
             self.emit(&s);
             return vals;
