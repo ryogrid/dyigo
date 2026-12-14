@@ -27,6 +27,8 @@ struct Pass<'a> {
     at: u32,
     /// Calls by the number of possible targets, of methods and of func values.
     count: [BTreeMap<usize, u32>; 2],
+    /// The samples of a profile in the functions that these calls reach.
+    weights: [BTreeMap<usize, i64>; 2],
     /// The same by interface and method.
     names: BTreeMap<(String, usize), u32>,
 }
@@ -80,7 +82,7 @@ pub fn direct_calls(p: &mut Program, hints: Option<Hints>) {
     };
     let sizes = p.funcs.iter().map(size).collect();
     let nil_panic = p.funcs.iter().position(|f| f.symbol == "rt_panic_nil").map(|f| f as FuncId);
-    let mut x = Pass { p, closed, by_method, implementers: HashMap::default(), values, sizes, nil_panic, hints, f: 0, at: 0, count: Default::default(), names: Default::default() };
+    let mut x = Pass { p, closed, by_method, implementers: HashMap::default(), values, sizes, nil_panic, hints, f: 0, at: 0, count: Default::default(), weights: Default::default(), names: Default::default() };
     for f in 0..x.p.funcs.len() {
         // Deferred wrappers name the function that they call, for `recover`.
         let g = &mut x.p.funcs[f];
@@ -98,6 +100,11 @@ pub fn direct_calls(p: &mut Program, hints: Option<Hints>) {
         for (what, count) in ["methods", "func values"].iter().zip(&x.count) {
             let total: u32 = count.values().sum();
             eprintln!("calls of {what}: {total}, by number of targets: {count:?}");
+        }
+        if let Some(h) = hints {
+            for (what, w) in ["methods", "func values"].iter().zip(&x.weights) {
+                eprintln!("samples in {what}, of {}: {w:?}", h.profile.total);
+            }
         }
         let mut names: Vec<_> = x.names.iter().collect();
         names.sort_by_key(|n| std::cmp::Reverse(n.1));
@@ -185,6 +192,7 @@ impl Pass<'_> {
             let g = self.p.funcs[f as usize].wrapper_of.filter(own).or(Some(f).filter(|f| !self.p.funcs[*f as usize].wrapper && own(f)));
             Some((*t, g.unwrap_or(f), g.is_some()))
         }).collect();
+        *self.weights[0].entry(types.len()).or_default() += self.samples(&targets.iter().map(|t| t.1).collect::<Vec<_>>());
         let small = targets.iter().any(|t| self.sizes[t.1 as usize] <= SMALL);
         if self.closed && targets.len() == types.len() && !types.is_empty() {
             let key = (self.p.types.under(x.ty), i);
@@ -225,6 +233,12 @@ impl Pass<'_> {
         out.extend(code);
     }
 
+    /// The samples in functions of `targets` called at the current position.
+    fn samples(&self, targets: &[FuncId]) -> i64 {
+        let Some(h) = self.hints else { return 0 };
+        let called = h.called(&self.p.funcs[self.f as usize], self.at).iter();
+        called.filter(|c| targets.iter().any(|f| self.p.funcs[*f as usize].name == c.0)).map(|c| c.1).sum()
+    }
     /// The one of `targets` that a call at the current position calls most, if that is hot.
     fn hot(&self, targets: &[FuncId]) -> Option<usize> {
         let h = self.hints?;
@@ -236,6 +250,7 @@ impl Pass<'_> {
     fn value(&mut self, dsts: Vec<Option<VarId>>, e: Expr, args: Vec<Expr>, link: Link, out: &mut Vec<Stmt>) {
         let mut targets = self.values.get(&self.p.types.under(e.ty)).cloned().unwrap_or_default();
         *self.count[1].entry(targets.len()).or_default() += 1;
+        *self.weights[1].entry(targets.len()).or_default() += self.samples(&targets);
         let direct = matches!(e.kind, ExprKind::Func(_) | ExprKind::Closure(_));
         let hot = self.hot(&targets);
         if let Some(i) = hot {

@@ -1,0 +1,11 @@
+Measures goopg built by different compilers with hardware counters.
+
+Elapsed time and even CPU time vary by 25 % while other programs run. Instructions do not; cycles do, but the
+ratio of two servers that run the same query one after the other does not, if the median over many rounds
+is taken: a copy of the reference gives 0.998.
+
+  load.sh                        makes a data set of a twentieth of TPC-H at scale 1, and copies of it
+  counters.sh out binary...      runs up to three servers at the same time and the queries in turns
+  paired.py out base other...    ratios to the first one
+
+Settings: see the first lines of the scripts.
