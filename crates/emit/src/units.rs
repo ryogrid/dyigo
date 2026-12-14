@@ -200,6 +200,34 @@ impl Emit {
         for (n, u) in units.iter().enumerate() {
             u.keys.iter().for_each(|k| unit_of[index[k.as_str()] as usize] = n);
         }
+        // Functions that only one other module refers to move there.
+        const MAX_SIZE: usize = 30 << 20;
+        for _ in 0..4 {
+            const NONE: usize = usize::MAX;
+            const SEVERAL: usize = usize::MAX - 1;
+            let mut user = vec![NONE; defs.len()];
+            for (i, r) in refs.iter().enumerate() {
+                for r in r.iter().filter(|r| **r as usize != i) {
+                    let u = &mut user[*r as usize];
+                    *u = if *u == NONE || *u == unit_of[i] { unit_of[i] } else { SEVERAL };
+                }
+            }
+            let mut moved = 0;
+            for (i, u) in user.into_iter().enumerate() {
+                let size = defs[i].text.lock().unwrap().len();
+                if u < SEVERAL && u != unit_of[i] && defs[i].scope.is_some() && !shared[i] && units[u].name != "data" && units[u].size + size < MAX_SIZE {
+                    units[u].size += size;
+                    units[unit_of[i]].size -= size;
+                    unit_of[i] = u;
+                    moved += 1;
+                }
+            }
+            if moved == 0 {
+                break;
+            }
+        }
+        units.iter_mut().for_each(|u| u.keys.clear());
+        list.iter().zip(&unit_of).for_each(|(k, u)| units[*u].keys.push(k.to_string()));
         for (n, u) in units.iter_mut().enumerate() {
             let own: Vec<u32> = u.keys.iter().map(|k| index[k.as_str()]).collect();
             let imports = imports(&own, &defs, &refs);
@@ -207,6 +235,11 @@ impl Emit {
                 refs[*i as usize].iter().filter(|r| unit_of[**r as usize] != n).for_each(|r| shared[*r as usize] = true);
             }
             u.imports = imports.iter().map(|i| list[*i as usize].clone()).collect();
+        }
+        if std::env::var_os("DYIGO_TIMES").is_some() {
+            let n = defs.iter().filter(|d| d.scope.is_some()).count();
+            let l = defs.iter().zip(&shared).filter(|(d, s)| d.scope.is_some() && !**s).count();
+            eprintln!("{l} of {n} functions are local");
         }
         let local = list.iter().zip(&defs).zip(&shared).filter(|((k, d), s)| !**s && d.scope.is_some() && !k.starts_with("rt_"));
         let local = local.map(|((k, _), _)| k.to_string()).collect();
