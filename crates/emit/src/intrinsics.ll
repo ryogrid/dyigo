@@ -641,3 +641,296 @@ define void @"runtime.entersyscallblock"(ptr nest %c) {
   call void @rt_entersyscallblock()
   ret void
 }
+
+define double @"math.Floor"(ptr nest %c, double %x) {
+  %r = call double @llvm.floor.f64(double %x)
+  ret double %r
+}
+
+define double @"math.Ceil"(ptr nest %c, double %x) {
+  %r = call double @llvm.ceil.f64(double %x)
+  ret double %r
+}
+
+define double @"math.Trunc"(ptr nest %c, double %x) {
+  %r = call double @llvm.trunc.f64(double %x)
+  ret double %r
+}
+
+define double @"math.RoundToEven"(ptr nest %c, double %x) {
+  %r = call double @llvm.roundeven.f64(double %x)
+  ret double %r
+}
+
+define double @"math.floor"(ptr nest %c, double %x) {
+  %r = call double @llvm.floor.f64(double %x)
+  ret double %r
+}
+
+define i64 @"math/bits.OnesCount64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctpop.i64(i64 %x)
+  ret i64 %r
+}
+
+define i64 @"math/bits.OnesCount"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctpop.i64(i64 %x)
+  ret i64 %r
+}
+
+define i64 @"math/bits.OnesCount32"(ptr nest %c, i32 %x) {
+  %r = call i32 @llvm.ctpop.i32(i32 %x)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define i64 @"math/bits.OnesCount16"(ptr nest %c, i16 %x) {
+  %r = call i16 @llvm.ctpop.i16(i16 %x)
+  %z = zext i16 %r to i64
+  ret i64 %z
+}
+
+define i64 @"math/bits.OnesCount8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.ctpop.i8(i8 %x)
+  %z = zext i8 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.OnesCount64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctpop.i64(i64 %x)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.cttz.i64(i64 %x, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros32"(ptr nest %c, i32 %x) {
+  %r = call i32 @llvm.cttz.i32(i32 %x, i1 false)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros8"(ptr nest %c, i8 %x) {
+  %w = zext i8 %x to i32
+  %g = or i32 %w, 256
+  %r = call i32 @llvm.cttz.i32(i32 %g, i1 true)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define i64 @"math/bits.TrailingZeros8"(ptr nest %c, i8 %x) {
+  %w = zext i8 %x to i32
+  %g = or i32 %w, 256
+  %r = call i32 @llvm.cttz.i32(i32 %g, i1 true)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.Len64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)
+  %n = sub i64 64, %r
+  ret i64 %n
+}
+
+define i64 @"internal/runtime/sys.LeadingZeros64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.Len8"(ptr nest %c, i8 %x) {
+  %w = zext i8 %x to i64
+  %r = call i64 @llvm.ctlz.i64(i64 %w, i1 false)
+  %n = sub i64 64, %r
+  ret i64 %n
+}
+
+define i64 @"math/bits.Len8"(ptr nest %c, i8 %x) {
+  %w = zext i8 %x to i64
+  %r = call i64 @llvm.ctlz.i64(i64 %w, i1 false)
+  %n = sub i64 64, %r
+  ret i64 %n
+}
+
+define i64 @"math/bits.Len16"(ptr nest %c, i16 %x) {
+  %w = zext i16 %x to i64
+  %r = call i64 @llvm.ctlz.i64(i64 %w, i1 false)
+  %n = sub i64 64, %r
+  ret i64 %n
+}
+
+define i64 @"math/bits.TrailingZeros16"(ptr nest %c, i16 %x) {
+  %w = zext i16 %x to i32
+  %g = or i32 %w, 65536
+  %r = call i32 @llvm.cttz.i32(i32 %g, i1 true)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define {i64, i64} @"math/bits.Add64"(ptr nest %c, i64 %x, i64 %y, i64 %in) {
+  %a = call {i64, i1} @llvm.uadd.with.overflow.i64(i64 %x, i64 %y)
+  %s = extractvalue {i64, i1} %a, 0
+  %o = extractvalue {i64, i1} %a, 1
+  %b = call {i64, i1} @llvm.uadd.with.overflow.i64(i64 %s, i64 %in)
+  %t = extractvalue {i64, i1} %b, 0
+  %p = extractvalue {i64, i1} %b, 1
+  %q = or i1 %o, %p
+  %out = zext i1 %q to i64
+  %r = insertvalue {i64, i64} poison, i64 %t, 0
+  %u = insertvalue {i64, i64} %r, i64 %out, 1
+  ret {i64, i64} %u
+}
+
+define {i64, i64} @"math/bits.Add"(ptr nest %c, i64 %x, i64 %y, i64 %in) {
+  %a = call {i64, i1} @llvm.uadd.with.overflow.i64(i64 %x, i64 %y)
+  %s = extractvalue {i64, i1} %a, 0
+  %o = extractvalue {i64, i1} %a, 1
+  %b = call {i64, i1} @llvm.uadd.with.overflow.i64(i64 %s, i64 %in)
+  %t = extractvalue {i64, i1} %b, 0
+  %p = extractvalue {i64, i1} %b, 1
+  %q = or i1 %o, %p
+  %out = zext i1 %q to i64
+  %r = insertvalue {i64, i64} poison, i64 %t, 0
+  %u = insertvalue {i64, i64} %r, i64 %out, 1
+  ret {i64, i64} %u
+}
+
+define {i64, i64} @"internal/runtime/math.Add64"(ptr nest %c, i64 %x, i64 %y, i64 %in) {
+  %a = call {i64, i1} @llvm.uadd.with.overflow.i64(i64 %x, i64 %y)
+  %s = extractvalue {i64, i1} %a, 0
+  %o = extractvalue {i64, i1} %a, 1
+  %b = call {i64, i1} @llvm.uadd.with.overflow.i64(i64 %s, i64 %in)
+  %t = extractvalue {i64, i1} %b, 0
+  %p = extractvalue {i64, i1} %b, 1
+  %q = or i1 %o, %p
+  %out = zext i1 %q to i64
+  %r = insertvalue {i64, i64} poison, i64 %t, 0
+  %u = insertvalue {i64, i64} %r, i64 %out, 1
+  ret {i64, i64} %u
+}
+
+define {i64, i64} @"math/bits.Sub64"(ptr nest %c, i64 %x, i64 %y, i64 %in) {
+  %a = call {i64, i1} @llvm.usub.with.overflow.i64(i64 %x, i64 %y)
+  %s = extractvalue {i64, i1} %a, 0
+  %o = extractvalue {i64, i1} %a, 1
+  %b = call {i64, i1} @llvm.usub.with.overflow.i64(i64 %s, i64 %in)
+  %t = extractvalue {i64, i1} %b, 0
+  %p = extractvalue {i64, i1} %b, 1
+  %q = or i1 %o, %p
+  %out = zext i1 %q to i64
+  %r = insertvalue {i64, i64} poison, i64 %t, 0
+  %u = insertvalue {i64, i64} %r, i64 %out, 1
+  ret {i64, i64} %u
+}
+
+define {i64, i64} @"math/bits.Sub"(ptr nest %c, i64 %x, i64 %y, i64 %in) {
+  %a = call {i64, i1} @llvm.usub.with.overflow.i64(i64 %x, i64 %y)
+  %s = extractvalue {i64, i1} %a, 0
+  %o = extractvalue {i64, i1} %a, 1
+  %b = call {i64, i1} @llvm.usub.with.overflow.i64(i64 %s, i64 %in)
+  %t = extractvalue {i64, i1} %b, 0
+  %p = extractvalue {i64, i1} %b, 1
+  %q = or i1 %o, %p
+  %out = zext i1 %q to i64
+  %r = insertvalue {i64, i64} poison, i64 %t, 0
+  %u = insertvalue {i64, i64} %r, i64 %out, 1
+  ret {i64, i64} %u
+}
+
+define {i64, i64} @"math/bits.Mul"(ptr nest %c, i64 %x, i64 %y) {
+  %a = zext i64 %x to i128
+  %b = zext i64 %y to i128
+  %m = mul i128 %a, %b
+  %h = lshr i128 %m, 64
+  %hi = trunc i128 %h to i64
+  %lo = trunc i128 %m to i64
+  %r = insertvalue {i64, i64} poison, i64 %hi, 0
+  %s = insertvalue {i64, i64} %r, i64 %lo, 1
+  ret {i64, i64} %s
+}
+
+define {i64, i64} @"internal/runtime/math.Mul64"(ptr nest %c, i64 %x, i64 %y) {
+  %a = zext i64 %x to i128
+  %b = zext i64 %y to i128
+  %m = mul i128 %a, %b
+  %h = lshr i128 %m, 64
+  %hi = trunc i128 %h to i64
+  %lo = trunc i128 %m to i64
+  %r = insertvalue {i64, i64} poison, i64 %hi, 0
+  %s = insertvalue {i64, i64} %r, i64 %lo, 1
+  ret {i64, i64} %s
+}
+
+define {i64, i8} @"internal/runtime/math.MulUintptr"(ptr nest %c, i64 %x, i64 %y) {
+  %a = call {i64, i1} @llvm.umul.with.overflow.i64(i64 %x, i64 %y)
+  %p = extractvalue {i64, i1} %a, 0
+  %o = extractvalue {i64, i1} %a, 1
+  %b = zext i1 %o to i8
+  %r = insertvalue {i64, i8} poison, i64 %p, 0
+  %s = insertvalue {i64, i8} %r, i8 %b, 1
+  ret {i64, i8} %s
+}
+
+define {i64, i64} @"math/bits.divide"(ptr nest %c, i64 %hi, i64 %lo, i64 %y) {
+  %r = call {i64, i64} asm "divq $4", "={ax},={dx},{ax},{dx},r,~{dirflag},~{fpsr},~{flags}"(i64 %lo, i64 %hi, i64 %y)
+  ret {i64, i64} %r
+}
+
+; Sets of slots have one bit for each, as in gc for amd64, see bitset in internal/runtime/maps/group.go.
+
+define i64 @"internal/runtime/maps.ctrlGroupMatchH2"(ptr nest %c, i64 %g, i64 %h) {
+  %v = bitcast i64 %g to <8 x i8>
+  %t = trunc i64 %h to i8
+  %i = insertelement <8 x i8> poison, i8 %t, i64 0
+  %s = shufflevector <8 x i8> %i, <8 x i8> poison, <8 x i32> zeroinitializer
+  %m = icmp eq <8 x i8> %v, %s
+  %b = bitcast <8 x i1> %m to i8
+  %r = zext i8 %b to i64
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/maps.ctrlGroupMatchEmpty"(ptr nest %c, i64 %g) {
+  %v = bitcast i64 %g to <8 x i8>
+  %m = icmp eq <8 x i8> %v, <i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128, i8 -128>
+  %b = bitcast <8 x i1> %m to i8
+  %r = zext i8 %b to i64
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/maps.ctrlGroupMatchEmptyOrDeleted"(ptr nest %c, i64 %g) {
+  %v = bitcast i64 %g to <8 x i8>
+  %m = icmp slt <8 x i8> %v, zeroinitializer
+  %b = bitcast <8 x i1> %m to i8
+  %r = zext i8 %b to i64
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/maps.ctrlGroupMatchFull"(ptr nest %c, i64 %g) {
+  %v = bitcast i64 %g to <8 x i8>
+  %m = icmp sge <8 x i8> %v, zeroinitializer
+  %b = bitcast <8 x i1> %m to i8
+  %r = zext i8 %b to i64
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/maps.bitsetFirst"(ptr nest %c, i64 %b) {
+  %r = call i64 @llvm.cttz.i64(i64 %b, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/maps.bitsetRemoveBelow"(ptr nest %c, i64 %b, i64 %i) {
+  %s = lshr i64 %b, %i
+  %r = shl i64 %s, %i
+  ret i64 %r
+}
+
+define i8 @"internal/runtime/maps.bitsetLowestSet"(ptr nest %c, i64 %b) {
+  %t = trunc i64 %b to i8
+  %r = and i8 %t, 1
+  ret i8 %r
+}
+
+define i64 @"internal/runtime/maps.bitsetShiftOutLowest"(ptr nest %c, i64 %b) {
+  %r = lshr i64 %b, 1
+  ret i64 %r
+}

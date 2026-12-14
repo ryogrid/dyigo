@@ -107,9 +107,10 @@ fn references(text: &str, out: &mut BTreeSet<String>) {
 }
 
 /// Definitions of intrinsics.ll by symbol.
-pub(crate) fn intrinsics() -> HashMap<String, String> {
+pub(crate) fn intrinsics(level: u8) -> HashMap<String, String> {
     let mut map = HashMap::default();
-    for part in include_str!("intrinsics.ll").split("\ndefine ").skip(1) {
+    let more = if level >= 3 { include_str!("intrinsics_v3.ll") } else { "" };
+    for part in include_str!("intrinsics.ll").split("\ndefine ").skip(1).chain(more.split("\ndefine ").skip(1)) {
         let end = part.find("\n}").expect("unterminated intrinsic") + 2;
         let mut refs = BTreeSet::new();
         references(&part[..part.find('(').unwrap()], &mut refs);
@@ -294,6 +295,6 @@ impl Emit {
 }
 
 /// Symbols of the functions that code generation implements itself.
-pub fn intrinsic_names() -> dyigo_syntax::hash::HashSet<String> {
-    intrinsics().into_keys().collect()
+pub fn intrinsic_names(level: u8) -> dyigo_syntax::hash::HashSet<String> {
+    intrinsics(level).into_keys().collect()
 }

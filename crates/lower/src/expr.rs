@@ -445,7 +445,8 @@ impl Lower<'_> {
         if v.ty == INVALID || self.p.types.is_interface(t) {
             return self.convert(v, t);
         }
-        if v.ty == t {
+        // The conversion of a float rounds, so that no operations across it can be fused.
+        if v.ty == t && !self.p.types.is_float(t) && !self.p.types.is_complex(t) {
             return v;
         }
         TE::new(t, ExprKind::Convert(Box::new(v)))

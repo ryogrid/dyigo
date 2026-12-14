@@ -16,6 +16,7 @@ pub mod bytealg;
 pub mod cgo;
 pub mod gc;
 pub mod iface;
+pub mod level;
 pub mod lock;
 pub mod netpoll;
 pub mod os;
@@ -47,6 +48,8 @@ pub struct Program {
     pub nitabs: usize,
     pub typelinks: *const u8,
     pub ntypelinks: usize,
+    /// The processor that the code needs, see level.rs.
+    pub level: usize,
     pub hooks: Hooks,
 }
 /// Go functions called by this library, in the order of HOOKS in
@@ -90,6 +93,12 @@ pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *co
     PROGRAM = p;
     ARGS = (argc, argv);
     os::checkfds();
+    let level = (*p).level as u8;
+    if !level::has(level) {
+        let (n, more) = if level == level::ZEN3 { (3, " and AES, PCLMULQDQ, VAES, VPCLMULQDQ, SHA and ADX instructions (Zen 3 or later)") } else { (level, "") };
+        write_stderr(format!("This program can only be run on AMD64 processors with v{n} microarchitecture support{more}.\n").as_bytes());
+        libc::_exit(1);
+    }
     gc::init();
     stack::init();
     signal::init();

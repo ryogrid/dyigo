@@ -24,6 +24,9 @@ commands:
 
 flags:
   -O0                  no optimisation
+  -march=v1|..|native  level of x86-64 that the program needs, instead of GOAMD64; native: the
+                       processor of this machine. The default is zen3: v3 with instructions for
+                       AES, SHA and CLMUL
   -o file              output file (build)
   -lang=go1.N          language version
   -tags=a,b            additional build tags
@@ -41,6 +44,9 @@ struct Options {
     dir: Option<PathBuf>,
     out: Option<PathBuf>,
     opt: dyigo_llvm::OptLevel,
+    /// Level of x86-64, 1 to 4 or ZEN3, and whether to use all features of this processor.
+    level: u8,
+    native: bool,
     lang: String,
     tags: Vec<String>,
     extra: Vec<(String, Source)>,
@@ -59,20 +65,50 @@ struct Options {
 impl Default for Options {
     fn default() -> Options {
         Options {
-            files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![],
+            files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, level: default_level(), native: false, lang: "go1.27".into(), tags: vec![], extra: vec![],
             complete: false, test: None, log_escape: false, log_inline: false, library: None,
         }
     }
 }
 
+/// The value of GOAMD64. Oracle: goamd64 in internal/buildcfg/cfg.go.
+fn default_level() -> u8 {
+    match std::env::var("GOAMD64").as_deref() {
+        Err(_) | Ok("") => dyigo_llvm::ZEN3,
+        Ok(v) => parse_level(v).unwrap_or_else(|| fail("invalid GOAMD64: must be v1, v2, v3, v4")),
+    }
+}
+fn parse_level(v: &str) -> Option<u8> {
+    v.strip_prefix('v')?.parse().ok().filter(|n| (1..=4).contains(n))
+}
+
 /// Handles the flags that are common to all commands.
 fn flag(o: &mut Options, f: &str) -> bool {
+    if let Some(v) = f.strip_prefix("-march=") {
+        o.native = v == "native";
+        o.level = match v {
+            "native" => [4, dyigo_llvm::ZEN3, 3, 2].into_iter().find(|n| dyigo_llvm::has(*n)).unwrap_or(1),
+            "zen3" => dyigo_llvm::ZEN3,
+            _ => parse_level(v).unwrap_or_else(|| fail("-march must be v1, v2, v3, v4, zen3 or native")),
+        };
+        return true;
+    }
     match f.strip_prefix("-tags=") {
         Some(t) => o.tags.extend(t.split(',').map(Into::into)),
         None if f == "-O0" => o.opt = dyigo_llvm::OptLevel::None,
         None => return false,
     }
     true
+}
+
+impl Options {
+    /// The value of GOAMD64, without the v.
+    fn go_level(&self) -> u8 {
+        self.level.min(if self.level == dyigo_llvm::ZEN3 { 3 } else { 4 })
+    }
+    fn target(&self) -> dyigo_llvm::Target {
+        if self.native { dyigo_llvm::Target::native(self.opt) } else { dyigo_llvm::Target::level(self.opt, self.level) }
+    }
 }
 
 /// Output of cgo, which exists only if a package needed it.
@@ -156,7 +192,7 @@ fn run() {
         "emit-llvm" => {
             for m in front_end(&o).0 {
                 println!("; module {}", m.name);
-                match dyigo_llvm::compile(&m.name, &m.ir, o.opt, None, true) {
+                match dyigo_llvm::compile(&m.name, &m.ir, &o.target(), None, true) {
                     Ok(t) => print!("{}", t.unwrap()),
                     Err(e) => fail(format!("internal compiler error: {e}\n{}", m.ir)),
                 }
@@ -226,6 +262,11 @@ fn loader(o: &Options) -> Loader {
     for t in ["purego", "math_big_pure_go"] {
         l.tags.set(t, true);
     }
+    for n in 2..=o.go_level() {
+        l.tags.set(&format!("amd64.v{n}"), true);
+    }
+    // For the overlay.
+    l.tags.set("dyigo.zen3", o.level == dyigo_llvm::ZEN3);
     for t in &o.tags {
         l.tags.set(t, true);
     }
@@ -373,7 +414,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
 fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
     let (mut c, pkgs, builds) = check(o, true);
     time("check");
-    let known = dyigo_emit::intrinsic_names();
+    let known = dyigo_emit::intrinsic_names(o.level);
     match dyigo_lower::lower(&mut c, &pkgs, &known, o.library.is_some()) {
         Ok(mut p) => {
             time("lower");
@@ -393,6 +434,9 @@ fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
                 let root = goroot().canonicalize().unwrap_or_else(|e| fail(e));
                 g.init = dyigo_tir::Data::Str(root.into_os_string().into_encoded_bytes());
             }
+            if let Some(g) = p.globals.iter_mut().find(|g| g.symbol == "internal/cpu.goamd64") {
+                g.init = dyigo_tir::Data::Int(o.go_level().into());
+            }
             if o.log_escape {
                 let mut log = vec![];
                 dyigo_escape::analyze(&mut p, Some(&mut log));
@@ -404,7 +448,7 @@ fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
             }
             dyigo_escape::analyze(&mut p, None);
             time("escape");
-            let modules = dyigo_emit::emit(p, c.source.clone());
+            let modules = dyigo_emit::emit(p, c.source.clone(), o.level);
             time("emit");
             (modules, builds)
         }
@@ -474,7 +518,7 @@ fn prune_cache(dir: &Path) {
 /// Compiles a module to an object file, or finds it in the cache.
 fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
     let compile = |out: &Path| {
-        dyigo_llvm::compile(&m.name, &m.ir, o.opt, Some(out), false)
+        dyigo_llvm::compile(&m.name, &m.ir, &o.target(), Some(out), false)
             .map_err(|e| format!("internal compiler error: module {}: {e}", m.name))
     };
     let Some(cache) = cache else {
@@ -483,7 +527,7 @@ fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path)
         return Ok(out);
     };
     // FNV-1a with 128 bits; the version and the number behind it stand for the code generator.
-    let head = format!("{} 2 {:?}\n", env!("CARGO_PKG_VERSION"), o.opt);
+    let head = format!("{} 2 {:?}\n", env!("CARGO_PKG_VERSION"), o.target());
     let hash = head.bytes().chain(m.ir.bytes()).fold(0x6c62272e07bb014262b821756295c58du128, |h, b| {
         (h ^ b as u128).wrapping_mul(0x0000000001000000000000000000013b)
     });

@@ -88,7 +88,11 @@ pub struct Emit {
     ntypelinks: usize,
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
+    level: u8,
 }
+
+/// The default level, see crates/rt/src/level.rs.
+const ZEN3: u8 = 35;
 
 /// An LLVM module.
 pub struct Module {
@@ -97,11 +101,12 @@ pub struct Module {
 }
 
 /// Generates the modules of a whole program, including the C `main`.
-pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>) -> Vec<Module> {
+/// `level` is that of x86-64, or `ZEN3`.
+pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8) -> Vec<Module> {
     let mut g = Emit {
-        p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(),
+        p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
-        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![],
+        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], level,
     };
     g.program();
     g.modules()
@@ -156,9 +161,9 @@ impl Emit {
             "@go.program",
             "constant ",
             &format!(
-                "{{ptr, ptr, i64, ptr, i64, ptr, i64, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, \
-                 ptr @go.typelinks, i64 {}, [{h} x ptr] [{}]}}",
-                itabs.len(), self.ntypelinks, hooks.join(", ")
+                "{{ptr, ptr, i64, ptr, i64, ptr, i64, i64, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, \
+                 ptr @go.typelinks, i64 {}, i64 {}, [{h} x ptr] [{}]}}",
+                itabs.len(), self.ntypelinks, self.level, hooks.join(", ")
             ),
         );
         let z = self.zero_size;
@@ -169,6 +174,10 @@ impl Emit {
         self.defs.insert("main".into(), units::Def::plain("data", main, "declare i32 @main(i32, ptr)\n"));
     }
 
+    /// Attributes of all generated functions. What is scheduled for Zen 3 runs well on others of the level.
+    fn attrs(&self) -> String {
+        format!("{ATTRS}{}", if self.level == ZEN3 { " \"tune-cpu\"=\"znver3\"" } else { "" })
+    }
     fn symbol(&self, f: FuncId) -> String {
         quoted(&self.p.funcs[f as usize].symbol)
     }
@@ -247,7 +256,7 @@ impl Emit {
         // The frame of a function that enters a system call is looked at during that.
         let noinline = f.noinline || s.body.contains("@\"runtime.entersyscall");
         let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
-        let (attributes, gc) = if f.nosplit { (ATTRS.replace(" \"split-stack\"", ""), "") } else { (ATTRS.to_string(), GC) };
+        let (attributes, gc) = if f.nosplit { (self.attrs().replace(" \"split-stack\"", ""), "") } else { (self.attrs(), GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
             "define hidden {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",

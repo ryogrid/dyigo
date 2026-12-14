@@ -9,8 +9,10 @@ func doinit() {}
 // Name returns an empty string, meaning unknown.
 func Name() string { return "" }
 
-// Programs are compiled for x86-64-v1.
-func getGOAMD64level() int32 { return 1 }
+// goamd64 is set by the compiler.
+var goamd64 int32 = 1
+
+func getGOAMD64level() int32 { return goamd64 }
 
 func cpuid(eaxArg, ecxArg uint32) (eax, ebx, ecx, edx uint32) {
 	var r [4]uint32

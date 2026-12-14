@@ -1,6 +1,10 @@
 //! The only crate that talks to LLVM: textual IR in, object file out.
 //! See design/00-overview.md, decision D1.
 
+#[path = "../../rt/src/level.rs"]
+mod level;
+
+pub use level::{has, ZEN3};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr::{null_mut, NonNull};
@@ -30,6 +34,8 @@ extern "C" {
         level: c_int, reloc: c_int, model: c_int,
     ) -> Ref;
     fn LLVMDisposeTargetMachine(t: Ref);
+    fn LLVMGetHostCPUName() -> *mut c_char;
+    fn LLVMGetHostCPUFeatures() -> *mut c_char;
     fn LLVMCreatePassBuilderOptions() -> Ref;
     fn LLVMDisposePassBuilderOptions(o: Ref);
     fn LLVMRunPasses(m: Ref, passes: *const c_char, tm: Ref, o: Ref) -> Ref;
@@ -46,7 +52,37 @@ pub enum OptLevel {
     Default,
 }
 
-fn init() {
+/// How to generate code.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Target {
+    pub opt: OptLevel,
+    /// Names of LLVM for the processor and its features.
+    pub cpu: String,
+    pub features: String,
+    /// For experiments: the pipeline of passes, and options of LLVM as for `opt`.
+    pub passes: Option<String>,
+    pub args: Vec<String>,
+}
+
+impl Target {
+    /// For all processors of a level of x86-64, or `ZEN3`.
+    pub fn level(opt: OptLevel, n: u8) -> Target {
+        let (cpu, features) = match n {
+            1 => ("x86-64".into(), ""),
+            ZEN3 => ("x86-64-v3".into(), "+aes,+pclmul,+vaes,+vpclmulqdq,+sha,+adx"),
+            _ => (format!("x86-64-v{n}"), ""),
+        };
+        let args = std::env::var("DYIGO_LLVM_ARGS").unwrap_or_default().split_whitespace().map(Into::into).collect();
+        Target { opt, cpu, features: features.into(), passes: std::env::var("DYIGO_PASSES").ok(), args }
+    }
+    /// For the processor of this machine.
+    pub fn native(opt: OptLevel) -> Target {
+        let (cpu, features) = unsafe { (take_message(LLVMGetHostCPUName()), take_message(LLVMGetHostCPUFeatures())) };
+        Target { cpu, features, ..Target::level(opt, 1) }
+    }
+}
+
+fn init(args: &[String]) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| unsafe {
         LLVMInitializeX86TargetInfo();
@@ -55,8 +91,9 @@ fn init() {
         LLVMInitializeX86AsmPrinter();
         LLVMInitializeX86AsmParser();
         // place-safepoints is for loops only: functions begin with a check of the stack.
-        let options = [c"dyigo".as_ptr(), c"-spp-no-entry".as_ptr()];
-        LLVMParseCommandLineOptions(2, options.as_ptr(), std::ptr::null());
+        let args: Vec<_> = ["dyigo", "-spp-no-entry"].into_iter().chain(args.iter().map(|a| &**a)).map(|a| CString::new(a).unwrap()).collect();
+        let options: Vec<_> = args.iter().map(|a| a.as_ptr()).collect();
+        LLVMParseCommandLineOptions(options.len() as c_int, options.as_ptr(), std::ptr::null());
     });
 }
 
@@ -86,8 +123,9 @@ impl Drop for Guard {
 
 /// Parses, verifies and optimises `ir`, and writes an object file to `out`.
 /// With `print`, returns the optimised IR.
-pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: bool) -> Result<Option<String>, String> {
-    init();
+pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool) -> Result<Option<String>, String> {
+    init(&t.args);
+    let opt = t.opt;
     let cname = CString::new(name).map_err(|e| e.to_string())?;
     let triple = CString::new(TRIPLE).unwrap();
     unsafe {
@@ -114,11 +152,13 @@ pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: b
             return Err(take_message(msg));
         }
         let level = if opt == OptLevel::None { 0 } else { 2 };
+        let [cpu, features] = [&t.cpu, &t.features].map(|s| CString::new(&**s).unwrap());
         // reloc 1 = static (like gc's default build mode), code model 0 = default
-        let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), c"x86-64".as_ptr(), c"".as_ptr(), level, 1, 0);
+        let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), cpu.as_ptr(), features.as_ptr(), level, 1, 0);
         let tm = Guard::new(tm, LLVMDisposeTargetMachine);
 
-        let passes = if opt == OptLevel::None { c"default<O0>,function(place-safepoints)" } else { c"default<O2>,function(place-safepoints)" };
+        let passes = t.passes.as_deref().unwrap_or(if opt == OptLevel::None { "default<O0>" } else { "default<O2>" });
+        let passes = CString::new(format!("{passes},function(place-safepoints)")).unwrap();
         let opts = Guard::new(LLVMCreatePassBuilderOptions(), LLVMDisposePassBuilderOptions);
         let err = LLVMRunPasses(module.get(), passes.as_ptr(), tm.get(), opts.get());
         if !err.is_null() {
@@ -158,7 +198,7 @@ mod tests {
     fn folds_and_emits() {
         let out = std::env::temp_dir().join(format!("dyigo-llvm-{}.o", std::process::id()));
         let ir = "define i64 @f() {\n %a = add i64 40, 2\n ret i64 %a\n}\n";
-        let text = compile("t", ir, OptLevel::Default, Some(&out), true).unwrap().unwrap();
+        let text = compile("t", ir, &Target::level(OptLevel::Default, 1), Some(&out), true).unwrap().unwrap();
         assert!(text.contains("ret i64 42"), "{text}");
         assert_eq!(&std::fs::read(&out).unwrap()[..4], b"\x7fELF");
         std::fs::remove_file(out).unwrap();
@@ -166,6 +206,6 @@ mod tests {
 
     #[test]
     fn reports_bad_ir() {
-        assert!(compile("t", "define i64 @f() { ret i32 0 }", OptLevel::None, None, false).is_err());
+        assert!(compile("t", "define i64 @f() { ret i32 0 }", &Target::level(OptLevel::None, 1), None, false).is_err());
     }
 }

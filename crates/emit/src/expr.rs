@@ -617,12 +617,7 @@ impl Emit {
             return self.complex(op, a, b, t);
         }
         if types.is_float(t) {
-            let o = match op {
-                BinOp::Add => "fadd",
-                BinOp::Sub => "fsub",
-                BinOp::Mul => "fmul",
-                _ => "fdiv",
-            };
+            let o = self.float_op(op);
             return self.val(&format!("{o} {ll} {a}, {b}"));
         }
         let unsigned = types.is_unsigned(t);
@@ -674,16 +669,41 @@ impl Emit {
         self.val(&format!("{o} {ll} {a}, {b}"))
     }
 
+    /// From level 3 on, as with gc, a product and a sum may be fused, also across assignments. The
+    /// specification of Go permits that unless a conversion is in between, see `rounded`.
+    fn float_op(&self, op: BinOp) -> &'static str {
+        match (op, self.level >= 3) {
+            (BinOp::Add, true) => "fadd contract",
+            (BinOp::Sub, true) => "fsub contract",
+            (BinOp::Mul, true) => "fmul contract",
+            (BinOp::Add, false) => "fadd",
+            (BinOp::Sub, false) => "fsub",
+            (BinOp::Mul, false) => "fmul",
+            _ => "fdiv",
+        }
+    }
+    /// The result of an explicit conversion, which has the precision of its type.
+    fn rounded(&mut self, ll: &str, v: &str) -> String {
+        if self.level < 3 {
+            return v.to_string();
+        }
+        let s = if ll == "float" { "f32" } else { "f64" };
+        self.val(&format!("call {ll} @llvm.arithmetic.fence.{s}({ll} {v})"))
+    }
+
     fn complex(&mut self, op: BinOp, a: &str, b: &str, t: Ty) -> String {
         let (ll, p) = (self.llty(t), self.part(t));
         let ((ar, ai), (br, bi)) = (self.parts(t, a), self.parts(t, b));
-        let mut f = |o: &str, x: &str, y: &str| self.val(&format!("{o} {p} {x}, {y}"));
+        let mut f = |o, x: &str, y: &str| {
+            let o = self.float_op(o);
+            self.val(&format!("{o} {p} {x}, {y}"))
+        };
         let (r, i) = match op {
-            BinOp::Add => (f("fadd", &ar, &br), f("fadd", &ai, &bi)),
-            BinOp::Sub => (f("fsub", &ar, &br), f("fsub", &ai, &bi)),
+            BinOp::Add => (f(op, &ar, &br), f(op, &ai, &bi)),
+            BinOp::Sub => (f(op, &ar, &br), f(op, &ai, &bi)),
             BinOp::Mul => {
-                let (rr, ii, ri, ir) = (f("fmul", &ar, &br), f("fmul", &ai, &bi), f("fmul", &ar, &bi), f("fmul", &ai, &br));
-                (f("fsub", &rr, &ii), f("fadd", &ri, &ir))
+                let (rr, ii, ri, ir) = (f(op, &ar, &br), f(op, &ai, &bi), f(op, &ar, &bi), f(op, &ai, &br));
+                (f(BinOp::Sub, &rr, &ii), f(BinOp::Add, &ri, &ir))
             }
             BinOp::Div => {
                 // runtime/complex.go works on complex128.
@@ -904,6 +924,13 @@ impl Emit {
                 let buf = self.buffer(mem, 32);
                 self.val(&format!("call {{ptr, i64}} @rt_rune_to_string(ptr {buf}, i64 {x})"))
             }
+            (Kind::Basic(Basic::Complex64 | Basic::Complex128), Kind::Basic(Basic::Complex64 | Basic::Complex128)) => {
+                let (r, i) = self.parts(from, v);
+                let p = self.part(to);
+                let (r, i) = (self.rounded(p, &r), self.rounded(p, &i));
+                let ll = self.llty(to);
+                self.aggregate(&ll, &[(p, &r), (p, &i)])
+            }
             (Kind::Basic(Basic::Uintptr), Kind::Basic(Basic::UnsafePointer)) => self.val(&format!("inttoptr i64 {v} to ptr")),
             (Kind::Basic(Basic::UnsafePointer), Kind::Basic(Basic::Uintptr)) => self.val(&format!("ptrtoint ptr {} to i64", null(v))),
             (Kind::Slice(_), k @ (Kind::Array(..) | Kind::Pointer(_))) => {
@@ -933,7 +960,7 @@ impl Emit {
         let (fu, tu) = (types.is_unsigned(from), types.is_unsigned(to));
         let (fs, ts) = (types.size_align(from).0, types.size_align(to).0);
         match (types.is_float(from), types.is_float(to)) {
-            (true, true) if fs == ts => v.to_string(),
+            (true, true) if fs == ts => self.rounded(&tl, v),
             (true, true) => self.val(&format!("{} {fl} {v} to {tl}", if fs < ts { "fpext" } else { "fptrunc" })),
             (false, true) => self.val(&format!("{} {fl} {v} to {tl}", if fu { "uitofp" } else { "sitofp" })),
             (false, false) if ts == fs => v.to_string(),
