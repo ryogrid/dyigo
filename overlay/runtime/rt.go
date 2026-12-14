@@ -81,6 +81,9 @@ func rt_background()
 //go:linkname rt_goexit rt_goexit
 func rt_goexit()
 
+//go:linkname rt_lock_thread rt_lock_thread
+func rt_lock_thread(n int)
+
 //go:linkname rt_yield rt_yield
 func rt_yield()
 

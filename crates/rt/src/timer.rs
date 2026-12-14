@@ -29,6 +29,8 @@ pub struct Timer {
     sending: AtomicU32,
     /// The bubble whose clock counts (isFake of the oracle), or null.
     bubble: *mut Bubble,
+    /// Orders timers of bubbles that expire at the same time.
+    rand: u32,
 }
 
 /// Binary heap ordered by `when`, in memory of its own that the collector scans.
@@ -69,9 +71,13 @@ impl Heap {
         *self.data.add(i) = t;
         (*t).index = i + 1;
     }
+    unsafe fn less(&self, i: usize, t: *mut Timer) -> bool {
+        let a = self.at(i);
+        ((*a).when, (*a).rand) < ((*t).when, (*t).rand)
+    }
     unsafe fn sift(&mut self, mut i: usize) {
         let t = self.at(i);
-        while i > 0 && (*self.at((i - 1) / 2)).when > (*t).when {
+        while i > 0 && !self.less((i - 1) / 2, t) {
             self.put(i, self.at((i - 1) / 2));
             i = (i - 1) / 2;
         }
@@ -80,10 +86,10 @@ impl Heap {
             if c >= self.len {
                 break;
             }
-            if c + 1 < self.len && (*self.at(c + 1)).when < (*self.at(c)).when {
+            if c + 1 < self.len && self.less(c + 1, self.at(c)) {
                 c += 1;
             }
-            if (*self.at(c)).when >= (*t).when {
+            if !self.less(c, t) {
                 break;
             }
             self.put(i, self.at(c));
@@ -105,6 +111,9 @@ unsafe fn update(t: *mut Timer) {
     }
     let wanted = (*t).when > 0 && ((*t).chan.is_null() || (*t).blocked > 0 || !global);
     if wanted {
+        if !global {
+            (*t).rand = crate::gc::random() as u32;
+        }
         if (*t).index == 0 {
             h.len += 1;
             h.put(h.len - 1, t);

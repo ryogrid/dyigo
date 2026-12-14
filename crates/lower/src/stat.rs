@@ -17,7 +17,9 @@ fn is_static(e: &TE) -> bool {
 impl Lower<'_> {
     /// The value as static data, creating globals for objects it points to.
     pub(crate) fn static_data(&mut self, e: &TE) -> Option<Data> {
-        is_static(e).then(|| self.data(e))
+        // gc allocates new(T) on the heap, which testing/synctest can tell.
+        let new = matches!(&e.kind, ExprKind::New(x) if matches!(x.kind, ExprKind::Zero));
+        (!new && is_static(e)).then(|| self.data(e))
     }
     fn hidden(&mut self, ty: Ty, init: Data) -> GlobalId {
         self.statics += 1;

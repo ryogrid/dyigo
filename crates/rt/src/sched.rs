@@ -30,6 +30,8 @@ pub struct G {
     pub stack_lo: usize,
     pub context: *mut libc::ucontext_t,
     thread: libc::pthread_t,
+    /// Stack pointer in `rt_thread_run`.
+    base: usize,
     start: *const Code,
     wake: AtomicU32,
     /// The Go part of the state, struct g in overlay/runtime/runtime2.go.
@@ -47,6 +49,9 @@ pub struct G {
     /// Handshake of `recover`, see panic.rs.
     pub armed: bool,
     pub callee: *const u8,
+    /// LockOSThread minus UnlockOSThread: if not 0, the thread ends with the goroutine, since it
+    /// may have state of its own.
+    locked: i64,
     /// The bubble of testing/synctest that it belongs to, or null.
     pub bubble: *mut Bubble,
     /// Parked so that only goroutines of the bubble can wake it.
@@ -55,6 +60,17 @@ pub struct G {
     busy: Cell<bool>,
     stop: Cell<bool>,
     pub cache: crate::gc::Cache,
+}
+
+impl G {
+    const fn new() -> G {
+        G {
+            id: 0, next: null_mut(), prev: null_mut(), status: Status::Starting, sp: 0, stack_hi: 0, stack_lo: 0, context: null_mut(), thread: 0, base: 0,
+            start: std::ptr::null(), wake: AtomicU32::new(0), go: null_mut(), system: false, pin: 0, pins: 0, printing: 0, deadline: 0,
+            frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), locked: 0, bubble: null_mut(), idle: false,
+            busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
+        }
+    }
 }
 
 thread_local!(static CURRENT: Cell<*mut G> = const { Cell::new(null_mut()) });
@@ -145,11 +161,23 @@ pub unsafe fn first_g() -> *mut G {
 /// missing `start` before the new goroutine is in the list. `parked` leaves it
 /// waiting for `ready`.
 pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *mut G {
-    let g = Box::into_raw(Box::new(G {
-        id: NEXT_ID, next: ALL, prev: null_mut(), status: if parked { Status::Parked } else { Status::Starting }, sp: 0, stack_hi: 0,
-        stack_lo: 0, context: null_mut(), thread: 0, start, wake: AtomicU32::new(!parked as u32), go: null_mut(), system, pin: 0, pins: 0,
-        printing: 0, deadline: 0, frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), bubble: null_mut(), idle: false, busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
-    }));
+    let reused = IDLE;
+    let g = if reused.is_null() {
+        Box::into_raw(Box::new(G::new()))
+    } else {
+        IDLE = (*reused).next;
+        NIDLE -= 1;
+        // The wake word is in use by its thread.
+        let old = &*reused;
+        let new = G { thread: old.thread, stack_lo: old.stack_lo, stack_hi: old.stack_hi, base: old.base, ..G::new() };
+        reused.write(new);
+        reused
+    };
+    (*g).id = NEXT_ID;
+    (*g).next = ALL;
+    (*g).status = if parked { Status::Parked } else { Status::Starting };
+    (*g).start = start;
+    (*g).system = system;
     NEXT_ID += 1;
     if !ALL.is_null() {
         (*ALL).prev = g;
@@ -163,6 +191,14 @@ pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *m
         (*g).idle = parked;
         bubble::count((*g).bubble, 1, !parked as i64);
     }
+    if !reused.is_null() {
+        if !parked {
+            (*g).wake.store(1, Release);
+            futex_wake(&(*g).wake, 1);
+        }
+        return g;
+    }
+    (*g).wake.store(!parked as u32, Relaxed);
     let mut attr = std::mem::zeroed();
     libc::pthread_attr_init(&mut attr);
     libc::pthread_attr_setstacksize(&mut attr, STACK_SIZE);
@@ -200,19 +236,67 @@ extern "C" fn thread_main(arg: *mut libc::c_void) -> *mut libc::c_void {
 
         lock();
         (*g).thread = libc::pthread_self();
-        unlock();
-        while (*g).wake.load(Acquire) == 0 {
-            futex_wait(&(*g).wake, 0);
-        }
-        lock();
         (*g).stack_lo = lo as usize;
         (*g).stack_hi = lo as usize + size;
-        (*g).status = Status::Running;
         unlock();
+        rt_thread_run(g.cast(), &mut (*g).base);
 
-        crate::panic::call_closure((*g).start);
-        finish()
+        // No stop signal is sent to this thread any more.
+        let mut old: libc::stack_t = std::mem::zeroed();
+        let off = libc::stack_t { ss_sp: null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
+        libc::sigaltstack(&off, &mut old);
+        libc::munmap(old.ss_sp, old.ss_size);
+        CURRENT.set(null_mut());
+        drop(Box::from_raw(g));
+        null_mut()
     }
+}
+
+// A goroutine ends anywhere in its stack. These go back to its beginning: rt_thread_again to run
+// the next one, rt_thread_return to have rt_thread_run return.
+std::arch::global_asm!(
+    "rt_thread_run:",
+    "push rbp", "push rbx", "push r12", "push r13", "push r14", "push r15", "sub rsp, 8",
+    "mov [rsi], rsp", "xor ebp, ebp", "call {run}", "ud2",
+    "rt_thread_again:",
+    "mov rsp, rsi", "xor ebp, ebp", "call {run_again}", "ud2",
+    "rt_thread_return:",
+    "mov rsp, rdi", "add rsp, 8", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
+    run = sym run, run_again = sym run_again,
+);
+extern "C" {
+    fn rt_thread_run(g: *mut u8, base: *mut usize);
+    fn rt_thread_again(g: *mut u8, base: usize) -> !;
+    fn rt_thread_return(base: usize) -> !;
+}
+
+/// Runs the goroutine as soon as it is woken.
+unsafe extern "C" fn run(g: *mut G) -> ! {
+    while (*g).wake.load(Acquire) == 0 {
+        futex_wait(&(*g).wake, 0);
+    }
+    lock();
+    (*g).status = Status::Running;
+    unlock();
+    crate::panic::call_closure((*g).start);
+    finish()
+}
+
+unsafe extern "C" fn run_again(g: *mut G) -> ! {
+    // The unused part of the stack may have become large.
+    let (low, here) = ((*g).stack_lo, addr_of!(g) as usize & !4095);
+    libc::madvise(low as _, here - low - (64 << 10), libc::MADV_DONTNEED);
+    run(g)
+}
+
+/// Threads whose goroutine has ended, linked by `next`.
+static mut IDLE: *mut G = null_mut();
+static mut NIDLE: usize = 0;
+const MAX_IDLE: usize = 1000;
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_lock_thread(n: i64) {
+    (*getg()).locked += n;
 }
 
 /// Ends the current goroutine.
@@ -235,15 +319,17 @@ pub unsafe fn finish() -> ! {
     THREADS -= 1;
     USER -= !(*g).system as usize;
     check_deadlock();
+    if NIDLE < MAX_IDLE && (*g).locked == 0 {
+        // Starting a thread takes long, so it waits for another goroutine.
+        (*g).wake.store(0, Relaxed);
+        (*g).next = IDLE;
+        IDLE = g;
+        NIDLE += 1;
+        unlock();
+        rt_thread_again(g.cast(), (*g).base);
+    }
     unlock();
-    // From here on no stop signal is sent to this thread.
-    let mut old: libc::stack_t = std::mem::zeroed();
-    let off = libc::stack_t { ss_sp: null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
-    libc::sigaltstack(&off, &mut old);
-    libc::munmap(old.ss_sp, old.ss_size);
-    CURRENT.set(null_mut());
-    drop(Box::from_raw(g));
-    libc::pthread_exit(null_mut())
+    rt_thread_return((*g).base)
 }
 
 /// Reports that nothing can ever run again.
@@ -549,13 +635,16 @@ pub unsafe extern "C" fn rt_all_threads_syscall(a: *mut [usize; 8]) -> usize {
         }
         THREAD_SYSCALL.store(a, Release);
         libc::pthread_kill(MAIN_THREAD.load(Relaxed) as _, STOP_SIGNAL);
-        let (mut n, mut g) = (1, first_g());
-        while !g.is_null() {
-            if g != getg() {
-                n += 1;
-                libc::pthread_kill((*g).thread, STOP_SIGNAL);
+        let mut n = 1;
+        for list in [first_g(), IDLE] {
+            let mut g = list;
+            while !g.is_null() {
+                if g != getg() {
+                    n += 1;
+                    libc::pthread_kill((*g).thread, STOP_SIGNAL);
+                }
+                g = (*g).next;
             }
-            g = (*g).next;
         }
         while STOPPED.load(Acquire) != n {
             libc::sched_yield();

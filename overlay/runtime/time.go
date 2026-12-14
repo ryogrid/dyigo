@@ -44,6 +44,8 @@ func time_runtimeNano() int64 {
 //go:linkname time_runtimeIsBubbled time.runtimeIsBubbled
 func time_runtimeIsBubbled() bool { return getg().bubble != nil }
 
+var haveHighResSleep = true // for tests of package time
+
 type timer struct {
 	// Fields used by crates/rt, guarded by its lock.
 	when      int64
@@ -54,6 +56,7 @@ type timer struct {
 	blocked   uint32         // goroutines waiting on the channel
 	isSending uint32         // calls of f for the channel that have not ended
 	bubble    *synctestBubble // whose fake clock it uses, or nil
+	rand      uint32
 
 	f        func(arg any, seq uintptr, delta int64)
 	arg      any

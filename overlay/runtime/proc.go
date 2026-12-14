@@ -68,10 +68,10 @@ func Breakpoint() { breakpoint() }
 
 // LockOSThread wires the calling goroutine to its current operating system thread.
 // Every goroutine has a thread of its own, so there is nothing to do.
-func LockOSThread() {}
+func LockOSThread() { rt_lock_thread(1) }
 
 // UnlockOSThread undoes an earlier call to LockOSThread.
-func UnlockOSThread() {}
+func UnlockOSThread() { rt_lock_thread(-1) }
 
 // GOMAXPROCS sets the maximum number of CPUs that can be executing
 // simultaneously and returns the previous setting. If n < 1, it does not change
