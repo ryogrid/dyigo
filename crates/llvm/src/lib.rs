@@ -1,6 +1,7 @@
 //! The only crate that talks to LLVM: textual IR in, object file out.
 //! See design/00-overview.md, decision D1.
 
+mod copies;
 #[path = "../../rt/src/level.rs"]
 mod level;
 
@@ -166,6 +167,9 @@ pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool
             let s = CStr::from_ptr(m).to_string_lossy().into_owned();
             LLVMDisposeErrorMessage(m);
             return Err(s);
+        }
+        if opt != OptLevel::None {
+            copies::split(ctx.get(), module.get());
         }
         let printed = print.then(|| take_message(LLVMPrintModuleToString(module.get())));
         if let Some(out) = out {

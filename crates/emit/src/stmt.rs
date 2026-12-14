@@ -89,26 +89,32 @@ impl Emit {
             list.insert(0, format!(", ptr {r}"));
         }
         self.clear_dead(s);
-        let ret = self.llty_results(&results);
-        let s = format!("call {ret} {code}(ptr nest {ctx}{})", list.concat());
-        match &results[..] {
-            [] => self.emit(&s),
-            [t] => {
-                let v = self.val(&s);
-                let v = self.from_first_class(*t, &v);
-                self.set_dst(dsts[0], &v);
-            }
-            _ => {
-                let r = self.val(&s);
-                for (i, t) in results.iter().enumerate() {
-                    if dsts[i].is_some() {
-                        let v = self.extract(&ret, &r, i);
-                        let v = self.from_first_class(*t, &v);
-                        self.set_dst(dsts[i], &v);
-                    }
-                }
-            }
+        let vals = self.call_values(&results, &code, &ctx, &list.concat());
+        for (d, v) in dsts.iter().zip(vals) {
+            self.set_dst(*d, &v);
         }
+    }
+
+    /// Calls a Go function and returns its results.
+    pub(crate) fn call_values(&mut self, results: &[Ty], code: &str, ctx: &str, args: &str) -> Vec<String> {
+        // Memory for results that do not fit registers.
+        let mut vals: Vec<_> = results.iter().map(|t| if self.is_out(*t) { self.alloca(*t) } else { String::new() }).collect();
+        let (ret, out) = (self.llty_results(results), self.out_params(results, |i| format!(" {}", vals[i])));
+        let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args})");
+        if ret == "void" {
+            self.emit(&s);
+            return vals;
+        }
+        let r = self.val(&s);
+        let mut rest: Vec<_> = vals.iter_mut().filter(|v| v.is_empty()).collect();
+        if let [v] = &mut rest[..] {
+            **v = r;
+            return vals;
+        }
+        for (i, v) in rest.into_iter().enumerate() {
+            *v = self.extract(&ret, &r, i);
+        }
+        vals
     }
 
     /// Calls a function of the runtime for a map and a key: the variant for the key type, if there

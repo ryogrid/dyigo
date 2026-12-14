@@ -98,22 +98,10 @@ impl Emit {
                 };
                 args += &format!(", {} {v}", self.llparam(*t));
             }
-            let ret = self.llty_results(&sig.results);
-            let call = format!("call {ret} {code}(ptr nest %fn{args})");
-            if sig.results.is_empty() {
-                self.emit(&call);
-            } else {
-                let r = self.val(&call);
-                for (i, (t, off)) in sig.results.iter().zip(&results).enumerate() {
-                    let v = if sig.results.len() == 1 { r.clone() } else { self.extract(&ret, &r, i) };
-                    let p = self.offset(&base, *off);
-                    if self.big(*t) && !self.by_address(*t) {
-                        let ll = self.llty(*t);
-                        self.emit(&format!("store {ll} {v}, ptr {p}, align 8"));
-                    } else {
-                        self.store(*t, &v, &p);
-                    }
-                }
+            let vals = self.call_values(&sig.results, &code, "%fn", &args);
+            for ((v, t), off) in vals.iter().zip(&sig.results).zip(&results) {
+                let p = self.offset(&base, *off);
+                self.store(*t, v, &p);
             }
             self.term("ret void");
         }
@@ -155,7 +143,8 @@ impl Emit {
         self.ret_values(&vals, &sig.results);
         let list: String = sig.params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
         let ret = self.llty_results(&sig.results);
-        self.finish(symbol, &ret, &format!("ptr nest %ctx{list}"));
+        let out = self.out_params(&sig.results, |i| format!(" %r{i}"));
+        self.finish(symbol, &ret, &format!("ptr nest %ctx{out}{list}"));
     }
 
     /// Loads a value that is not big. Frames of size 0 have no memory.

@@ -93,6 +93,8 @@ pub struct Emit {
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
     level: u8,
+    /// What `big` has found.
+    bigs: RefCell<HashMap<Ty, bool>>,
     /// Calls and the size of the frame, see `drop_checks`.
     calls: HashMap<String, (HashSet<String>, u64)>,
 }
@@ -112,7 +114,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8) -> Modules {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
-        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], level, calls: HashMap::default(),
+        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], level, bigs: RefCell::default(), calls: HashMap::default(),
     };
     g.program();
     g.modules()
@@ -238,7 +240,7 @@ impl Emit {
         let (params, results) = (tys(&f.params), tys(&f.results));
         let key = f.symbol.clone();
         let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
-        let decl = format!("{CC} {} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
+        let decl = format!("{CC} {} {symbol}(ptr nest{}{}) nounwind\n", self.llty_results(&results), self.out_params(&results, |_| String::new()), p.concat());
         // Some functions with a Go body are better done by an instruction.
         if f.external || self.intrinsics.contains_key(&key) {
             self.externals.insert(key, format!("declare {decl}"));
@@ -300,6 +302,7 @@ impl Emit {
         }
         self.calls.insert(units::key(&symbol), (s.calls, s.frame_size));
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
+        let out = self.out_params(&results, |i| format!(" %r{i}"));
         // The optimiser takes more than linear time on huge functions, which are
         // initialisers of tables in practice. About half of the text are positions.
         let huge = s.body.len() > 2 << 20;
@@ -310,7 +313,7 @@ impl Emit {
         let (attributes, gc) = if f.nosplit { (self.attrs().replace(" \"split-stack\"", ""), "") } else { (self.attrs(), GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {CC} {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {CC} {} {symbol}(ptr nest %ctx{out}{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SUBPROGRAM, s.allocas, s.body
         );
         let (name, linkage_name) = debug_names(f);
@@ -371,6 +374,10 @@ impl Emit {
     }
     /// Returns first-class values.
     fn ret_values(&mut self, vals: &[String], tys: &[Ty]) {
+        for (i, (v, t)) in vals.iter().zip(tys).enumerate().filter(|x| self.is_out(*x.1.1)).collect::<Vec<_>>() {
+            self.store(*t, v, &format!("%r{i}"));
+        }
+        let (vals, tys): (Vec<_>, Vec<_>) = vals.iter().zip(tys).filter(|x| !self.is_out(*x.1)).map(|(v, t)| (v.clone(), *t)).unzip();
         match vals.len() {
             0 => self.term("ret void"),
             1 => {
@@ -378,9 +385,9 @@ impl Emit {
                 self.term(&format!("ret {t} {}", vals[0]));
             }
             _ => {
-                let agg = self.llty_results(tys);
+                let agg = self.llty_results(&tys);
                 let mut acc = "poison".to_string();
-                for (i, (v, t)) in vals.iter().zip(tys).enumerate() {
+                for (i, (v, t)) in vals.iter().zip(&tys).enumerate() {
                     let t = self.llresult(*t);
                     acc = self.val(&format!("insertvalue {agg} {acc}, {t} {v}, {i}"));
                 }
@@ -721,12 +728,41 @@ impl Emit {
 
     // ---- types and memory
 
-    /// Values of these types are passed around by address.
+    /// Values of these types are passed around by address: those of more than four registers.
     fn big(&self, t: Ty) -> bool {
-        matches!(self.p.types.ukind(t), Kind::Array(..) | Kind::Struct(_)) && self.p.types.size_align(t).0 > 128
+        if !matches!(self.p.types.ukind(t), Kind::Array(..) | Kind::Struct(_)) {
+            return false;
+        }
+        if let Some(b) = self.bigs.borrow().get(&t) {
+            return *b;
+        }
+        let b = self.registers(t) > 4;
+        self.bigs.borrow_mut().insert(t, b);
+        b
     }
+    /// The number of registers for the parts of a value.
+    fn registers(&self, t: Ty) -> i64 {
+        match self.p.types.ukind(t) {
+            Kind::Struct(f) => f.iter().map(|f| self.registers(f.ty)).fold(0, i64::saturating_add),
+            Kind::Array(0, _) => 0,
+            Kind::Array(n, e) => self.registers(*e).saturating_mul(*n),
+            Kind::Slice(_) => 3,
+            Kind::Interface(_) | Kind::Basic(Basic::String | Basic::Complex64 | Basic::Complex128) => 2,
+            _ => 1,
+        }
+    }
+    /// What the type of a parameter is. Nothing modifies big values while the function runs.
     fn llparam(&self, t: Ty) -> String {
-        if self.big(t) { "ptr".into() } else { self.llty(t) }
+        if self.big(t) { "ptr noalias nocapture readonly".into() } else { self.llty(t) }
+    }
+    /// Is a result of this type stored where a parameter says?
+    fn is_out(&self, t: Ty) -> bool {
+        self.big(t) && !self.by_address(t)
+    }
+    /// The parameters for results, in front of the others.
+    fn out_params(&self, results: &[Ty], name: impl Fn(usize) -> String) -> String {
+        let outs = results.iter().enumerate().filter(|r| self.is_out(*r.1));
+        outs.map(|(i, _)| format!(", ptr noalias nocapture writeonly{}", name(i))).collect()
     }
     fn llty(&self, t: Ty) -> String {
         let ty = &self.p.types;
@@ -762,7 +798,8 @@ impl Emit {
         if self.by_address(t) { "ptr".into() } else { self.llty(t) }
     }
     fn llty_results(&self, v: &[Ty]) -> String {
-        match v {
+        let v: Vec<_> = v.iter().copied().filter(|t| !self.is_out(*t)).collect();
+        match &v[..] {
             [] => "void".into(),
             [t] => self.llresult(*t),
             _ => format!("{{{}}}", v.iter().map(|t| self.llresult(*t)).collect::<Vec<_>>().join(", ")),
@@ -801,9 +838,12 @@ impl Emit {
         if size == 0 {
             return;
         }
+        if self.big(t) && v == "@go.zero" {
+            return self.emit(&format!("call void @llvm.memset.p0.i64(ptr align {align} {p}, i8 0, i64 {size}, i1 {volatile})"));
+        }
         if self.big(t) {
             self.emit(&format!(
-                "call void @llvm.memmove.p0.p0.i64(ptr align {align} {p}, ptr {v}, i64 {size}, i1 {volatile})"
+                "call void @llvm.memcpy.p0.p0.i64(ptr align {align} {p}, ptr align {align} {v}, i64 {size}, i1 {volatile})"
             ));
             return;
         }
@@ -815,20 +855,6 @@ impl Emit {
             let p = self.new_object(t);
             self.store(t, v, &p);
             return p;
-        }
-        if self.big(t) && !self.huge(t) {
-            let ll = self.llty(t);
-            return self.val(&format!("load {ll}, ptr {v}"));
-        }
-        v.to_string()
-    }
-    /// Inverse of `to_first_class`.
-    fn from_first_class(&mut self, t: Ty, v: &str) -> String {
-        if self.big(t) && !self.by_address(t) {
-            let a = self.alloca(t);
-            let ll = self.llty(t);
-            self.emit(&format!("store {ll} {v}, ptr {a}"));
-            return a;
         }
         v.to_string()
     }

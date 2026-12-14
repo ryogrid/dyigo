@@ -2,6 +2,7 @@
 
 use crate::data::hex;
 use crate::{global_name, null, Emit};
+use dyigo_syntax::hash::HashSet;
 use dyigo_tir::*;
 
 fn predicate(op: CmpOp, unsigned: bool) -> &'static str {
@@ -28,6 +29,18 @@ enum Part {
 }
 
 const SLICE: &str = "{ptr, i64, i64}";
+
+/// Small parts of an aggregate not stored yet, see `Emit::flush`.
+#[derive(Default)]
+struct Words {
+    /// The size of the aggregate.
+    end: u64,
+    /// The offset of the word, and offset, size and value of each part.
+    at: u64,
+    parts: Vec<(u64, u64, String)>,
+    /// Words stored before.
+    done: HashSet<u64>,
+}
 
 impl Emit {
     /// A condition as i1.
@@ -243,13 +256,15 @@ impl Emit {
                 let zero = self.zero(t);
                 self.store(t, &zero, &p);
                 self.fill(&p, e);
-                self.load(t, &p)
+                if self.big(t) { p } else { self.load(t, &p) }
             }
             ExprKind::SliceLit(n, elems) => {
                 let et = self.p.types.elem(t);
                 let at = self.p.types.mk(Kind::Array(*n, et));
                 let p = self.object(at, e.mem);
-                self.fill_parts(&p, at, elems);
+                let mut w = Words { end: self.p.types.size_align(at).0, ..Words::default() };
+                self.fill_parts(&p, 0, at, elems, &mut w);
+                self.flush(&p, &mut w);
                 let n = n.to_string();
                 self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)])
             }
@@ -449,16 +464,39 @@ impl Emit {
 
     /// Stores a value into zeroed memory, building aggregates in place.
     fn fill(&mut self, p: &str, e: &Expr) {
+        let mut w = Words { end: self.p.types.size_align(e.ty).0, ..Words::default() };
+        self.fill_at(p, 0, e, &mut w);
+        self.flush(p, &mut w);
+    }
+    fn fill_at(&mut self, p: &str, off: u64, e: &Expr, w: &mut Words) {
         match &e.kind {
             ExprKind::Zero => {}
-            ExprKind::Aggregate(parts) => self.fill_parts(p, e.ty, parts),
+            ExprKind::Aggregate(parts) => self.fill_parts(p, off, e.ty, parts, w),
             _ => {
-                let v = self.expr(e);
-                self.store(e.ty, &v, p);
+                let mut v = self.expr(e);
+                let (size, word) = (self.p.types.size_align(e.ty).0, off / 8 * 8);
+                let float = self.p.types.basic(e.ty) == Some(Basic::Float32);
+                let small = size < 8 && (self.p.types.is_integer(e.ty) || self.p.types.basic(e.ty) == Some(Basic::Bool) || float);
+                if !small || word != w.at {
+                    self.flush(p, w);
+                }
+                if small {
+                    if float {
+                        v = self.val(&format!("bitcast float {v} to i32"));
+                    }
+                    w.at = word;
+                    w.parts.push((off, size, v));
+                } else {
+                    let a = self.offset(p, off);
+                    self.store(e.ty, &v, &a);
+                    if size > 0 {
+                        w.done.extend([word, (off + size - 1) / 8 * 8]);
+                    }
+                }
             }
         }
     }
-    fn fill_parts(&mut self, p: &str, t: Ty, parts: &[(i64, Expr)]) {
+    fn fill_parts(&mut self, p: &str, start: u64, t: Ty, parts: &[(i64, Expr)], w: &mut Words) {
         let offs = match *self.p.types.ukind(t) {
             Kind::Struct(_) => Some(self.p.types.struct_layout(t).0),
             _ => None,
@@ -468,9 +506,32 @@ impl Emit {
                 Some(o) => o[*i as usize],
                 None => *i as u64 * self.p.types.size_align(x.ty).0,
             };
-            let a = self.offset(p, off);
-            self.fill(&a, x);
+            self.fill_at(p, start + off, x, w);
         }
+    }
+    /// Stores small fields of a word together, with the zeros around them. Who copies the value next
+    /// reads the whole word, for which the processor waits if it was stored in parts.
+    fn flush(&mut self, p: &str, w: &mut Words) {
+        let parts = std::mem::take(&mut w.parts);
+        let Some(last) = parts.iter().map(|x| x.0 + x.1).max() else { return };
+        let width = [8, 4, 2].into_iter().find(|n| w.at + n <= w.end).filter(|n| w.at + n >= last);
+        let Some(n) = width.filter(|_| w.done.insert(w.at)) else {
+            for (off, size, v) in parts {
+                let a = self.offset(p, off);
+                self.emit(&format!("store i{} {v}, ptr {a}, align {size}", 8 * size));
+            }
+            return;
+        };
+        let mut sum = "0".to_string();
+        for (off, size, v) in parts {
+            let mut v = if size == n { v } else { self.val(&format!("zext i{} {v} to i{}", 8 * size, 8 * n)) };
+            if off > w.at {
+                v = self.val(&format!("shl i{} {v}, {}", 8 * n, 8 * (off - w.at)));
+            }
+            sum = self.val(&format!("or i{} {sum}, {v}", 8 * n));
+        }
+        let a = self.offset(p, w.at);
+        self.emit(&format!("store i{} {sum}, ptr {a}, align {n}", 8 * n));
     }
 
     // ---- interfaces

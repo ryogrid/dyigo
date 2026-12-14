@@ -1,5 +1,5 @@
 /target
 *.ll
-!/crates/emit/src/intrinsics.ll
+!/crates/emit/src/intrinsics*.ll
 *.o
 /tmp
