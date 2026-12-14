@@ -3,6 +3,7 @@ package runtime
 import (
 	"internal/abi"
 	"internal/bytealg"
+	"internal/runtime/sys"
 	"unsafe"
 )
 
@@ -18,7 +19,38 @@ type _panic struct {
 
 // Functions called by generated code, with the names it uses.
 
-//go:linkname panicmem rt_panic_nil
+// gopanic implements the predeclared function panic.
+//
+//go:linkname gopanic
+func gopanic(e any) {
+	if e == nil {
+		if debug.panicnil.Load() != 1 {
+			e = new(PanicNilError)
+		} else {
+			panicnil.IncNonDefault()
+		}
+	}
+	p := efaceOf(&e)
+	rt_panic(unsafe.Pointer(p._type), p.data)
+}
+
+var panicnil = &godebugInc{name: "panicnil"}
+
+// signalInfo describes the memory fault that led to the current panic. crates/rt
+// clears it when the panic is recovered.
+type signalInfo struct {
+	sig, code, addr, pc uintptr
+}
+
+// sigpanic is called for nil dereferences, which generated code checks for. In the
+// oracle the hardware finds them.
+//
+//go:linkname sigpanic rt_panic_nil
+func sigpanic() {
+	*rt_signal_info() = signalInfo{sig: _SIGSEGV, code: 1, pc: sys.GetCallerPC()}
+	panicmem()
+}
+
 func panicmem() { panic(memoryError) }
 
 //go:linkname panicdivide rt_panic_divide
@@ -27,8 +59,8 @@ func panicdivide() { panic(divideError) }
 //go:linkname panicshift rt_panic_shift
 func panicshift() { panic(shiftError) }
 
-//go:linkname panicIndex rt_panic_index
-func panicIndex(x int64, y int, signed bool) {
+//go:linkname goPanicIndex rt_panic_index
+func goPanicIndex(x int64, y int, signed bool) {
 	panic(boundsError{x: x, signed: signed, y: y, code: abi.BoundsIndex})
 }
 
@@ -37,8 +69,8 @@ func panicIndex(x int64, y int, signed bool) {
 // 5 = max against length (arrays), 6 = low against high with a max;
 // plus 8 if x is unsigned.
 //
-//go:linkname panicSlice rt_panic_slice
-func panicSlice(x int64, y int, kind int32) {
+//go:linkname goPanicSlice rt_panic_slice
+func goPanicSlice(x int64, y int, kind int32) {
 	code := [...]abi.BoundsErrorCode{
 		abi.BoundsSliceAcap, abi.BoundsSliceAlen, abi.BoundsSliceB, abi.BoundsSlice3Acap, abi.BoundsSlice3B,
 		abi.BoundsSlice3Alen, abi.BoundsSlice3C,
@@ -118,34 +150,23 @@ func rtError(kind int, p unsafe.Pointer, n int) {
 	case 2:
 		panic(errorString("comparing uncomparable type " + toRType((*_type)(p)).string()))
 	}
-	panicmem()
-}
-
-var panicnil = &godebugInc{name: "panicnil"}
-
-// rtPanicNil is called for panic(nil). It returns if that is permitted.
-func rtPanicNil() {
-	if debug.panicnil.Load() != 1 {
-		panic(new(PanicNilError))
-	}
-	panicnil.IncNonDefault()
+	sigpanic()
 }
 
 // rtFatalPanic ends the program after a panic that nothing recovered.
 func rtFatalPanic(p *_panic) {
 	preprintpanics(p)
 	gp := getg()
-	panicking.Add(1)
-	gp.m.dying = 1
-	rt_crashing()
+	startpanic(gp)
 	printpanics(p)
 	dopanic(gp)
 }
 
 // rtSigpanic runs after a memory fault on the stack of the goroutine that
 // caused it.
-func rtSigpanic(sig uint32, addr uintptr) {
+func rtSigpanic(sig uint32, code, addr, pc uintptr) {
 	gp := getg()
+	*rt_signal_info() = signalInfo{sig: uintptr(sig), code: code, addr: addr, pc: pc}
 	if sig == _SIGSEGV && addr < 4096 {
 		panicmem()
 	}
@@ -210,12 +231,45 @@ func printpanics(p *_panic) {
 	print("\n")
 }
 
-// dopanic prints the traceback and exits.
+var paniclk mutex
+
+// startpanic makes other goroutines that panic wait, for this one will end the
+// program. Oracle: startpanic_m.
+func startpanic(gp *g) {
+	gp.m.dying++
+	switch gp.m.dying {
+	case 1:
+		panicking.Add(1)
+		rt_crashing()
+		lock(&paniclk)
+	case 2:
+		// Something failed while printing.
+		print("panic during panic\n")
+	default:
+		exit(4)
+	}
+}
+
+// dopanic prints the traceback of its caller's caller and exits. Oracle: dopanic_m.
 func dopanic(gp *g) {
-	level, _, crash := gotraceback()
+	if s := rt_signal_info(); s.sig != 0 {
+		name := "SIGSEGV: segmentation violation"
+		if s.sig == _SIGBUS {
+			name = "SIGBUS: bus error"
+		}
+		print("[signal ", name, " code=", hex(s.code), " addr=", hex(s.addr), " pc=", hex(s.pc), "]\n")
+	}
+	level, all, crash := gotraceback()
 	if level > 0 {
 		print("\n")
-		traceback(gp)
+		mode := int(level)
+		if all {
+			mode |= tracebackOthers
+		}
+		if gp.m.throwing >= throwTypeRuntime {
+			mode |= tracebackThrow
+		}
+		rt_traceback(nil, 0, 2, mode)
 	}
 	if crash {
 		rt_abort()
@@ -253,9 +307,7 @@ func fatal(s string) {
 func fatalthrow(s string, t throwType) {
 	gp := getg()
 	gp.m.throwing = t
-	gp.m.dying = 1
-	panicking.Add(1)
-	rt_crashing()
+	startpanic(gp)
 	print("fatal error: ")
 	printindented(s)
 	print("\n")

@@ -46,6 +46,9 @@ pub struct Expr {
     /// As in the oracle for binary expressions (the operator), slice expressions (`[`)
     /// and function types (the parameters); otherwise the start.
     pub pos: Pos,
+    /// The position gc gives to the operation: that of the dot, bracket or parenthesis
+    /// after the operand of primary expressions, otherwise `pos`.
+    pub op: Pos,
     /// Position of the last token, e.g. the closing parenthesis of a call.
     pub end: Pos,
     pub kind: ExprKind,

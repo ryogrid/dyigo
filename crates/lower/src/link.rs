@@ -12,14 +12,18 @@ const CALLED: &[&str] = &[
     "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
     "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
     "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.rtMapIterInit", "runtime.mapIterNext",
-    "runtime.rtItab", "runtime.rtPanicWrap", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
+    "runtime.rtItab", "runtime.rtPanicWrap", "runtime.gopanic", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
     "runtime.nilinterhash",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
 const HOOKS: &[&str] = &[
-    "runtime.rtMain", "runtime.rtError", "runtime.rtPanicNil", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtClearPools",
+    "runtime.rtMain", "runtime.rtError", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtGoexit", "runtime.rtClearPools",
     "runtime.rtTimers", "runtime.rtRunTimer",
 ];
+
+/// Names that functions of overlay/runtime show in place of their own.
+pub(crate) const RENAMED: &[(&str, &str)] =
+    &[("runtime.rtMain", "runtime.main"), ("runtime.rtGoexit", "runtime.goexit"), ("runtime.rtSigpanic", "runtime.sigpanic")];
 
 #[derive(Default)]
 pub(crate) struct Links {

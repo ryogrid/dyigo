@@ -1,0 +1,651 @@
+exit 2
+1 runtime.Callers main.show:34 main.init.func1:55 main.init:55 runtime.goexit | main.init.func1 traceback.go 55 true
+2 runtime.Callers main.show:34 main.init.0:57 runtime.goexit | main.init.0 traceback.go 57 true
+3 runtime.Callers main.show:34 main.init.1.func1:58 main.init.1:58 runtime.goexit | main.init.1.func1 traceback.go 58 true
+4 runtime.Callers main.show:34 main.generic[...].func1:61 main.(*List[...]).Each:20 main.generic[...]:61 main.calls:67 main.main:245 runtime.goexit | main.generic[...].func1 traceback.go 61 true
+5 runtime.Callers main.show:34 main.V.Show:27 main.calls:69 main.main:245 runtime.goexit | main.V.Show traceback.go 27 true
+6 runtime.Callers main.show:34 main.V.Show:27 main.calls:71 main.main:245 runtime.goexit | main.V.Show traceback.go 27 true
+7 runtime.Callers main.show:34 main.V.Show:27 main.calls:73 main.main:245 runtime.goexit | main.V.Show traceback.go 27 true
+8 runtime.Callers main.show:34 main.V.Show:27 main.calls:75 main.main:245 runtime.goexit | main.V.Show traceback.go 27 true
+9 runtime.Callers main.show:34 main.V.Show:27 main.calls:77 main.main:245 runtime.goexit | main.V.Show traceback.go 27 true
+10 runtime.Callers main.show:34 main.calls-range1.func1:79 main.calls-range1:79 main.seq:64 main.calls:78 main.main:245 runtime.goexit | main.calls-range1.func1 traceback.go 79 true
+11 runtime.Callers main.show:34 main.calls.func1:83 main.calls:83 main.main:245 runtime.goexit | main.calls.func1 traceback.go 83 true
+12 runtime.Callers main.show:34 main.calls.func2:88 runtime.goexit | runtime.Goexit
+main.calls traceback.go 66 true
+main.V.Show traceback.go 27 true
+main.generic[...] traceback.go 60 true
+runtime error: invalid memory address or nil pointer dereference
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567e80?, 0x57b140?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.(*S).deref(0x4c7ddb?, 0x759283bc0e0?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:104 +0x4
+main.panics.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:130 +0x25
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:130 +0x1e
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+runtime error: integer divide by zero
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567e80?, 0x57b110?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.div(...)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:109
+main.panics.func2()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:131 +0xa
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:131 +0x2a
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+runtime error: index out of range [2] with length 0
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x56f578?, 0x759283b4168?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func3()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:135 +0x92
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:132 +0x4f
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+assignment to entry in nil map
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567ee0?, 0x57b0f0?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func4()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:139 +0x2a
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:138 +0x6e
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+interface conversion: interface {} is int, not string
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x558c70?, 0x7592844e0f0?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func5()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:143 +0x30
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:142 +0x9c
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+boom
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x5667b0?, 0x4a9df0?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.boom(...)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:113
+main.panics.func6()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:148 +0x25
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:145 +0xa8
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+runtime error: slice bounds out of range [:2] with capacity 0
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x56f578?, 0x759283b4180?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func7()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:151 +0x15
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:150 +0xcd
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+runtime error: invalid memory address or nil pointer dereference
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567e80?, 0x57b140?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func8()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:155 +0x38
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:153 +0xec
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+strings: negative Repeat count
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x5667b0?, 0x4a9fb0?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+strings.Repeat({0x4a9c98?, 0x0?}, 0x1000000?)
+	/home/ryo/work/diygo/target/oracle/src/strings/strings.go:609 +0x56b
+main.panics.func9()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:164 +0x27
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:158 +0xf8
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+runtime error: invalid memory address or nil pointer dereference
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567e80?, 0x57b140?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func10()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:170 +0x10
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:167 +0x105
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+boom
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x5667b0?, 0x4a9df0?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.boom(...)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:113
+main.panics.func11()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:172 +0x30
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:172 +0x111
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+two
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x5667b0?, 0x4a9de0?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.two(...)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:112
+main.panics.func12()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:174 +0x25
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:173 +0x11d
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+send on closed channel
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567ee0?, 0x4a9e70?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func13()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:181 +0x45
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:177 +0x129
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+runtime error: invalid memory address or nil pointer dereference
+goroutine 1 [running]:
+runtime/debug.Stack()
+	/home/ryo/work/diygo/target/oracle/src/runtime/debug/stack.go:26 +0x5e
+main.where.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:120 +0x45
+panic({0x567e80?, 0x57b140?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.panics.func14()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:187 +0x10
+main.where(0x4af480?)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:122 +0x33
+main.panics()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:185 +0x135
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:246 +0x2a
+goroutine 1 [running]:
+main.deep(0x0)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:197 +0x4d
+main.deep(0x1)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x3)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x7)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x8)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x9)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0xa)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0xb)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0xc)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0xd)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0xe)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0xf)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x10)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x11)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x12)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x13)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x14)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x15)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x16)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x17)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x18)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x19)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x1a)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x1b)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x1c)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x1d)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x1e)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x1f)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x20)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x21)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x22)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x23)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x24)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x25)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x26)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x27)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x28)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x29)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2a)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2b)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2c)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2d)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2e)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x2f)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x30)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x31)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+...22 frames elided...
+main.deep(0x48)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x49)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4a)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4b)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4c)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4d)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4e)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x4f)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x50)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x51)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x52)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x53)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x54)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x55)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x56)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x57)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x58)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x59)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5a)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5b)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5c)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5d)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5e)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x5f)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x60)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x61)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x62)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x63)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x64)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x65)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x66)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x67)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x68)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x69)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6a)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6b)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6c)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6d)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6e)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x6f)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x70)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x71)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x72)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x73)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x74)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x75)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x76)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x77)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.deep(0x78)
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:194 +0x25
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:247 +0x34
+12
+goroutine 1 [running]:
+main.waiting()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:241 +0x227
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:248 +0x39
+
+goroutine 8 [sync.Mutex.Lock]:
+internal/sync.runtime_SemacquireMutex(0x49ef52?, 0xaf?, 0x75928416fc0?)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:95 +0x25
+internal/sync.(*Mutex).lockSlow(0x759283ac178)
+	/home/ryo/work/diygo/target/oracle/src/internal/sync/mutex.go:149 +0x15a
+internal/sync.(*Mutex).Lock(...)
+	/home/ryo/work/diygo/target/oracle/src/internal/sync/mutex.go:70
+sync.(*Mutex).Lock(...)
+	/home/ryo/work/diygo/target/oracle/src/sync/mutex.go:46
+main.waiting.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:206 +0x2c
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 9 [sync.WaitGroup.Wait]:
+sync.runtime_SemacquireWaitGroup(0x70b927512108?, 0x80?)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:114 +0x2e
+sync.(*WaitGroup).Wait(0x759283ac180)
+	/home/ryo/work/diygo/target/oracle/src/sync/waitgroup.go:206 +0x85
+main.waiting.func2()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:210 +0x3e
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 10 [sync.RWMutex.RLock]:
+sync.runtime_SemacquireRWMutexR(0x0?, 0x0?, 0x0?)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:100 +0x25
+sync.(*RWMutex).RLock(...)
+	/home/ryo/work/diygo/target/oracle/src/sync/rwmutex.go:74
+main.waiting.func3()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:215 +0x52
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 11 [sync.Cond.Wait]:
+sync.runtime_notifyListWait(0x7592844c2d0, 0x0)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:617 +0x1b3
+sync.(*Cond).Wait(0x38?)
+	/home/ryo/work/diygo/target/oracle/src/sync/cond.go:71 +0x73
+main.waiting.func4()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:220 +0x8c
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 12 [select (no cases)]:
+main.waiting.func5()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:222 +0xf
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 13 [chan receive (nil chan)]:
+main.waiting.func6()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:223 +0x17
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 14 [chan send (nil chan)]:
+main.waiting.func7()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:224 +0x1c
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 15 [chan receive]:
+main.waiting.func8()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:225 +0x25
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 16 [chan send]:
+main.waiting.func9()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:226 +0x28
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 17 [select]:
+main.waiting.func10()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:229 +0x6a
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 18 [sleep]:
+time.Sleep(0x34630b8a000)
+	/home/ryo/work/diygo/target/oracle/src/runtime/time.go:368 +0x165
+main.waiting.func11()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:234 +0x1d
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+panic: runtime error: invalid memory address or nil pointer dereference [recovered, repanicked]
+	panic: second
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x8 pc=0x49ee7d]
+
+goroutine 1 [running]:
+main.main.func1.1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:251 +0x25
+panic({0x567e80?, 0x57b140?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.main.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:252 +0x35
+panic({0x567e80?, 0x57b140?})
+	/home/ryo/work/diygo/target/oracle/src/runtime/panic.go:859 +0x125
+main.main()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:255 +0x5d
+
+goroutine 8 [sync.Mutex.Lock]:
+internal/sync.runtime_SemacquireMutex(0x49ef52?, 0xaf?, 0x75928416fc0?)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:95 +0x25
+internal/sync.(*Mutex).lockSlow(0x759283ac178)
+	/home/ryo/work/diygo/target/oracle/src/internal/sync/mutex.go:149 +0x15a
+internal/sync.(*Mutex).Lock(...)
+	/home/ryo/work/diygo/target/oracle/src/internal/sync/mutex.go:70
+sync.(*Mutex).Lock(...)
+	/home/ryo/work/diygo/target/oracle/src/sync/mutex.go:46
+main.waiting.func1()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:206 +0x2c
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 9 [sync.WaitGroup.Wait]:
+sync.runtime_SemacquireWaitGroup(0x70b927512108?, 0x80?)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:114 +0x2e
+sync.(*WaitGroup).Wait(0x759283ac180)
+	/home/ryo/work/diygo/target/oracle/src/sync/waitgroup.go:206 +0x85
+main.waiting.func2()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:210 +0x3e
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 10 [sync.RWMutex.RLock]:
+sync.runtime_SemacquireRWMutexR(0x0?, 0x0?, 0x0?)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:100 +0x25
+sync.(*RWMutex).RLock(...)
+	/home/ryo/work/diygo/target/oracle/src/sync/rwmutex.go:74
+main.waiting.func3()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:215 +0x52
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 11 [sync.Cond.Wait]:
+sync.runtime_notifyListWait(0x7592844c2d0, 0x0)
+	/home/ryo/work/diygo/target/oracle/src/runtime/sema.go:617 +0x1b3
+sync.(*Cond).Wait(0x38?)
+	/home/ryo/work/diygo/target/oracle/src/sync/cond.go:71 +0x73
+main.waiting.func4()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:220 +0x8c
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 12 [select (no cases)]:
+main.waiting.func5()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:222 +0xf
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 13 [chan receive (nil chan)]:
+main.waiting.func6()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:223 +0x17
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 14 [chan send (nil chan)]:
+main.waiting.func7()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:224 +0x1c
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 15 [chan receive]:
+main.waiting.func8()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:225 +0x25
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 16 [chan send]:
+main.waiting.func9()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:226 +0x28
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 17 [select]:
+main.waiting.func10()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:229 +0x6a
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152
+
+goroutine 18 [sleep]:
+time.Sleep(0x34630b8a000)
+	/home/ryo/work/diygo/target/oracle/src/runtime/time.go:368 +0x165
+main.waiting.func11()
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:234 +0x1d
+created by main.waiting in goroutine 1
+	/home/ryo/work/diygo-wt/symtab/tests/diff/traceback.go:236 +0x152

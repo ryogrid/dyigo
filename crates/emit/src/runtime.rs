@@ -18,7 +18,6 @@ declare void @rt_defer_callee(ptr)
 declare void @rt_defer_forward(ptr, ptr)
 declare ptr @rt_recover_token(ptr)
 declare {ptr, ptr} @rt_recover(ptr)
-declare void @rt_panic(ptr, ptr) cold noreturn
 declare void @rt_print_int(i64)
 declare void @rt_print_uint(i64)
 declare void @rt_print_float(double)

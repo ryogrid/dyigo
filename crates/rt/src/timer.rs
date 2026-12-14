@@ -188,7 +188,7 @@ pub unsafe extern "C" fn rt_timer_next(seq: *mut usize, delta: *mut i64) -> *mut
         }
         WAITING = getg();
         let next = (*addr_of!(HEAP)).wake_time();
-        sched::park_until(if next > 0 { next } else { i64::MAX });
+        sched::park_until(if next > 0 { next } else { i64::MAX }, "sleep");
         lock();
         WAITING = null_mut();
         unlock();

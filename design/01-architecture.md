@@ -81,4 +81,5 @@ of its own: `-V=full` version stamps, `-importcfg`, `-buildid`, `-symabis`,
 Used freely when they shorten the schedule: `num-bigint`/`num-rational` for
 constants, `libc` in the runtime, `rayon` for parallel codegen, `regex` in
 the test runner. Inside `rt` the bar is higher: a crate must not allocate, spawn
-threads or use TLS behind our back.
+threads or use TLS behind our back. `gimli` and `addr2line` do allocate, so they are
+only used where `malloc` is allowed (`symtab.rs`).

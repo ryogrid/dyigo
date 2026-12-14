@@ -20,31 +20,40 @@ func cansemacquire(addr *uint32) bool {
 	}
 }
 
-func semacquire(addr *uint32, lifo bool) {
+// Reasons for rt_semacquire, shown in tracebacks.
+const (
+	waitSemacquire = iota
+	waitSyncMutexLock
+	waitSyncRWMutexRLock
+	waitSyncRWMutexLock
+	waitSyncWaitGroupWait
+)
+
+func semacquire(addr *uint32, lifo bool, reason uint32) {
 	if !cansemacquire(addr) {
-		rt_semacquire(addr, lifo)
+		rt_semacquire(addr, lifo, reason)
 	}
 }
 
 //go:linkname sync_runtime_Semacquire sync.runtime_Semacquire
-func sync_runtime_Semacquire(addr *uint32) { semacquire(addr, false) }
+func sync_runtime_Semacquire(addr *uint32) { semacquire(addr, false, waitSemacquire) }
 
 //go:linkname poll_runtime_Semacquire internal/poll.runtime_Semacquire
-func poll_runtime_Semacquire(addr *uint32) { semacquire(addr, false) }
+func poll_runtime_Semacquire(addr *uint32) { semacquire(addr, false, waitSemacquire) }
 
 //go:linkname internal_sync_runtime_SemacquireMutex internal/sync.runtime_SemacquireMutex
 func internal_sync_runtime_SemacquireMutex(addr *uint32, lifo bool, skipframes int) {
-	semacquire(addr, lifo)
+	semacquire(addr, lifo, waitSyncMutexLock)
 }
 
 //go:linkname sync_runtime_SemacquireRWMutexR sync.runtime_SemacquireRWMutexR
 func sync_runtime_SemacquireRWMutexR(addr *uint32, lifo bool, skipframes int) {
-	semacquire(addr, lifo)
+	semacquire(addr, lifo, waitSyncRWMutexRLock)
 }
 
 //go:linkname sync_runtime_SemacquireRWMutex sync.runtime_SemacquireRWMutex
 func sync_runtime_SemacquireRWMutex(addr *uint32, lifo bool, skipframes int) {
-	semacquire(addr, lifo)
+	semacquire(addr, lifo, waitSyncRWMutexLock)
 }
 
 //go:linkname sync_runtime_SemacquireWaitGroup sync.runtime_SemacquireWaitGroup
@@ -55,7 +64,7 @@ func sync_runtime_SemacquireWaitGroup(addr *uint32, synctestDurable bool) {
 		}
 		return
 	}
-	semacquire(addr, false)
+	semacquire(addr, false, waitSyncWaitGroupWait)
 }
 
 //go:linkname sync_runtime_Semrelease sync.runtime_Semrelease

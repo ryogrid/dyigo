@@ -95,7 +95,7 @@ pub unsafe extern "C" fn rt_bubble_run(b: *mut Bubble, main: *const Code) {
 pub unsafe extern "C" fn rt_bubble_idle(b: *mut Bubble) -> bool {
     lock();
     (*b).active -= 1;
-    sched::park_idle(); // not for long if there is nobody else to wake
+    sched::park_idle("synctest.Run"); // not for long if there is nobody else to wake
     lock();
     let next = (*b).timers.wake_time();
     let more = next != 0 && !(*b).done;
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn rt_bubble_wait(b: *mut Bubble) -> bool {
     }
     (*b).waiting = true;
     (*b).waiter = getg();
-    sched::park_idle();
+    sched::park_idle("synctest.Wait");
     lock();
     (*b).active -= 1;
     (*b).waiter = null_mut();

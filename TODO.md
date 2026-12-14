@@ -8,11 +8,11 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2358 | 66 | 10 | 300 |
-| of these `run` (1053) | 973 | 59 | 1 | 20 |
+| `test/**` all recipes (2734) | 2383 | 41 | 10 | 300 |
+| of these `run` (1053) | 995 | 37 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 
-| of these `compile` (532) | 503 | 0 | 17 | 12 |
+| of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
 The `run` and `compile` rows date from before the runtime is being replaced (M3).
@@ -83,7 +83,7 @@ Left over, without a failing test:
 - [x] Intrinsics: atomics, `math/bits`
 - [x] `internal/runtime/maps` replaces the prototype map
 - [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
-- [ ] PC-line table, `runtime.Callers`, tracebacks
+- [x] PC-line table, `runtime.Callers`, tracebacks
 - [ ] `reflect` with call wrappers and make-func stubs
 - [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
 - [x] Coroutines for `iter.Pull`

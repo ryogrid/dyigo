@@ -1,0 +1,694 @@
+//! Functions, files and lines of code addresses, walking stacks, and tracebacks.
+//! Oracle: symtab.go, symtabinl.go, traceback.go.
+//!
+//! Everything is read from the DWARF of the executable when it is first wanted
+//! (design/03-codegen.md), and what was found is kept for ever. The memory is that
+//! of Rust, so it must not hold pointers to Go objects, and nothing here may run
+//! while the world is stopped, except for `walk`.
+
+use crate::sched::{self, getg, Status, G};
+use crate::signal::{rt_sigpanic, rt_sigpanic_end};
+use crate::types::{Pair, Str};
+use addr2line::gimli::{self, EndianSlice, LittleEndian, SectionId, UnitOffset};
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicPtr, Ordering::*};
+use std::sync::{Mutex, MutexGuard};
+
+type Reader = EndianSlice<'static, LittleEndian>;
+
+/// type funcInfo in overlay/runtime/symtab.go, which is behind *runtime.Func.
+#[repr(C)]
+pub struct Func {
+    name: Str,
+    file: Str,
+    line: i64,
+    start_line: i64,
+    entry: usize,
+    inlined: bool,
+}
+
+/// A call in the source: type frameInfo in overlay/runtime/symtab.go.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Frame {
+    name: Str,
+    file: Str,
+    line: i64,
+    start_line: i64,
+    /// Of the function that the code belongs to after inlining.
+    entry: usize,
+    /// Null if inlined.
+    func: *const Func,
+    params: bool,
+    wrapper: bool,
+}
+
+impl Frame {
+    fn name(&self) -> &'static str {
+        text(self.name)
+    }
+    /// Wrappers that call these are not left out (elideWrapperCalling).
+    fn raises(&self) -> bool {
+        matches!(self.name(), "runtime.gopanic" | "runtime.sigpanic" | "runtime.rtPanicWrap")
+    }
+}
+
+fn text(s: Str) -> &'static str {
+    // SAFETY: made by `str_of` from leaked memory.
+    unsafe { std::str::from_utf8_unchecked(crate::bytes(s)) }
+}
+fn str_of(s: &'static str) -> Str {
+    Str { ptr: s.as_ptr(), len: s.len() as i64 }
+}
+
+/// A return address as `runtime.Callers` sees it.
+struct Return {
+    pc: usize,
+    trap: bool,
+    frames: &'static [Frame],
+    /// The addresses that stand for `frames`.
+    pcs: &'static [usize],
+}
+
+struct Table {
+    context: Option<addr2line::Context<Reader>>,
+    frames: HashMap<usize, &'static [Frame]>,
+    funcs: HashMap<usize, &'static Func>,
+    strings: HashMap<String, Str>,
+    returns: HashMap<(usize, bool), &'static Return>,
+    /// See `virtual_pc`.
+    virtuals: Vec<&'static [Frame]>,
+}
+// SAFETY: the raw pointers are to leaked memory that is never written again.
+unsafe impl Send for Table {}
+
+static TABLE: Mutex<Option<Table>> = Mutex::new(None);
+
+/// Where the addresses begin that stand for calls without code of their own.
+const VIRTUAL: usize = 1 << 62;
+const STRIDE: usize = 16;
+
+/// The sections of the executable, which stays mapped.
+unsafe fn sections() -> Option<gimli::Dwarf<Reader>> {
+    let fd = libc::open(c"/proc/self/exe".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
+    if fd < 0 {
+        return None;
+    }
+    let mut st: libc::stat = std::mem::zeroed();
+    libc::fstat(fd, &mut st);
+    let map = libc::mmap(null_mut(), st.st_size as usize, libc::PROT_READ, libc::MAP_PRIVATE, fd, 0);
+    libc::close(fd);
+    if map == libc::MAP_FAILED {
+        return None;
+    }
+    let file: &[u8] = std::slice::from_raw_parts(map.cast(), st.st_size as usize);
+    let header = &*file.as_ptr().cast::<libc::Elf64_Ehdr>();
+    let table = file.as_ptr().add(header.e_shoff as usize).cast::<libc::Elf64_Shdr>();
+    let headers = std::slice::from_raw_parts(table, header.e_shnum as usize);
+    let data = |h: &libc::Elf64_Shdr| file.get(h.sh_offset as usize..(h.sh_offset + h.sh_size) as usize).unwrap_or(&[]);
+    let names = data(headers.get(header.e_shstrndx as usize)?);
+    let find = |id: SectionId| -> Result<Reader, gimli::Error> {
+        let is = |h: &&libc::Elf64_Shdr| names.get(h.sh_name as usize..).is_some_and(|n| n.split(|b| *b == 0).next() == Some(id.name().as_bytes()));
+        Ok(EndianSlice::new(headers.iter().find(is).map_or(&[], data), LittleEndian))
+    };
+    let mut dwarf = gimli::Dwarf::load(find).ok()?;
+    // The modules of the program come first. Those of this library are of no use.
+    let mut units = dwarf.units();
+    let mut end = 0;
+    while let Ok(Some(h)) = units.next() {
+        let abbrevs = dwarf.abbreviations(&h).ok()?;
+        let mut entries = h.entries(&abbrevs);
+        let root = entries.next_dfs().ok()??;
+        if !matches!(root.attr_value(gimli::DW_AT_language), Some(gimli::AttributeValue::Language(gimli::DW_LANG_Go))) {
+            break;
+        }
+        end = h.debug_info_offset()?.0 + h.length_including_self();
+    }
+    let info = find(SectionId::DebugInfo).ok()?.slice();
+    dwarf.debug_info = gimli::DebugInfo::new(&info[..end], LittleEndian);
+    // Covers everything, and is optional.
+    dwarf.debug_aranges = gimli::DebugAranges::new(&[], LittleEndian);
+    Some(dwarf)
+}
+
+/// Attributes of a function that may be inlined, from its abstract description.
+fn declaration(unit: gimli::UnitRef<'_, Reader>, at: UnitOffset) -> Option<(i64, bool, Option<usize>)> {
+    let e = unit.entry(at).ok()?;
+    let entry = e.attr_value(gimli::DW_AT_low_pc).and_then(|v| unit.attr_address(v).ok()?).map(|a| a as usize);
+    let e = match e.attr_value(gimli::DW_AT_abstract_origin) {
+        Some(gimli::AttributeValue::UnitRef(o)) => unit.entry(o).ok()?,
+        _ => e,
+    };
+    let line = e.attr_value(gimli::DW_AT_decl_line).and_then(|v| v.udata_value()).unwrap_or(0);
+    let artificial = matches!(e.attr_value(gimli::DW_AT_artificial), Some(gimli::AttributeValue::Flag(true)));
+    Some((line as i64, artificial, entry))
+}
+
+impl Table {
+    fn string(&mut self, s: &str) -> Str {
+        if let Some(s) = self.strings.get(s) {
+            return *s;
+        }
+        let r = str_of(s.to_string().leak());
+        self.strings.insert(s.into(), r);
+        r
+    }
+
+    /// The calls that the instruction at `pc` is a part of, the innermost first.
+    /// Empty outside of Go code.
+    fn frames(&mut self, pc: usize) -> &'static [Frame] {
+        if pc >= VIRTUAL {
+            return self.virtuals.get((pc - VIRTUAL) / STRIDE).copied().unwrap_or(&[]);
+        }
+        if let Some(f) = self.frames.get(&pc) {
+            return f;
+        }
+        let frames = self.find(pc).unwrap_or_default().leak();
+        self.frames.insert(pc, frames);
+        frames
+    }
+    fn find(&mut self, pc: usize) -> Option<Vec<Frame>> {
+        let context = self.context.take()?;
+        let mut out = vec![];
+        let unit = context.find_dwarf_and_unit(pc as u64).skip_all_loads();
+        if let (Some(unit), Ok(mut frames)) = (unit, context.find_frames(pc as u64).skip_all_loads()) {
+            while let Ok(Some(f)) = frames.next() {
+                let (Some(name), Some(at)) = (f.function, f.dw_die_offset) else { break };
+                let (start_line, wrapper, entry) = declaration(unit, at).unwrap_or_default();
+                let name = name.name.to_string_lossy();
+                // See the end of Emit::func in crates/emit/src/lib.rs.
+                let params = name.ends_with("(...)");
+                let name = self.string(name.rsplit_once('(').map_or(&*name, |n| n.0));
+                let at = f.location.as_ref();
+                let file = at.and_then(|l| l.file).unwrap_or("??");
+                // Names that are none have got the directory of the compilation unit.
+                let place = file.rfind("/<autogenerated>").or(file.rfind("/??"));
+                let file = self.string(place.map_or(file, |i| &file[i + 1..]));
+                let line = at.and_then(|l| l.line).unwrap_or(0) as i64;
+                out.push(Frame { name, file, line, start_line, entry: entry.unwrap_or(0), func: null(), params, wrapper });
+            }
+        }
+        self.context = Some(context);
+        let last = *out.last()?;
+        for f in &mut out {
+            f.entry = last.entry;
+        }
+        let func = self.funcs.entry(last.entry).or_insert_with(|| {
+            Box::leak(Box::new(Func { name: last.name, file: last.file, line: 0, start_line: last.start_line, entry: last.entry, inlined: false }))
+        });
+        out.last_mut()?.func = *func;
+        Some(out)
+    }
+
+    /// An address that stands for `frames[depth..]`. gc has instructions for this
+    /// that do nothing; here it is outside of the address space.
+    fn virtual_pc(&mut self, frames: &'static [Frame], depth: usize) -> usize {
+        self.virtuals.push(&frames[depth..]);
+        // Users subtract 1 from return addresses.
+        VIRTUAL + (self.virtuals.len() - 1) * STRIDE + 1
+    }
+
+    /// `pc` is a return address, or that of an instruction that trapped.
+    fn returns(&mut self, pc: usize, trap: bool) -> &'static Return {
+        if let Some(r) = self.returns.get(&(pc, trap)) {
+            return r;
+        }
+        let call = if trap { pc } else { pc - 1 };
+        let frames = self.frames(call);
+        let mut pcs = vec![];
+        for depth in 0..frames.len() {
+            // Programs ask FuncForPC about return addresses. After calls that do not
+            // return, and at the end of inlined code, something else is there.
+            let after = self.frames(call + 1);
+            let same = after.len() == frames.len() && after[0].entry == frames[0].entry && after[0].name.ptr == frames[0].name.ptr;
+            pcs.push(if depth == 0 && same { call + 1 } else { self.virtual_pc(frames, depth) });
+        }
+        let r: &'static Return = Box::leak(Box::new(Return { pc, trap, frames, pcs: pcs.leak() }));
+        self.returns.insert((pc, trap), r);
+        r
+    }
+}
+
+fn table(guard: &mut MutexGuard<'static, Option<Table>>) -> &'static mut Table {
+    let t = guard.get_or_insert_with(|| Table {
+        context: unsafe { sections() }.and_then(|s| addr2line::Context::from_dwarf(s).ok()),
+        frames: HashMap::new(), funcs: HashMap::new(), strings: HashMap::new(), returns: HashMap::new(), virtuals: vec![],
+    });
+    // SAFETY: callers keep the guard while they use it.
+    unsafe { &mut *(t as *mut Table) }
+}
+
+/// Recently used results of `Table::returns`, for access without a lock.
+static RECENT: [AtomicPtr<Return>; 4096] = [const { AtomicPtr::new(null_mut()) }; 4096];
+
+fn returns(pc: usize, trap: bool) -> &'static Return {
+    let slot = &RECENT[(pc ^ pc >> 12) % RECENT.len()];
+    let r = slot.load(Acquire);
+    // SAFETY: entries are never freed.
+    if let Some(r) = unsafe { r.as_ref() }.filter(|r| r.pc == pc && r.trap == trap) {
+        return r;
+    }
+    let mut guard = TABLE.lock().unwrap();
+    let r = table(&mut guard).returns(pc, trap);
+    slot.store(r as *const Return as *mut Return, Release);
+    r
+}
+
+/// The calls at an address, which may be one made by `runtime.Callers`.
+#[no_mangle]
+pub extern "C" fn rt_pc_frames(pc: usize) -> Pair {
+    let mut guard = TABLE.lock().unwrap();
+    let f = table(&mut guard).frames(pc);
+    Pair(f.as_ptr() as usize, f.len())
+}
+
+/// An address for a call around the one that the return address `pc` stands for.
+#[no_mangle]
+pub extern "C" fn rt_outer_pc(pc: usize, depth: usize) -> usize {
+    let mut guard = TABLE.lock().unwrap();
+    let table = table(&mut guard);
+    if pc < VIRTUAL {
+        return table.returns(pc, false).pcs[depth];
+    }
+    let frames = table.frames(pc);
+    table.virtual_pc(frames, depth)
+}
+
+// ---- stacks
+
+#[derive(Clone, Copy)]
+struct Physical {
+    /// Return address, or that of an instruction that trapped or was interrupted.
+    pc: usize,
+    trap: bool,
+    /// The frame pointer of the function that `pc` is in.
+    fp: usize,
+}
+
+/// Calls `f` with the frames of a stack until it returns false, beginning with
+/// the function that contains `pc` and has the frame pointer `fp`. All code of
+/// generated functions and of this library keeps frame pointers.
+unsafe fn walk(g: *const G, mut pc: usize, mut trap: bool, mut fp: usize, mut f: impl FnMut(Physical) -> bool) {
+    let sigpanic = rt_sigpanic as *const () as usize..rt_sigpanic_end as *const () as usize;
+    let mut low = (*g).stack_lo;
+    loop {
+        if pc != 0 && !f(Physical { pc, trap, fp }) {
+            return;
+        }
+        // Foreign code may use the register for something else.
+        if fp <= low || fp >= (*g).stack_hi - 16 || fp % 8 != 0 {
+            return;
+        }
+        low = fp;
+        trap = sigpanic.contains(&pc);
+        pc = *(fp as *const usize).add(1);
+        fp = *(fp as *const usize);
+    }
+}
+
+/// The same for a goroutine that is parked, not started or stopped by a signal.
+unsafe fn walk_other(g: *const G, mut f: impl FnMut(Physical) -> bool) {
+    match (*g).status {
+        // Saved by rt_with_regs.
+        Status::Parked if (*g).sp != 0 => walk(g, 0, false, *((*g).sp as *const usize).add(6), f),
+        Status::Running if !(*g).context.is_null() => {
+            let regs = &(*(*g).context).uc_mcontext.gregs;
+            let [pc, fp, sp] = [libc::REG_RIP, libc::REG_RBP, libc::REG_RSP].map(|r| regs[r as usize] as usize);
+            // In a prologue or epilogue the register belongs to the caller.
+            let code = std::slice::from_raw_parts(pc as *const u8, 3);
+            let caller = match code {
+                [0x55, ..] | [0xc3, ..] => sp,
+                [0x48, 0x89, 0xe5] => sp + 8,
+                _ => return walk(g, pc, true, fp, f),
+            };
+            if f(Physical { pc, trap: true, fp }) {
+                walk(g, *(caller as *const usize), false, fp, f);
+            }
+        }
+        _ => {
+            f(Physical { pc: *(*g).start as usize, trap: true, fp: 0 });
+        }
+    }
+}
+
+std::arch::global_asm!(
+    // These pass on the frame pointer of the calling Go function and an address in it.
+    ".globl rt_callers", "rt_callers:", "mov rcx, rbp", "mov r8, [rsp]", "jmp {callers}",
+    ".globl rt_traceback", "rt_traceback:", "mov r8, rbp", "mov r9, [rsp]", "jmp {traceback}",
+    // The same for the `go` statement.
+    ".globl rt_go", "rt_go:", "mov rsi, [rsp]", "jmp {go}",
+    callers = sym callers, traceback = sym traceback, go = sym sched::go,
+);
+
+/// Fills `pcs` with the addresses of the callers after skipping `skip` of them;
+/// the first is the function that calls rt_callers. Oracle: tracebackPCs.
+unsafe extern "C" fn callers(mut skip: usize, pcs: *mut usize, max: usize, fp: usize, pc: usize) -> usize {
+    let mut n = 0;
+    let mut callee_raises = false;
+    walk(getg(), pc, false, fp, |p| {
+        let r = returns(p.pc, p.trap);
+        for (f, pc) in r.frames.iter().zip(r.pcs) {
+            let elided = f.wrapper && !callee_raises;
+            callee_raises = f.raises();
+            if elided {
+                continue;
+            }
+            if skip > 0 {
+                skip -= 1;
+            } else if n < max {
+                *pcs.add(n) = *pc;
+                n += 1;
+            }
+        }
+        n < max
+    });
+    n
+}
+
+// ---- tracebacks
+
+/// Set by `rt_traceback_init`.
+static mut SETTINGS: *const Settings = null();
+
+/// type tracebackSettings in overlay/runtime/symtab.go.
+#[repr(C)]
+pub struct Settings {
+    /// traceback_cache of runtime1.go.
+    level: *const u32,
+    /// debug.tracebacklabels
+    labels: *const i32,
+    /// Offset of the labels in the Go part of G.
+    labels_offset: usize,
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_traceback_init(s: *const Settings) {
+    SETTINGS = s;
+}
+
+// Modes of rt_traceback, besides the level in the low byte.
+/// Also the other goroutines.
+const ALL: usize = 0x100;
+/// An error in the runtime: shows everything about the current goroutine.
+const THROW: usize = 0x200;
+
+/// Of the innermost and the outermost calls, this many are shown.
+const SHOWN: usize = 50;
+
+/// Where a traceback goes: a buffer, or standard error if that is null.
+struct Out {
+    text: String,
+    buf: *mut u8,
+    max: usize,
+    n: usize,
+}
+impl Out {
+    fn stderr() -> Out {
+        Out { text: String::new(), buf: null_mut(), max: 0, n: 0 }
+    }
+    unsafe fn flush(&mut self) {
+        if self.buf.is_null() {
+            crate::write_stderr(self.text.as_bytes());
+        } else {
+            let k = self.text.len().min(self.max - self.n);
+            std::ptr::copy_nonoverlapping(self.text.as_ptr(), self.buf.add(self.n), k);
+            self.n += k;
+        }
+        self.text.clear();
+    }
+}
+
+/// funcNameForPrint: type arguments are not shown.
+fn print_name(out: &mut String, name: &str) {
+    if name == "runtime.gopanic" {
+        return out.push_str("panic");
+    }
+    let mut depth = 0;
+    for c in name.chars() {
+        depth -= (c == ']') as i32;
+        if depth == 0 {
+            out.push(c);
+        }
+        if c == '[' {
+            if depth == 0 {
+                out.push_str("...");
+            }
+            depth += 1;
+        }
+    }
+}
+
+/// Oracle: isExportedRuntime.
+fn exported_runtime(name: &str) -> bool {
+    let name = name.strip_prefix("runtime.").unwrap_or(name);
+    let (recv, name) = name.rsplit_once('.').unwrap_or(("A", name));
+    let recv = recv.strip_prefix("(*").and_then(|r| r.strip_suffix(')')).unwrap_or(recv);
+    [recv, name].iter().all(|s| s.starts_with(|c: char| c.is_ascii_uppercase()))
+}
+
+/// Oracle: showfuncinfo.
+fn show(f: &Frame, level: usize, first: bool, callee_raises: bool) -> bool {
+    if level > 1 {
+        return true;
+    }
+    if f.wrapper && !callee_raises {
+        return false;
+    }
+    let name = f.name();
+    if name == "runtime.gopanic" && !first {
+        return true;
+    }
+    name.contains('.') && (!name.starts_with("runtime.") || exported_runtime(name))
+}
+
+/// Prints the calls in `stack` after the first `skip`. Oracle: traceback1.
+fn print_stack(out: &mut Out, stack: &[Physical], skip: usize, level: usize, throwing: bool) {
+    let visit = |runtime: bool, f: &mut dyn FnMut(usize, &Physical, &Physical, &Frame)| {
+        let (mut skip, mut n, mut callee_raises, mut callee) = (skip, 0, false, &stack[0]);
+        for p in stack {
+            for frame in returns(p.pc, p.trap).frames {
+                if skip > 0 {
+                    skip -= 1;
+                } else if runtime || throwing || show(frame, level, n == 0, callee_raises) {
+                    f(n, p, callee, frame);
+                    n += 1;
+                }
+                callee_raises = frame.raises();
+            }
+            callee = p;
+        }
+        n
+    };
+    if stack.is_empty() {
+        return;
+    }
+    let mut runtime = false;
+    let mut total = visit(runtime, &mut |_, _, _, _| {});
+    if total == 0 {
+        // Better than nothing.
+        runtime = true;
+        total = visit(runtime, &mut |_, _, _, _| {});
+    }
+    visit(runtime, &mut |n, p, callee, f| {
+        if total > 2 * SHOWN && (SHOWN..total - SHOWN).contains(&n) {
+            if n == SHOWN {
+                let _ = writeln!(out.text, "...{} frames elided...", total - 2 * SHOWN);
+            }
+            return;
+        }
+        print_name(&mut out.text, f.name());
+        let _ = write!(out.text, "({})\n\t{}:{}", if f.params || f.func.is_null() { "..." } else { "" }, text(f.file), f.line);
+        if !f.func.is_null() {
+            if p.pc > f.entry {
+                let _ = write!(out.text, " +{:#x}", p.pc - f.entry);
+            }
+            if throwing || level >= 2 {
+                let _ = write!(out.text, " fp={:#x}", p.fp + 16);
+                if !std::ptr::eq(p, callee) {
+                    let _ = write!(out.text, " sp={:#x}", callee.fp + 16);
+                }
+                let _ = write!(out.text, " pc={:#x}", p.pc);
+            }
+        }
+        out.text.push('\n');
+    });
+}
+
+/// Oracle: goroutineheader.
+unsafe fn print_header(out: &mut String, g: *const G, status: &str, level: usize) {
+    let g = &*g;
+    let _ = write!(out, "goroutine {}", g.id);
+    if level >= 2 {
+        // Every goroutine is its own M.
+        let _ = write!(out, " gp={g:p} m={} mp={g:p}", g.id - 1);
+    }
+    let _ = write!(out, " [{status}");
+    let minutes = if g.status == Status::Parked && g.since != 0 { (crate::os::rt_nanotime() - g.since) / 60_000_000_000 } else { 0 };
+    if minutes >= 1 {
+        let _ = write!(out, ", {minutes} minutes");
+    }
+    if g.locked > 0 {
+        out.push_str(", locked to thread");
+    }
+    out.push(']');
+    if !SETTINGS.is_null() && *(*SETTINGS).labels == 1 && !g.go.is_null() {
+        // type label.Set of internal/runtime/pprof/label: a sorted slice of pairs.
+        let set = *g.go.add((*SETTINGS).labels_offset).cast::<*const crate::types::Slice>();
+        if !set.is_null() && (*set).len > 0 {
+            let list = std::slice::from_raw_parts((*set).ptr.cast::<[Str; 2]>(), (*set).len as usize);
+            let quote = |s: Str| {
+                let s = String::from_utf8_lossy(crate::bytes(s)).into_owned();
+                let plain = s.chars().all(|c| c.is_ascii_alphanumeric() || "./_".contains(c));
+                if plain { s } else { format!("{s:?}") }
+            };
+            let list: Vec<_> = list.iter().map(|[k, v]| format!("{}: {}", quote(*k), quote(*v))).collect();
+            let _ = write!(out, " {{{}}}", list.join(", "));
+        }
+    }
+    out.push_str(":\n");
+}
+
+unsafe fn print_creator(out: &mut String, g: *const G, level: usize) {
+    if (*g).id == 1 || (*g).go_pc == 0 {
+        return;
+    }
+    let pc = (*g).go_pc;
+    // gc does not inline functions with go statements.
+    let Some(f) = returns(pc, false).frames.iter().find(|f| show(f, level, false, false)) else { return };
+    out.push_str("created by ");
+    print_name(out, f.name());
+    let _ = writeln!(out, " in goroutine {}\n\t{}:{} +{:#x}", (*g).parent, text(f.file), f.line, pc.wrapping_sub(f.entry));
+}
+
+/// Prints all goroutines but `me`, in the order of their creation. The runtime
+/// lock is held, which keeps all of them from ending.
+unsafe fn print_others(out: &mut Out, me: *const G, level: usize) {
+    // Stacks are read while the world is stopped, when nothing may be allocated.
+    const SIZE: usize = 8 << 30;
+    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE;
+    let frames = libc::mmap(null_mut(), SIZE, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0);
+    if frames == libc::MAP_FAILED {
+        return;
+    }
+    let frames: *mut Physical = frames.cast();
+    let max = SIZE / size_of::<Physical>();
+    let mut list = Vec::with_capacity(sched::count());
+    sched::stop_world();
+    let (mut g, mut n) = (sched::first_g(), 0);
+    while !g.is_null() {
+        if g as *const G != me && (!(*g).system || level >= 2) && list.len() < list.capacity() {
+            let first = n;
+            walk_other(g, |p| {
+                if n < max {
+                    *frames.add(n) = p;
+                    n += 1;
+                }
+                n < max
+            });
+            list.push((g, first..n, sched::in_syscall(g)));
+        }
+        g = (*g).next;
+    }
+    sched::start_world();
+    for (g, stack, syscall) in list.into_iter().rev() {
+        out.text.push('\n');
+        let status = match (*g).status {
+            Status::Parked => (*g).reason,
+            _ if syscall => "syscall",
+            _ => "runnable",
+        };
+        print_header(&mut out.text, g, status, level);
+        print_stack(out, std::slice::from_raw_parts(frames.add(stack.start), stack.len()), 0, level, false);
+        print_creator(&mut out.text, g, level);
+        out.flush();
+    }
+    libc::munmap(frames.cast(), SIZE);
+}
+
+unsafe fn print_current(out: &mut Out, skip: usize, mode: usize, pc: usize, trap: bool, fp: usize) {
+    let (g, level) = (getg(), mode & 0xff);
+    print_header(&mut out.text, g, "running", level);
+    let mut stack = vec![];
+    walk(g, pc, trap, fp, |p| {
+        stack.push(p);
+        true
+    });
+    print_stack(out, &stack, skip, level, mode & THROW != 0);
+    print_creator(&mut out.text, g, level);
+    out.flush();
+}
+
+/// Writes the stack of the current goroutine, without the first `skip` calls,
+/// to `buf`, or to standard error if it is null. Returns the length.
+unsafe extern "C" fn traceback(buf: *mut u8, max: usize, skip: usize, mode: usize, fp: usize, pc: usize) -> usize {
+    let mut out = Out { text: String::new(), buf, max, n: 0 };
+    print_current(&mut out, skip, mode, pc, false, fp);
+    if mode & ALL != 0 {
+        sched::lock();
+        print_others(&mut out, getg(), mode & 0xff);
+        sched::unlock();
+    }
+    out.n
+}
+
+unsafe fn die() -> ! {
+    if !SETTINGS.is_null() && *(*SETTINGS).level & 1 != 0 {
+        crate::os::rt_abort();
+    }
+    libc::_exit(2)
+}
+unsafe fn level() -> usize {
+    if SETTINGS.is_null() { 0 } else { (*(*SETTINGS).level >> 2) as usize }
+}
+
+/// Reports an error for which no goroutine in particular is to blame. The runtime
+/// lock is held.
+pub unsafe fn fatal_all(msg: &str) -> ! {
+    crate::rt_crashing();
+    crate::write_stderr(format!("fatal error: {msg}\n").as_bytes());
+    if level() > 0 {
+        print_others(&mut Out::stderr(), null(), level());
+    }
+    die()
+}
+
+/// Reports an error of the current goroutine found by this library.
+#[inline(never)]
+pub unsafe fn fatal(msg: &str) -> ! {
+    crate::rt_crashing();
+    crate::write_stderr(format!("fatal error: {msg}\n").as_bytes());
+    if level() > 0 && !getg().is_null() {
+        let fp: usize;
+        std::arch::asm!("mov {}, rbp", out(reg) fp);
+        crate::write_stderr(b"\n");
+        print_current(&mut Out::stderr(), 0, level(), 0, false, fp);
+    }
+    die()
+}
+
+/// The same in a signal handler, for the code that was interrupted.
+pub unsafe fn fatal_signal(msg: &str, context: *const libc::ucontext_t) -> ! {
+    crate::rt_crashing();
+    crate::write_stderr(format!("fatal error: {msg}\n").as_bytes());
+    trace_signal(context)
+}
+/// Prints the traceback for a fatal signal and exits.
+pub unsafe fn trace_signal(context: *const libc::ucontext_t) -> ! {
+    if getg().is_null() {
+        // The first thread only waits.
+        crate::sched::lock();
+        if level() > 0 {
+            print_others(&mut Out::stderr(), null(), level());
+        }
+        die()
+    }
+    let regs = &(*context).uc_mcontext.gregs;
+    let pc = regs[libc::REG_RIP as usize] as usize;
+    // Code of other libraries may hold the lock of malloc.
+    if level() > 0 && !getg().is_null() && crate::gc::rt_is_static(pc) {
+        crate::write_stderr(b"\n");
+        print_current(&mut Out::stderr(), 0, 2, pc, true, regs[libc::REG_RBP as usize] as usize);
+    }
+    die()
+}

@@ -246,10 +246,20 @@ unsafe fn wait(cases: *const Case, ws: *mut Waiter, n: usize, result: *mut WaitR
     for i in 0..n {
         timer::block(&*cases.add(i), 1);
     }
+    let reason = match n {
+        0 => "select (no cases)",
+        1 => match ((*cases).send != 0, (*cases).ch.is_null()) {
+            (true, false) => "chan send",
+            (true, true) => "chan send (nil chan)",
+            (false, false) => "chan receive",
+            (false, true) => "chan receive (nil chan)",
+        },
+        _ => "select",
+    };
     if (0..n).map(|i| (*cases.add(i)).ch).all(|c| c.is_null() || !(*c).bubble.is_null()) {
-        park_idle();
+        park_idle(reason);
     } else {
-        park();
+        park(reason);
     }
     lock();
     for i in 0..n {

@@ -17,6 +17,7 @@ pub mod sched;
 pub mod sema;
 pub mod signal;
 pub mod strings;
+pub mod symtab;
 pub mod timer;
 pub mod types;
 
@@ -46,9 +47,10 @@ pub struct Program {
 pub struct Hooks {
     pub main: extern "C" fn(i32, *const *const u8, *const Code) -> !,
     pub error: extern "C" fn(i64, *const u8, usize) -> !,
-    pub panic_nil: extern "C" fn(),
     pub fatal_panic: extern "C" fn(*mut panic::Panic) -> !,
-    pub sigpanic: extern "C" fn(u32, usize) -> !,
+    pub sigpanic: extern "C" fn(u32, usize, usize, usize) -> !,
+    /// Calls the function of a new goroutine.
+    pub goexit: extern "C" fn(*const Code),
     pub clear_pools: extern "C" fn(),
     pub timers: Code,
     pub run_timer: extern "C" fn(*mut timer::Timer, usize, i64),
@@ -109,12 +111,7 @@ unsafe fn write_all(fd: i32, mut b: &[u8]) {
     }
 }
 
-/// Reports an unrecoverable error and exits, like the Go function of this name.
-pub unsafe fn fatal(msg: &str) -> ! {
-    rt_crashing();
-    write_stderr(format!("fatal error: {msg}\n").as_bytes());
-    libc::_exit(2)
-}
+pub use symtab::fatal;
 
 /// Raises errorString(msg).
 pub unsafe fn runtime_error(msg: &str) -> ! {

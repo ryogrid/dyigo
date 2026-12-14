@@ -104,8 +104,7 @@ impl Emit {
     fn stmt(&mut self, s: &Stmt) {
         match s {
             Stmt::At(pos) => {
-                let p = self.map.borrow().position(*pos);
-                self.f.line = (p.line, p.col);
+                self.set_pos(*pos);
             }
             Stmt::Declare(v, e) => {
                 let x = self.expr(e);
@@ -174,8 +173,7 @@ impl Emit {
             }
             Stmt::Panic(e) => {
                 let v = self.expr(e);
-                let (w, d) = self.parts(e.ty, &v);
-                self.emit(&format!("call void @rt_panic(ptr {w}, ptr {d})"));
+                self.emit(&format!("call void @\"runtime.gopanic\"(ptr nest null, {{ptr, ptr}} {v}) cold noreturn"));
                 self.term("unreachable");
             }
             Stmt::Print { args, newline } => {

@@ -23,16 +23,18 @@ fn try_acquire(a: &AtomicU32) -> bool {
     a.try_update(SeqCst, SeqCst, |v| v.checked_sub(1)).is_ok()
 }
 
+/// `reason` is one of waitReason in overlay/runtime/sema.go.
 #[no_mangle]
-pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool) {
-    semacquire(addr, lifo, park)
+pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool, reason: u32) {
+    let reasons = ["semacquire", "sync.Mutex.Lock", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.WaitGroup.Wait"];
+    semacquire(addr, lifo, park, reasons[reason as usize])
 }
 /// For semaphores that only the current bubble uses.
 #[no_mangle]
 pub unsafe extern "C" fn rt_semacquire_idle(addr: *const AtomicU32) {
-    semacquire(addr, false, park_idle)
+    semacquire(addr, false, park_idle, "sync.WaitGroup.Wait")
 }
-unsafe fn semacquire(addr: *const AtomicU32, lifo: bool, park: unsafe fn()) {
+unsafe fn semacquire(addr: *const AtomicU32, lifo: bool, park: unsafe fn(&'static str), reason: &'static str) {
     lock();
     // Releases look for waiters under the lock, after adding to the semaphore.
     if try_acquire(&*addr) {
@@ -48,14 +50,14 @@ unsafe fn semacquire(addr: *const AtomicU32, lifo: bool, park: unsafe fn()) {
         }
     }
     *link = addr_of_mut!(w);
-    park(); // rt_semrelease acquires on our behalf
+    park(reason); // rt_semrelease acquires on our behalf
 }
 
 /// The same for an event from outside of the program: waiting for it is no deadlock.
 #[no_mangle]
 pub unsafe extern "C" fn rt_semacquire_external(addr: *const AtomicU32) {
     crate::sched::external(1);
-    rt_semacquire(addr, false);
+    semacquire(addr, false, park, "IO wait");
     crate::sched::external(-1);
 }
 
@@ -102,7 +104,7 @@ pub unsafe extern "C" fn rt_notify_wait(l: *mut NotifyList, ticket: u32) {
         (*l.tail).next = w;
     }
     l.tail = w;
-    park_idle();
+    park_idle("sync.Cond.Wait");
 }
 /// Wakes a goroutine of a notification list.
 unsafe fn notify(g: *mut G) {

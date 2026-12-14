@@ -59,10 +59,19 @@ impl Lower<'_> {
             self.need_methods(v.ty);
             return TE::new(t, ExprKind::ToIface(Box::new(v)));
         }
-        TE::new(t, v.kind)
+        TE { ty: t, ..v }
     }
 
     pub(crate) fn expr(&mut self, e: E) -> TE {
+        let outer = std::mem::replace(&mut self.at, e.op);
+        let mut v = self.expr_at(e);
+        self.at = outer;
+        if v.pos == 0 {
+            v.pos = e.op;
+        }
+        v
+    }
+    fn expr_at(&mut self, e: E) -> TE {
         // Existing variables on the left of := have no recorded type.
         if matches!(e.kind, A::Ident(_)) && !self.c.info.types.contains_key(&e.id) {
             return self.named_operand(e);
