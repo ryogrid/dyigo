@@ -82,7 +82,7 @@ fn resolve(text: &str, subprogram: usize, first: usize) -> String {
 }
 
 /// A symbol without the quotes that plain names do not need.
-fn key(sym: &str) -> String {
+pub(crate) fn key(sym: &str) -> String {
     let s = sym.trim_start_matches('@');
     s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s).to_string()
 }
@@ -114,12 +114,17 @@ pub(crate) fn intrinsics(level: u8) -> HashMap<String, String> {
         let end = part.find("\n}").expect("unterminated intrinsic") + 2;
         let mut refs = BTreeSet::new();
         references(&part[..part.find('(').unwrap()], &mut refs);
-        map.insert(refs.into_iter().next().unwrap(), format!("define internal {}", part[..end].replacen(" {", " alwaysinline nounwind {", 1)));
+        map.insert(refs.into_iter().next().unwrap(), format!("define internal {} {}", crate::runtime::CC, part[..end].replacen(" {", " alwaysinline nounwind {", 1)));
     }
     map
 }
 
 impl Def {
+    /// See `Emit::drop_checks`.
+    pub fn drop_check(&mut self) {
+        self.text = self.text.replacen("\"split-stack\"", "\"gc-leaf-function\"", 1);
+        self.decl = self.decl.replacen(" nounwind", " nounwind \"gc-leaf-function\"", 1);
+    }
     /// A function without debug information.
     pub fn plain(unit: &str, text: &str, decl: &str) -> Def {
         Def { unit: unit.into(), text: text.into(), decl: decl.into(), scope: None }

@@ -1,5 +1,9 @@
 //! Declarations of the runtime functions called by generated code.
 
+/// The calling convention of Go functions: as in C, but up to four integers are returned in registers.
+/// C code can call them if they return less.
+pub const CC: &str = "swiftcc";
+
 /// "split-stack" makes LLVM compare the stack pointer, less the size of larger frames, with the
 /// word at fs:0x70 before anything else, and call `__morestack` (crates/rt/src/asm.rs) if it is
 /// below. Probes of the stack would write to the stacks of other goroutines.
@@ -113,12 +117,12 @@ declare double @llvm.minimum.f64(double, double)
 
 /// Closures of type descriptors call these with the type in the second word.
 pub const TYPE_EQUAL: (&str, &str) = (
-    "define hidden i8 @rt_type_equal(ptr nest %c, ptr %p, ptr %q) nounwind {\n  %a = getelementptr i8, ptr %c, i64 8\n  \
+    "define hidden swiftcc i8 @rt_type_equal(ptr nest %c, ptr %p, ptr %q) nounwind {\n  %a = getelementptr i8, ptr %c, i64 8\n  \
      %t = load ptr, ptr %a\n  %r = call i8 @rt_eq(ptr %t, ptr %p, ptr %q)\n  ret i8 %r\n}\n",
-    "declare hidden i8 @rt_type_equal(ptr nest, ptr, ptr)\n",
+    "declare hidden swiftcc i8 @rt_type_equal(ptr nest, ptr, ptr)\n",
 );
 pub const TYPE_HASH: (&str, &str) = (
-    "define hidden i64 @rt_type_hash(ptr nest %c, ptr %p, i64 %h) nounwind {\n  %a = getelementptr i8, ptr %c, i64 8\n  \
-     %t = load ptr, ptr %a\n  %r = call i64 @\"runtime.typehash\"(ptr nest null, ptr %t, ptr %p, i64 %h)\n  ret i64 %r\n}\n",
-    "declare hidden i64 @rt_type_hash(ptr nest, ptr, i64)\n",
+    "define hidden swiftcc i64 @rt_type_hash(ptr nest %c, ptr %p, i64 %h) nounwind {\n  %a = getelementptr i8, ptr %c, i64 8\n  \
+     %t = load ptr, ptr %a\n  %r = call swiftcc i64 @\"runtime.typehash\"(ptr nest null, ptr %t, ptr %p, i64 %h)\n  ret i64 %r\n}\n",
+    "declare hidden swiftcc i64 @rt_type_hash(ptr nest, ptr, i64)\n",
 );

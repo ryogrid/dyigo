@@ -80,6 +80,9 @@ extern "C" {
     pub fn rt_gostart();
 }
 
+/// Does generated code use registers of more than 16 bytes?
+pub static WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Runs `f` on the stack of g0.
 pub unsafe fn systemstack<F: FnOnce()>(f: F) {
     // A closure object as Go code makes them: the code, then the captured variables.
@@ -219,6 +222,7 @@ std::arch::global_asm!(
     "push rbp", "mov rbp, rsp",
     "push rax", "push rcx", "push rdx", "push rsi", "push rdi", "push r8", "push r9", "push r10", "push r11",
     "xor edi, edi", "mov rsi, rsp",
+    "cmp byte ptr [rip + {wide}], 0", "jne 2f",
     "sub rsp, 256", "and rsp, -16",
     "movups [rsp], xmm0", "movups [rsp+16], xmm1", "movups [rsp+32], xmm2", "movups [rsp+48], xmm3",
     "movups [rsp+64], xmm4", "movups [rsp+80], xmm5", "movups [rsp+96], xmm6", "movups [rsp+112], xmm7",
@@ -229,7 +233,13 @@ std::arch::global_asm!(
     "movups xmm4, [rsp+64]", "movups xmm5, [rsp+80]", "movups xmm6, [rsp+96]", "movups xmm7, [rsp+112]",
     "movups xmm8, [rsp+128]", "movups xmm9, [rsp+144]", "movups xmm10, [rsp+160]", "movups xmm11, [rsp+176]",
     "movups xmm12, [rsp+192]", "movups xmm13, [rsp+208]", "movups xmm14, [rsp+224]", "movups xmm15, [rsp+240]",
-    "lea rsp, [rbp - 72]",
+    "3:", "lea rsp, [rbp - 72]",
     "pop r11", "pop r10", "pop r9", "pop r8", "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax", "pop rbp", "ret",
-    newstack = sym crate::stack::newstack,
+    // All vector and mask registers, in the standard format. The header has to be zero.
+    "2:", "sub rsp, 2688", "and rsp, -64",
+    "xor eax, eax", "mov [rsp+512], rax", "mov [rsp+520], rax", "mov [rsp+528], rax", "mov [rsp+536], rax", "mov [rsp+544], rax", "mov [rsp+552], rax", "mov [rsp+560], rax", "mov [rsp+568], rax",
+    "mov eax, 0xe6", "xor edx, edx", "xsave [rsp]",
+    "call {newstack}",
+    "mov eax, 0xe6", "xor edx, edx", "xrstor [rsp]", "jmp 3b",
+    newstack = sym crate::stack::newstack, wide = sym WIDE,
 );

@@ -2,7 +2,7 @@
 //! (design/03-codegen.md). overlay/reflect/call_dyigo.go is the other side.
 
 use crate::{units, Emit, FuncState};
-use crate::runtime::GC;
+use crate::runtime::{CC, GC};
 use dyigo_tir::*;
 
 /// Declared in Go: returns the table made here.
@@ -34,8 +34,8 @@ impl Emit {
         }
         let n = list.len();
         self.define("@go.calls", "constant ", &format!("[{n} x {{ptr, ptr, ptr}}] [{}]", list.join(", ")));
-        let text = format!("define hidden {{ptr, i64}} @{TABLE}(ptr nest %ctx) {{\n  ret {{ptr, i64}} {{ptr @go.calls, i64 {n}}}\n}}\n");
-        self.defs.insert(TABLE.into(), units::Def::plain("data", &text, &format!("declare hidden {{ptr, i64}} @{TABLE}(ptr nest)\n")));
+        let text = format!("define hidden {CC} {{ptr, i64}} @{TABLE}(ptr nest %ctx) {{\n  ret {{ptr, i64}} {{ptr @go.calls, i64 {n}}}\n}}\n");
+        self.defs.insert(TABLE.into(), units::Def::plain("data", &text, &format!("declare hidden {CC} {{ptr, i64}} @{TABLE}(ptr nest)\n")));
     }
 
     /// Offsets of parameters and results in a frame, and its size.
@@ -63,10 +63,10 @@ impl Emit {
         let attrs = self.attrs();
         let f = std::mem::take(&mut self.f);
         let text = format!(
-            "define hidden {ret} {symbol}({params}) {attrs} {GC} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {CC} {ret} {symbol}({params}) {attrs} {GC} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             units::SUBPROGRAM, f.allocas, f.body
         );
-        let decl = format!("declare hidden {ret} {symbol}({params}) nounwind\n");
+        let decl = format!("declare hidden {CC} {ret} {symbol}({params}) nounwind\n");
         // Tracebacks show the stub, as in gc.
         let artificial = symbol.starts_with("@reflect.call");
         let name = if artificial { "reflect.call" } else { "reflect.makeFuncStub" };

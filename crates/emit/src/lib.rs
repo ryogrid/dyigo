@@ -16,7 +16,7 @@ pub use units::intrinsic_names;
 
 use dyigo_syntax::{Position, SourceMap};
 use dyigo_tir::*;
-use runtime::{ATTRS, GC};
+use runtime::{ATTRS, CC, GC};
 use std::cell::RefCell;
 use dyigo_syntax::hash::{HashMap, HashSet};
 use std::collections::BTreeMap;
@@ -60,6 +60,10 @@ struct FuncState {
     /// Functions inlined so far. The current one, counted from 1.
     inlines: Vec<units::Inline>,
     inline: usize,
+    /// Symbols of the functions called, and "" for others that are not known; the size of the larger
+    /// variables in the frame.
+    calls: HashSet<String>,
+    frame_size: u64,
 }
 
 pub struct Emit {
@@ -89,6 +93,8 @@ pub struct Emit {
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
     level: u8,
+    /// Calls and the size of the frame, see `drop_checks`.
+    calls: HashMap<String, (HashSet<String>, u64)>,
 }
 
 /// The default level, see crates/rt/src/level.rs.
@@ -106,7 +112,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8) -> Vec<Module> {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
-        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], level,
+        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], level, calls: HashMap::default(),
     };
     g.program();
     g.modules()
@@ -150,6 +156,7 @@ impl Emit {
         }
         self.flush_rtypes();
         self.reflect_calls();
+        self.drop_checks();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
         self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
@@ -174,6 +181,44 @@ impl Emit {
         self.defs.insert("main".into(), units::Def::plain("data", main, "declare i32 @main(i32, ptr)\n"));
     }
 
+    /// Finds the functions that need no check of the stack: they call no others that do, and have
+    /// small frames, for which there is room below the guard. They do not count as places where
+    /// a goroutine can be preempted, so that loops which call only them get a poll.
+    fn drop_checks(&mut self) {
+        const ROOM: u64 = 16 << 10;
+        let mut callers: HashMap<&str, Vec<&str>> = HashMap::default();
+        // Of each function, the calls not yet known to be harmless, and the stack needed.
+        let mut open: HashMap<&str, (usize, u64)> = HashMap::default();
+        let mut work = vec![];
+        for (f, (calls, size)) in &self.calls {
+            // Functions of crates/rt and libc may run below the guard. Those that panic check for themselves.
+            let harmless = |c: &&String| {
+                (!self.defs.contains_key(*c) && !c.is_empty() && !c.starts_with("runtime.entersyscall")) || c.starts_with("rt_panic_") || *c == "runtime.gopanic"
+            };
+            let rest: Vec<_> = calls.iter().filter(|c| !harmless(c)).collect();
+            if rest.is_empty() && *size <= ROOM {
+                work.push((f.as_str(), *size));
+            }
+            open.insert(f, (rest.len(), *size));
+            rest.iter().for_each(|c| callers.entry(c).or_default().push(f));
+        }
+        let mut found = vec![];
+        while let Some((f, size)) = work.pop() {
+            found.push(f);
+            for g in callers.get(f).into_iter().flatten() {
+                let x = open.get_mut(g).unwrap();
+                x.0 -= 1;
+                x.1 = x.1.max(self.calls[*g].1 + size);
+                if x.0 == 0 && x.1 <= ROOM {
+                    work.push((g, x.1));
+                }
+            }
+        }
+        for f in found {
+            self.defs.get_mut(f).unwrap().drop_check();
+        }
+    }
+
     /// Attributes of all generated functions. What is scheduled for Zen 3 runs well on others of the level.
     fn attrs(&self) -> String {
         format!("{ATTRS}{}", if self.level == ZEN3 { " \"tune-cpu\"=\"znver3\"" } else { "" })
@@ -192,7 +237,7 @@ impl Emit {
         let (params, results) = (tys(&f.params), tys(&f.results));
         let key = f.symbol.clone();
         let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
-        let decl = format!("{} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
+        let decl = format!("{CC} {} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
         // Some functions with a Go body are better done by an instruction.
         if f.external || self.intrinsics.contains_key(&key) {
             self.externals.insert(key, format!("declare {decl}"));
@@ -248,7 +293,11 @@ impl Emit {
             self.label("return");
             self.ret(&f.results, &results);
         }
-        let s = std::mem::take(&mut self.f);
+        let mut s = std::mem::take(&mut self.f);
+        if f.frame.is_some() {
+            s.calls.insert(String::new());
+        }
+        self.calls.insert(units::key(&symbol), (s.calls, s.frame_size));
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
         // The optimiser takes more than linear time on huge functions, which are
         // initialisers of tables in practice. About half of the text are positions.
@@ -259,7 +308,7 @@ impl Emit {
         let (attributes, gc) = if f.nosplit { (self.attrs().replace(" \"split-stack\"", ""), "") } else { (self.attrs(), GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {CC} {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SUBPROGRAM, s.allocas, s.body
         );
         let (name, linkage_name) = debug_names(f);
@@ -552,7 +601,18 @@ impl Emit {
             self.label(&l);
         }
         self.f.body.push_str("  ");
-        self.f.body.push_str(s);
+        match s.split_once("(ptr nest ").and_then(|(head, args)| Some((head.split_once("call ")?, args))) {
+            // A call of a Go function.
+            Some(((dst, callee), args)) => {
+                let args = args.strip_prefix("null").map_or(args.to_string(), |a| format!("poison{a}"));
+                let target = callee.rsplit_once(" @").map_or(String::new(), |c| units::key(c.1));
+                if !self.f.calls.contains(&target) {
+                    self.f.calls.insert(target);
+                }
+                write!(self.f.body, "{dst}call {CC} {callee}(ptr nest {args}").unwrap();
+            }
+            None => self.f.body.push_str(s),
+        }
         if (s.starts_with("call ") || s.contains(" = call ")) && !s.contains("@llvm.") {
             self.f.body.push_str(" nomerge"); // merged calls have no line
         }
@@ -612,7 +672,8 @@ impl Emit {
         if self.huge(t) {
             return self.new_object(t);
         }
-        let (ll, a) = (self.llty(t), self.p.types.size_align(t).1);
+        let (ll, (size, a)) = (self.llty(t), self.p.types.size_align(t));
+        self.f.frame_size += size;
         self.alloca_ll(&ll, a)
     }
     fn offset(&mut self, p: &str, off: u64) -> String {
@@ -639,6 +700,7 @@ impl Emit {
             return self.new_object(t);
         }
         let ll = self.llty(t);
+        self.f.frame_size += size;
         let p = self.alloca_ll(&ll, align.max(8));
         self.clear(&p, size);
         p

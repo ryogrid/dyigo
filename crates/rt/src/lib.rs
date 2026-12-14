@@ -99,6 +99,7 @@ pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *co
         write_stderr(format!("This program can only be run on AMD64 processors with v{n} microarchitecture support{more}.\n").as_bytes());
         libc::_exit(1);
     }
+    asm::WIDE.store(level >= 3, Relaxed);
     gc::init();
     stack::init();
     signal::init();
