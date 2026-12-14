@@ -1,7 +1,9 @@
 //! The print and println builtins. Oracle: runtime/print.go.
 
+use crate::sched::getg;
 use crate::types::Str;
 use crate::{bytes, write_stderr};
+use std::sync::atomic::AtomicU32;
 
 /// strconv.AppendFloat(v, 'g', -1, bits), given Rust's shortest `{:e}` form.
 /// The exponent form starts at 1e+06 whatever the number of digits (fmtEFG).
@@ -84,4 +86,29 @@ pub unsafe extern "C" fn rt_print_iface(t: u64, d: u64) {
 #[no_mangle]
 pub unsafe extern "C" fn rt_print_slice(p: u64, n: i64, c: i64) {
     write_stderr(format!("[{n}/{c}]{p:#x}").as_bytes())
+}
+
+/// A print statement is not interleaved with those of other goroutines. The
+/// lock is recursive because arguments of fatal errors are printed piecewise.
+static LOCK: AtomicU32 = AtomicU32::new(0);
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_print_lock() {
+    let g = getg();
+    if (*g).printing == 0 {
+        crate::sched::rt_mutex_lock(&LOCK);
+    }
+    (*g).printing += 1;
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_print_unlock() {
+    let g = getg();
+    (*g).printing -= 1;
+    if (*g).printing == 0 {
+        crate::sched::rt_mutex_unlock(&LOCK);
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_print_hex(v: u64) {
+    write_stderr(format!("{v:#x}").as_bytes())
 }

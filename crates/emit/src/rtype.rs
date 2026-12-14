@@ -65,7 +65,7 @@ impl Emit {
         links.sort();
         let list: Vec<_> = links.iter().map(|l| format!("ptr @type.{}", l.1)).collect();
         self.define("@go.typelinks", "constant ", &format!("[{} x ptr] [{}]", list.len(), list.join(", ")));
-        self.define("@go.ntypelinks", "constant ", &format!("i64 {}", list.len()));
+        self.ntypelinks = list.len();
     }
 
     /// abi.Name: flags, length, text, optional tag and package path.
@@ -298,18 +298,50 @@ impl Emit {
         } else {
             "null".into()
         };
-        // FNV-1a over the fully qualified name.
-        let id = format!("{}:{name}", pkg.as_deref().unwrap_or(""));
-        let hash = id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
+        let hash = self.type_hash(t);
         let str = self.abi_name(&name, "", false, None);
         format!(
             "{{i64, i64, i32, i8, i8, i8, i8, ptr, ptr, i32, i32{}}} {{i64 {size}, i64 {ptr_bytes}, i32 {}, i8 {flags}, i8 {align}, i8 {align}, \
              i8 {kind}, ptr {equal}, ptr {mask}, {}, @PTRTOTHIS@{}}}",
             tys.iter().map(|t| format!(", {t}")).collect::<String>(),
-            hash as i32,
+            hash,
             off(&str),
             vals.iter().map(|v| format!(", {v}")).collect::<String>(),
         )
+    }
+
+    /// FNV-1a over the fully qualified name.
+    fn type_hash(&self, t: Ty) -> i32 {
+        let pkg = self.p.types.as_named(t).map_or("", |n| &n.pkg);
+        let id = format!("{pkg}:{}", self.p.types.name(t));
+        id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193)) as i32
+    }
+
+    /// The hash function for keys of type `t`, which agrees with runtime.typehash.
+    fn hasher(&mut self, t: Ty) -> String {
+        let types = &self.p.types;
+        let special = match types.ukind(t) {
+            Kind::Basic(Basic::String) => Some("strhash"),
+            Kind::Interface(m) => Some(if m.is_empty() { "nilinterhash" } else { "interhash" }),
+            _ if self.regular_memory(t) => match types.size_align(t).0 {
+                4 => Some("memhash32"),
+                8 => Some("memhash64"),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(f) = special {
+            let sym = format!("@hash.{f}");
+            if !self.defined.contains(&sym) {
+                self.define(&sym, "constant ", &format!("ptr @\"runtime.{f}\""));
+            }
+            return sym;
+        }
+        let sym = format!("@hash.{t}");
+        if !self.defined.contains(&sym) {
+            self.define(&sym, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_hash, ptr @type.{t}}}"));
+        }
+        sym
     }
 
     /// A constant array; `null` if empty.
@@ -346,10 +378,7 @@ impl Emit {
             let t = self.rtype(t);
             vals.push(format!("ptr {t}"));
         }
-        let h = format!("@hash.{k}");
-        if !self.defined.contains(&h) {
-            self.define(&h, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_hash, ptr @type.{k}}}"));
-        }
+        let h = self.hasher(k);
         tys.push("ptr");
         vals.push(format!("ptr {h}"));
         for n in [group_size, keys_off, slot_size, keys_off + elem_off, slot_size, elem_off] {
@@ -369,14 +398,16 @@ impl Emit {
         let name = self.fresh("itab");
         self.itabs.insert((iu, t), name.clone());
         let Kind::Interface(m) = self.p.types.kind(iu).clone() else { unreachable!() };
-        let mut v = vec![format!("ptr {}", self.rtype(iu)), format!("ptr {}", self.rtype(t)), "ptr null".into()];
+        let head = format!("ptr {}, ptr {}, i64 {}", self.rtype(iu), self.rtype(t), self.type_hash(t) as u32);
+        let mut v = vec![];
         for (n, _) in &m {
             let table = self.p.methods.get(&t).map_or(&[][..], |v| &v[..]);
             let f = table.iter().find(|x| x.name == *n).and_then(|x| x.func);
             let f = f.unwrap_or_else(|| panic!("{} lacks method {n}", self.p.types.name(t)));
             v.push(format!("ptr {}", self.symbol(f)));
         }
-        self.define(&name, "constant ", &format!("[{} x ptr] [{}]", v.len(), v.join(", ")));
+        let n = v.len();
+        self.define(&name, "constant ", &format!("{{ptr, ptr, i64, [{n} x ptr]}} {{{head}, [{n} x ptr] [{}]}}", v.join(", ")));
         self.static_itabs.push(name.clone());
         name
     }

@@ -452,7 +452,7 @@ impl Emit {
             let (_, d) = self.parts(from, v);
             if !empty {
                 let rt = self.rtype(to);
-                w = self.val(&format!("call ptr @rt_itab(ptr {rt}, ptr {w})"));
+                w = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {rt}, ptr {w})"));
             }
             return self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)]);
         }
@@ -475,7 +475,7 @@ impl Emit {
         }
         let rt = self.rtype(t);
         if self.p.types.is_interface(t) {
-            let i = self.val(&format!("call ptr @rt_itab(ptr {rt}, ptr {word})"));
+            let i = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {rt}, ptr {word})"));
             return (self.val(&format!("icmp ne ptr {i}, null")), i);
         }
         (self.val(&format!("icmp eq ptr {word}, {rt}")), word.to_string())

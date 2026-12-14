@@ -1,9 +1,8 @@
 //! Strings and slices. Oracle: runtime/string.go, runtime/slice.go.
 
 use crate::gc::{alloc_raw, round_up_size};
-use crate::panic::runtime_error;
 use crate::types::*;
-use crate::bytes;
+use crate::{bytes, runtime_error};
 use std::ptr::{copy, copy_nonoverlapping, null};
 
 pub unsafe fn new_string(b: &[u8]) -> Str {
@@ -85,7 +84,7 @@ pub unsafe extern "C" fn rt_bytes_to_string(p: *const u8, n: i64) -> Str {
 pub unsafe extern "C" fn rt_string_to_bytes(out: *mut Slice, p: *const u8, n: i64) {
     let b = alloc_raw(n as usize, true);
     copy_nonoverlapping(if n == 0 { b } else { p }, b, n as usize);
-    *out = Slice { ptr: b, len: n, cap: round_up_size(n as usize) as i64 };
+    *out = Slice { ptr: b, len: n, cap: round_up_size(n as usize, true) as i64 };
     // The spare capacity must really exist.
     if (*out).cap > n {
         let b2 = alloc_raw((*out).cap as usize, true);
@@ -106,7 +105,7 @@ pub unsafe extern "C" fn rt_string_to_runes(out: *mut Slice, p: *const u8, n: i6
         i += rt_decode_rune(p, n, i) >> 32;
         count += 1;
     }
-    let cap = round_up_size(count * 4) / 4;
+    let cap = round_up_size(count * 4, true) / 4;
     let b: *mut i32 = alloc_raw(cap * 4, true).cast();
     (i, count) = (0, 0);
     while i < n {
@@ -119,25 +118,25 @@ pub unsafe extern "C" fn rt_string_to_runes(out: *mut Slice, p: *const u8, n: i6
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn rt_makeslice(out: *mut Slice, elem: *const RType, len: i64, cap: i64) {
+pub unsafe extern "C" fn rt_makeslice(out: *mut Slice, elem: *const Type, len: i64, cap: i64) {
     let size = (*elem).size as i64;
     let too_big = |n: i64| n < 0 || n.checked_mul(size).is_none_or(|b| b > 1 << 47);
     if too_big(len) {
-        runtime_error("makeslice: len out of range".into());
+        runtime_error("makeslice: len out of range");
     }
     if too_big(cap) || len > cap {
-        runtime_error("makeslice: cap out of range".into());
+        runtime_error("makeslice: cap out of range");
     }
-    *out = Slice { ptr: alloc_raw((cap * size) as usize, (*elem).flags & F_NOPTR != 0), len, cap };
+    *out = Slice { ptr: alloc_raw((cap * size) as usize, (*elem).noscan()), len, cap };
 }
 
 /// Grows a slice to hold `extra` more elements; `len` is unchanged.
 /// The capacity follows runtime/slice.go growslice.
 #[no_mangle]
-pub unsafe extern "C" fn rt_growslice(s: *mut Slice, elem: *const RType, extra: i64) {
+pub unsafe extern "C" fn rt_growslice(s: *mut Slice, elem: *const Type, extra: i64) {
     let old = *s;
     let Some(need) = old.len.checked_add(extra) else {
-        runtime_error("growslice: len out of range".into());
+        runtime_error("growslice: len out of range");
     };
     let size = (*elem).size as usize;
     if size == 0 {
@@ -158,10 +157,10 @@ pub unsafe extern "C" fn rt_growslice(s: *mut Slice, elem: *const RType, extra: 
         }
     }
     let Some(b) = (cap as usize).checked_mul(size).filter(|b| *b < 1 << 47) else {
-        runtime_error("growslice: len out of range".into());
+        runtime_error("growslice: len out of range");
     };
-    let b = round_up_size(b);
-    let p = alloc_raw(b, (*elem).flags & F_NOPTR != 0);
+    let b = round_up_size(b, (*elem).noscan());
+    let p = alloc_raw(b, (*elem).noscan());
     if old.len > 0 {
         copy_nonoverlapping(old.ptr, p, old.len as usize * size);
     }

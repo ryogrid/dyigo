@@ -60,8 +60,8 @@ pub(crate) fn intrinsics() -> HashMap<String, String> {
 
 impl Def {
     /// A function without debug information.
-    pub fn plain(unit: &str, text: &str) -> Def {
-        Def { unit: unit.into(), text: text.into(), decl: "declare i32 @main(i32, ptr)\n".into(), scope: None }
+    pub fn plain(unit: &str, text: &str, decl: &str) -> Def {
+        Def { unit: unit.into(), text: text.into(), decl: decl.into(), scope: None }
     }
 }
 

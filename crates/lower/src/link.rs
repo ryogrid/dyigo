@@ -11,9 +11,14 @@ const CALLED: &[&str] = &[
     "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
     "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
     "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.mapIterStart", "runtime.mapIterNext",
+    "runtime.rtItab", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
+    "runtime.nilinterhash",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
-const HOOKS: &[&str] = &["runtime.rtError", "runtime.rtPanicNil", "runtime.rtPrintPanic", "runtime.rtFinalize"];
+const HOOKS: &[&str] = &[
+    "runtime.rtMain", "runtime.rtError", "runtime.rtPanicNil", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtClearPools",
+    "runtime.rtTimers", "runtime.rtRunTimer",
+];
 
 #[derive(Default)]
 pub(crate) struct Links {

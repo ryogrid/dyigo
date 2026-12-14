@@ -1,9 +1,10 @@
 //! Channels and select under the runtime lock. Oracle: runtime/chan.go, select.go.
 
 use crate::gc::{alloc_raw, random};
-use crate::panic::throw_value;
+use crate::plain_error;
 use crate::sched::{getg, lock, park, ready, unlock, G};
-use crate::types::*;
+use crate::timer::{self, Timer};
+use crate::types::Type;
 use std::ptr::{copy_nonoverlapping, null_mut, write_bytes};
 
 #[repr(C)]
@@ -17,6 +18,8 @@ pub struct Chan {
     closed: bool,
     recvq: Queue,
     sendq: Queue,
+    /// Set for channels of package time's timers.
+    pub timer: *mut Timer,
 }
 #[derive(Clone, Copy)]
 struct Queue {
@@ -24,7 +27,7 @@ struct Queue {
     tail: *mut Waiter,
 }
 /// A goroutine waiting on a channel. Lives on the waiter's stack.
-struct Waiter {
+pub struct Waiter {
     g: *mut G,
     elem: *mut u8,
     next: *mut Waiter,
@@ -77,12 +80,12 @@ unsafe fn wake(w: *mut Waiter, ok: bool) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn rt_makechan(elem: *const RType, n: i64) -> *mut Chan {
-    let size = (*elem).size as usize;
+pub unsafe extern "C" fn rt_makechan(elem: *const Type, n: i64) -> *mut Chan {
+    let size = (*elem).size;
     if n < 0 || (n as usize).checked_mul(size.max(1)).is_none_or(|b| b > 1 << 47) {
-        throw_value("makechan: size out of range".into());
+        plain_error("makechan: size out of range");
     }
-    let buf = alloc_raw(n as usize * size, (*elem).flags & F_NOPTR != 0);
+    let buf = alloc_raw(n as usize * size, (*elem).noscan());
     let c: *mut Chan = alloc_raw(size_of::<Chan>(), false).cast();
     (*c).cap = n;
     (*c).size = size;
@@ -95,7 +98,7 @@ unsafe fn try_send(c: *mut Chan, v: *const u8) -> Option<()> {
     let ch = &mut *c;
     if ch.closed {
         unlock();
-        throw_value("send on closed channel".into());
+        plain_error("send on closed channel");
     }
     let w = ch.recvq.pop();
     if !w.is_null() {
@@ -153,9 +156,9 @@ unsafe fn try_recv(c: *mut Chan, out: *mut u8) -> Option<bool> {
 
 #[repr(C)]
 pub struct Case {
-    ch: *mut Chan,
+    pub ch: *mut Chan,
     elem: *mut u8,
-    send: u64,
+    pub send: u64,
 }
 
 /// Returns the index of the chosen case, or -1 for default; `ok` receives the
@@ -164,6 +167,9 @@ pub struct Case {
 pub unsafe extern "C" fn rt_select(cases: *const Case, n: i64, block: bool, ok: *mut bool) -> i64 {
     let n = n as usize;
     let case = |i: usize| &*cases.add(i);
+    for i in 0..n {
+        timer::run_channel_timer(case(i));
+    }
     lock();
     // Start at a random case and step by a random stride coprime to n.
     let gcd = |mut a: usize, mut b: usize| {
@@ -225,9 +231,13 @@ unsafe fn wait(cases: *const Case, ws: *mut Waiter, n: usize, result: *mut WaitR
             q.push(ws.add(i));
         }
     }
+    for i in 0..n {
+        timer::block(&*cases.add(i), 1);
+    }
     park();
     lock();
     for i in 0..n {
+        timer::block(&*cases.add(i), -1);
         let w = ws.add(i);
         if let Some(q) = queue(i) {
             if (*w).next != w {
@@ -239,7 +249,7 @@ unsafe fn wait(cases: *const Case, ws: *mut Waiter, n: usize, result: *mut WaitR
     let r = std::ptr::read_volatile(result);
     let c = &*cases.add(r.case);
     if c.send != 0 && !r.ok {
-        throw_value("send on closed channel".into());
+        plain_error("send on closed channel");
     }
     *ok = r.ok;
     r.case as i64
@@ -259,12 +269,12 @@ pub unsafe extern "C" fn rt_recv(c: *mut Chan, out: *mut u8) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn rt_close(c: *mut Chan) {
     if c.is_null() {
-        throw_value("close of nil channel".into());
+        plain_error("close of nil channel");
     }
     lock();
     if (*c).closed {
         unlock();
-        throw_value("close of closed channel".into());
+        plain_error("close of closed channel");
     }
     (*c).closed = true;
     loop {
@@ -288,9 +298,16 @@ pub unsafe extern "C" fn rt_close(c: *mut Chan) {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_chanlen(c: *const Chan) -> i64 {
-    if c.is_null() { 0 } else { std::ptr::read_volatile(&(*c).count) }
+    // The buffer of a timer's channel is an implementation detail.
+    if c.is_null() || !(*c).timer.is_null() { 0 } else { std::ptr::read_volatile(&(*c).count) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_chancap(c: *const Chan) -> i64 {
-    if c.is_null() { 0 } else { (*c).cap }
+    if c.is_null() || !(*c).timer.is_null() { 0 } else { (*c).cap }
+}
+/// Drops a value sent by a timer that has been stopped; the lock is held.
+pub unsafe fn drain(c: *mut Chan) -> bool {
+    let any = (*c).count > 0;
+    while try_recv(c, null_mut()) == Some(true) {}
+    any
 }

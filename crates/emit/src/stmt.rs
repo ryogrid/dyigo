@@ -50,10 +50,16 @@ impl Emit {
             }
         };
         // Arguments are evaluated before the callee is checked for nil.
+        let runtime = matches!(callee, Callee::Static(f) if self.p.funcs[*f as usize].symbol.starts_with("rt_"));
         let mut list = vec![];
         for a in args {
             let v = self.expr(a);
-            list.push(format!(", {} {}", self.llparam(a.ty), v));
+            // C functions expect extended arguments.
+            let ext = match self.p.types.size_align(a.ty).0 {
+                1 | 2 if runtime => if self.p.types.is_unsigned(a.ty) || self.p.types.basic(a.ty) == Some(Basic::Bool) { " zeroext" } else { " signext" },
+                _ => "",
+            };
+            list.push(format!(", {}{ext} {}", self.llparam(a.ty), v));
         }
         let (code, ctx, recv) = self.callee(callee);
         if let Some(r) = recv {
@@ -168,6 +174,7 @@ impl Emit {
             }
             Stmt::Print { args, newline } => {
                 let vals: Vec<_> = args.iter().map(|a| self.expr(a)).collect();
+                self.emit("call void @rt_print_lock()");
                 for (i, (a, v)) in args.iter().zip(vals).enumerate() {
                     if i > 0 && *newline {
                         self.print_text(b" ");
@@ -177,6 +184,7 @@ impl Emit {
                 if *newline {
                     self.print_text(b"\n");
                 }
+                self.emit("call void @rt_print_unlock()");
             }
             Stmt::Send(c, v) => {
                 let x = self.expr(v);
@@ -431,7 +439,8 @@ impl Emit {
                 self.emit(&format!("call void @{f}({part} {r}, {part} {i})"));
             }
             Kind::Basic(b) if b.int_info().is_some() => {
-                let f = if types.is_unsigned(t) { "uint" } else { "int" };
+                let hex = types.as_named(t).is_some_and(|n| n.pkg == "runtime" && n.name == "runtime.hex");
+                let f = if hex { "hex" } else if types.is_unsigned(t) { "uint" } else { "int" };
                 let v = self.extend(v, t);
                 self.emit(&format!("call void @rt_print_{f}(i64 {v})"));
             }

@@ -60,6 +60,7 @@ pub struct Emit {
     itabs: HashMap<(Ty, Ty), String>,
     static_itabs: Vec<String>,
     zero_size: u64,
+    ntypelinks: usize,
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
 }
@@ -75,7 +76,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>) -> Vec<Module> {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::new(), unit_sizes: HashMap::new(), intrinsics: units::intrinsics(),
         externals: HashMap::new(), f: FuncState::default(), strings: HashMap::new(), next: 0, rtypes: HashMap::new(),
-        rtype_queue: vec![], itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, results: vec![],
+        rtype_queue: vec![], itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![],
     };
     g.program();
     g.modules()
@@ -105,29 +106,29 @@ impl Emit {
         for (i, f) in funcs.iter().enumerate() {
             self.func(i as FuncId, f);
         }
-        let string = self.rtype(Basic::String.ty());
         self.flush_rtypes();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
         self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
         self.define("@go.itabs", "constant ", &format!("[{} x ptr] [{}]", itabs.len(), itabs.join(", ")));
         let hooks: Vec<_> = self.p.hooks.clone().into_iter().map(|f| format!("ptr {}", self.symbol(f))).collect();
-        let start = self.symbol(self.p.start);
+        let start = self.static_closure(self.p.start);
         let h = hooks.len();
         self.define(
             "@go.program",
             "constant ",
             &format!(
-                "{{ptr, ptr, i64, ptr, i64, ptr, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, ptr {string}, [{h} x ptr] [{}]}}",
-                itabs.len(), hooks.join(", ")
+                "{{ptr, ptr, i64, ptr, i64, ptr, i64, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, \
+                 ptr @go.typelinks, i64 {}, [{h} x ptr] [{}]}}",
+                itabs.len(), self.ntypelinks, hooks.join(", ")
             ),
         );
         let z = self.zero_size;
         self.define("@zero", "constant ", &format!("[{z} x i8] zeroinitializer, align 16"));
-        self.defs.insert(
-            "main".into(),
-            units::Def::plain("data", "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n"),
-        );
+        self.defs.insert("rt_type_equal".into(), units::Def::plain("data", runtime::TYPE_EQUAL.0, runtime::TYPE_EQUAL.1));
+        self.defs.insert("rt_type_hash".into(), units::Def::plain("data", runtime::TYPE_HASH.0, runtime::TYPE_HASH.1));
+        let main = "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n";
+        self.defs.insert("main".into(), units::Def::plain("data", main, "declare i32 @main(i32, ptr)\n"));
     }
 
     fn symbol(&self, f: FuncId) -> String {

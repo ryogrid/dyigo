@@ -1,0 +1,154 @@
+//! Signal handlers. Oracle: runtime/signal_unix.go, sigqueue.go.
+
+use crate::sched::{self, getg};
+use crate::{fatal, write_stderr};
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+
+type Handler = extern "C" fn(i32, *mut libc::siginfo_t, *mut libc::c_void);
+
+unsafe fn handle(sig: i32, f: Handler, flags: i32) {
+    let mut sa: libc::sigaction = std::mem::zeroed();
+    sa.sa_sigaction = f as *const () as usize;
+    sa.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | flags;
+    libc::sigfillset(&mut sa.sa_mask);
+    libc::sigaction(sig, &sa, null_mut());
+}
+
+pub unsafe fn init() {
+    handle(sched::STOP_SIGNAL, sched::stop_handler, libc::SA_RESTART);
+    // Not blocked while handled: a fault in Go code does not return from here.
+    for s in [libc::SIGSEGV, libc::SIGBUS] {
+        handle(s, fault, libc::SA_NODEFER);
+    }
+    // Writes to broken pipes fail; package os asks for the signal if it matters.
+    libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+}
+
+// Continues on the stack of the faulting goroutine as if it had called
+// rtSigpanic at the faulting instruction.
+std::arch::global_asm!(
+    "rt_sigpanic:", "push rbp", "mov rbp, rsp", "and rsp, -16", "call {f}", "ud2", f = sym sigpanic,
+);
+extern "C" {
+    fn rt_sigpanic();
+}
+extern "C" fn sigpanic(sig: u32, addr: usize) -> ! {
+    (crate::program().hooks.sigpanic)(sig, addr)
+}
+
+extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    unsafe {
+        let g = getg();
+        let addr = (*info).si_addr() as usize;
+        if !g.is_null() && addr < (*g).stack_lo + 65536 && addr + (1 << 20) > (*g).stack_lo {
+            write_stderr(b"runtime: goroutine stack exceeds 1000000000-byte limit\n");
+            fatal("stack overflow");
+        }
+        let regs = &mut (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs;
+        let sp = regs[libc::REG_RSP as usize] as usize;
+        let pc = regs[libc::REG_RIP as usize];
+        if g.is_null() || sp < (*g).stack_lo || sp >= (*g).stack_hi || sched::lock_held() {
+            write_stderr(format!("unexpected fault address {addr:#x} at pc={pc:#x}\n").as_bytes());
+            fatal(&format!("fault (signal {sig})"));
+        }
+        let mut set = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        (*uc.cast::<libc::ucontext_t>()).uc_sigmask = set;
+        let sp = sp - 128 - 8; // below the red zone, with the return address
+        *(sp as *mut i64) = pc;
+        regs[libc::REG_RSP as usize] = sp as i64;
+        regs[libc::REG_RDI as usize] = sig as i64;
+        regs[libc::REG_RSI as usize] = addr as i64;
+        regs[libc::REG_RIP as usize] = rt_sigpanic as *const () as i64;
+    }
+}
+
+// ---- os/signal
+
+static PENDING: AtomicU64 = AtomicU64::new(0);
+/// Changes with every arrival; a futex.
+static ARRIVALS: AtomicU32 = AtomicU32::new(0);
+static RECEIVING: AtomicU32 = AtomicU32::new(0);
+
+extern "C" fn notify(sig: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {
+    unsafe {
+        let errno = *libc::__errno_location();
+        PENDING.fetch_or(1 << (sig - 1), SeqCst);
+        ARRIVALS.fetch_add(1, SeqCst);
+        sched::futex_wake(&ARRIVALS, 1);
+        *libc::__errno_location() = errno;
+    }
+}
+
+/// Waits for a signal. The goroutine counts as running, so a program that
+/// handles signals is never deadlocked.
+#[no_mangle]
+pub unsafe extern "C" fn rt_signal_recv() -> u32 {
+    loop {
+        let seen = ARRIVALS.load(SeqCst);
+        let p = PENDING.load(SeqCst);
+        if p != 0 {
+            let s = p.trailing_zeros();
+            PENDING.fetch_and(!(1 << s), SeqCst);
+            return s + 1;
+        }
+        RECEIVING.store(1, SeqCst);
+        sched::futex_wait(&ARRIVALS, seen);
+        RECEIVING.store(0, SeqCst);
+    }
+}
+/// Have all signals that arrived been received?
+#[no_mangle]
+pub extern "C" fn rt_signal_idle() -> bool {
+    PENDING.load(SeqCst) == 0 && RECEIVING.load(SeqCst) == 1
+}
+/// `action`: 0 = default, 1 = ignore, 2 = report to `rt_signal_recv`.
+#[no_mangle]
+pub unsafe extern "C" fn rt_signal_set(sig: u32, action: i64) {
+    let sig = sig as i32;
+    // Signals of the runtime and those that cannot be handled.
+    if [0, libc::SIGKILL, libc::SIGSTOP, libc::SIGSEGV, libc::SIGBUS, sched::STOP_SIGNAL, 32, 33].contains(&sig) {
+        return;
+    }
+    match action {
+        2 => handle(sig, notify, libc::SA_RESTART),
+        0 if sig != libc::SIGPIPE => drop(libc::signal(sig, libc::SIG_DFL)),
+        _ => drop(libc::signal(sig, libc::SIG_IGN)),
+    }
+}
+/// After a write to a broken standard output.
+#[no_mangle]
+pub unsafe extern "C" fn rt_sigpipe() {
+    let mut old = std::mem::zeroed();
+    libc::sigaction(libc::SIGPIPE, std::ptr::null(), &mut old);
+    if old.sa_sigaction == libc::SIG_IGN {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        libc::raise(libc::SIGPIPE);
+        libc::_exit(2);
+    }
+}
+
+/// Around fork: 0 blocks all signals, 1 unblocks them in the parent. 2 does so in
+/// the child, without the handlers of this program.
+#[no_mangle]
+pub unsafe extern "C" fn rt_signals_block(how: i64) {
+    let mut set = std::mem::zeroed();
+    libc::sigfillset(&mut set);
+    if how == 2 {
+        for s in 1..65 {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(s, std::ptr::null(), &mut old) == 0 && (old.sa_sigaction != libc::SIG_IGN || s == libc::SIGPIPE) {
+                libc::signal(s, libc::SIG_DFL);
+            }
+        }
+    }
+    // Only threads that collect garbage send STOP_SIGNAL, and wait for an answer.
+    if how == 0 {
+        sched::lock();
+    }
+    libc::pthread_sigmask(if how == 0 { libc::SIG_BLOCK } else { libc::SIG_UNBLOCK }, &set, null_mut());
+    if how == 1 {
+        sched::unlock();
+    }
+}
