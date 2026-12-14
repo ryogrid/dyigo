@@ -740,6 +740,8 @@ func rtAssignGCWorker(pp *p, now int64) bool {
 	return ok
 }
 
+func rtReleaseNextWorker(pp *p) { gcController.releaseNextGCMarkWorker(pp) }
+
 func rtShouldScheduleWorker(pp *p) bool { return gcShouldScheduleWorker(pp) }
 
 // rtNeedIdleWorker reports whether there is work for an idle mark worker.

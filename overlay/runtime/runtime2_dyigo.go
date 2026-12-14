@@ -272,6 +272,10 @@ var gcBlackenEnabled uint32
 // Not used here.
 type mPadded struct{}
 
+// forcegcperiod is the maximum time in nanoseconds between garbage
+// collections. crates/rt/src/proc.rs has the same constant.
+var forcegcperiod int64 = 2 * 60 * 1e9
+
 type throwType uint32
 
 const (
@@ -290,7 +294,6 @@ const (
 	stackGuard       = 928
 	_NumStackOrders  = 4
 	uintptrMask      = 1<<(8*goarch.PtrSize) - 1
-	forcegcperiod    = 2 * 60 * 1e9 // also in crates/rt
 	preemptMSupported = true
 
 	defaultTraceAdvancePeriod = 1e9

@@ -140,12 +140,15 @@ pub extern "C" fn rt_roots() -> Pair {
 }
 extern "C" {
     static __executable_start: u8;
+    static __bss_start: u8;
     static _end: u8;
 }
-/// The memory of the executable.
+#[repr(C)]
+pub struct StaticData(usize, usize, usize);
+/// The memory of the executable: its beginning, that of the zeroed part, and the end.
 #[no_mangle]
-pub extern "C" fn rt_static_data() -> Pair {
-    Pair(addr_of!(__executable_start) as usize, addr_of!(_end) as usize)
+pub extern "C" fn rt_static_data(out: &mut StaticData) {
+    *out = StaticData(addr_of!(__executable_start) as usize, addr_of!(__bss_start) as usize, addr_of!(_end) as usize);
 }
 pub fn is_static(p: usize) -> bool {
     (addr_of!(__executable_start) as usize..addr_of!(_end) as usize).contains(&p)

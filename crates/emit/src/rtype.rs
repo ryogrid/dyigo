@@ -156,7 +156,8 @@ impl Emit {
         match types.ukind(t) {
             Kind::Basic(Basic::String | Basic::UnsafePointer) | Kind::Slice(_) => out.push(at),
             Kind::Basic(_) => {}
-            Kind::Interface(_) => out.extend([at, at + 1]),
+            // Types and itabs are not collected, or kept alive otherwise by package reflect (fillptrmask).
+            Kind::Interface(_) => out.push(at + 1),
             Kind::Array(n, e) if types.has_pointers(*e) => {
                 let w = types.size_align(*e).0 / 8;
                 (0..*n as u64).for_each(|i| self.pointer_words(*e, at + i * w, out));

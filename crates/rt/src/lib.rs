@@ -77,6 +77,7 @@ pub struct Hooks {
     pub proc_idle: extern "C" fn(*mut P, i64, bool),
     pub find_gc_worker: extern "C" fn(*mut P, i64) -> *mut G,
     pub assign_gc_worker: extern "C" fn(*mut P, i64) -> bool,
+    pub release_next_worker: extern "C" fn(*mut P),
     pub should_schedule_worker: extern "C" fn(*mut P) -> bool,
     pub need_idle_worker: extern "C" fn() -> bool,
     pub idle_worker: extern "C" fn(*mut P) -> *mut G,

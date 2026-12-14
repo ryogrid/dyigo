@@ -1352,6 +1352,8 @@ unsafe fn schedule() -> ! {
     init_random(mp);
     loop {
         let (gp, inherit_time) = find_runnable();
+        // Some other goroutine runs in place of the mark worker that procresize has assigned.
+        release_next_worker((*mp).p);
         // This thread is going to run a goroutine and is not spinning any more, so if there is
         // work, somebody else must look for it.
         if (*mp).spinning {
@@ -2089,6 +2091,11 @@ pub unsafe extern "C" fn rt_free_stacks() {
     unlock(&s.gfree_lock);
 }
 
+/// The number of stacks that have memory.
+#[no_mangle]
+pub unsafe extern "C" fn rt_stacks() -> i64 {
+    allglen() as i64 - sched().gfree_clean.size as i64
+}
 /// Goroutines of the program, or all of them.
 pub unsafe fn gcount(system: bool) -> i32 {
     let s = sched();
@@ -2279,12 +2286,19 @@ unsafe fn acquirep(pp: *mut P) {
     (*pp).oldm = mp;
     (hooks().acquirep)(pp);
 }
+/// Gives back a mark worker that was assigned to `pp` but did not run.
+unsafe fn release_next_worker(pp: *mut P) {
+    if !(*pp).next_gc_worker.is_null() {
+        (hooks().release_next_worker)(pp);
+    }
+}
 unsafe fn releasep() -> *mut P {
     let mp = getm();
     let pp = (*mp).p;
     if pp.is_null() || (*pp).m != mp || status(pp) != Prunning {
         throw("releasep: invalid p state");
     }
+    release_next_worker(pp);
     (*mp).p = null_mut();
     (*pp).m = null_mut();
     (*pp).status.store(Pidle, SeqCst);

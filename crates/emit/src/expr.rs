@@ -79,7 +79,7 @@ impl Emit {
             ExprKind::AndAnd(a, b) | ExprKind::OrOr(a, b) => {
                 let and = matches!(e.kind, ExprKind::AndAnd(..));
                 let a = self.cond(a);
-                let from = self.f.block.clone();
+                let from = self.here();
                 let (rhs, done) = (self.new_label("rhs"), self.new_label("done"));
                 if and {
                     self.cond_br(&a, &rhs, &done);
@@ -88,7 +88,7 @@ impl Emit {
                 }
                 self.label(&rhs);
                 let b = self.cond(b);
-                let b_block = self.f.block.clone();
+                let b_block = self.here();
                 self.label(&done);
                 self.val(&format!("phi i1 [{}, %{from}], [{b}, %{b_block}]", !and))
             }
@@ -312,7 +312,7 @@ impl Emit {
         // The count is the first word of the map.
         let (l, d) = (self.new_label("len"), self.new_label("done"));
         let c = self.val(&format!("icmp eq ptr {v}, null"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&c, &d, &l);
         self.label(&l);
         let n = self.val(&format!("load i64, ptr {v}"));
@@ -492,7 +492,7 @@ impl Emit {
         }
         let (a, b) = (self.new_label("itab"), self.new_label("type"));
         let c = self.val(&format!("icmp eq ptr {w}, null"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&c, &b, &a);
         self.label(&a);
         let t = self.offset(&w, 8);
@@ -724,7 +724,7 @@ impl Emit {
             let (d1, d2) = (self.parts(t, a).1, self.parts(t, b).1);
             let (l, d) = (self.new_label("cmp"), self.new_label("done"));
             let same = self.val(&format!("icmp eq ptr {w1}, {w2}"));
-            let from = self.f.block.clone();
+            let from = self.here();
             self.cond_br(&same, &l, &d);
             self.label(&l);
             let r = self.val(&format!("call i8 @rt_iface_eq(ptr {w1}, ptr {d1}, ptr {w2}, ptr {d2})"));
@@ -738,7 +738,7 @@ impl Emit {
             if eq {
                 let same = self.val(&format!("icmp eq i64 {n}, {m}"));
                 let (l, d) = (self.new_label("cmp"), self.new_label("done"));
-                let from = self.f.block.clone();
+                let from = self.here();
                 self.cond_br(&same, &l, &d);
                 self.label(&l);
                 let r = self.val(&format!("call i32 @memcmp(ptr {p}, ptr {q}, i64 {m})"));
@@ -793,12 +793,12 @@ impl Emit {
         let rt = self.rtype(t);
         let same = self.val(&format!("icmp eq ptr {w}, {rt}"));
         let (l, done) = (self.new_label("cmp"), self.new_label("done"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&same, &l, &done);
         self.label(&l);
         let u = self.unpack(&d, &w, t);
         let r = self.compare(CmpOp::Eq, &u, c, t);
-        let to = self.f.block.clone();
+        let to = self.here();
         self.label(&done);
         let r = self.val(&format!("phi i1 [false, %{from}], [{r}, %{to}]"));
         if op == CmpOp::Ne { self.val(&format!("xor i1 {r}, true")) } else { r }
@@ -857,7 +857,7 @@ impl Emit {
             self.cond_br(&c, &next, &no);
             self.label(&next);
         }
-        let from = self.f.block.clone();
+        let from = self.here();
         self.br(&done);
         self.label(&no);
         self.label(&done);

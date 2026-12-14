@@ -448,7 +448,7 @@ impl Loader {
                     }
                     let part = &mut parts[usize::from(test) + usize::from(external)];
                     if ours {
-                        part.over.add(&file);
+                        part.over.add(&mut file);
                         part.ours.push((path, file, src));
                     } else {
                         part.originals.push((path, file, src));

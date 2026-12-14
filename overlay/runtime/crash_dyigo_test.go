@@ -36,6 +36,7 @@ func buildTestProg(t *testing.T, binary string, flags ...string) (string, error)
 		testprog.target[name] = target
 		exe := filepath.Join(testprog.dir, name+".exe")
 		src := filepath.Join(testprog.dir, name)
+		os.RemoveAll(src)
 		if err := os.CopyFS(src, os.DirFS("testdata/"+binary)); err != nil {
 			t.Fatal(err)
 		}
@@ -81,3 +82,5 @@ func growStackIter(p *int, n int) {
 	growStackIter(p, n-1)
 	*p += int(x[0])
 }
+
+var sink uint64

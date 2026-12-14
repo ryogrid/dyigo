@@ -339,7 +339,7 @@ impl Emit {
             Stmt::KeepAlive(v) => {
                 for x in v {
                     let v = self.expr(x);
-                    self.emit(&format!("call void asm sideeffect \"\", \"X,~{{memory}}\"(ptr {v})"));
+                    self.emit(&format!("call void asm sideeffect \"\", \"r,~{{memory}}\"(ptr {v})"));
                 }
             }
             Stmt::Copy { dst, to, from } => {
@@ -394,7 +394,7 @@ impl Emit {
                 let c0 = self.val(&format!("zext i8 {c} to i32"));
                 let ascii = self.val(&format!("icmp ult i8 {c}, 128"));
                 let (slow, done) = (self.new_label("rune"), self.new_label("done"));
-                let from = self.f.block.clone();
+                let from = self.here();
                 self.cond_br(&ascii, &done, &slow);
                 self.label(&slow);
                 let r = self.val(&format!("call i64 @rt_decode_rune(ptr {p}, i64 {n}, i64 {i})"));
@@ -471,7 +471,7 @@ impl Emit {
         self.cond_br(&ok, &stack, &heap);
         self.label(&stack);
         let p = self.object(array, mem);
-        let from = self.f.block.clone();
+        let from = self.here();
         self.br(&done);
         self.label(&heap);
         let q = self.val(&call);
@@ -688,7 +688,7 @@ impl Emit {
         let need = self.val(&format!("add i64 {len}, {n}"));
         let c = self.val(&format!("icmp ugt i64 {need}, {cap}"));
         let (grow, ok) = (self.new_label("grow"), self.new_label("ok"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&c, &grow, &ok);
         self.label(&grow);
         let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {n}, ptr {rt})"));

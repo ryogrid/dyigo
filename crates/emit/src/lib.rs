@@ -226,7 +226,8 @@ impl Emit {
             let x = &self.p.vars[*v as usize];
             if f.frame.is_some() && !x.heap {
                 // Recovery reads results along an edge LLVM does not know.
-                let ptr = self.alloca(x.ty);
+                let (ll, a) = (self.llty(x.ty), self.p.types.size_align(x.ty).1);
+                let ptr = self.alloca_ll(&ll, a);
                 self.f.vars.insert(*v, Loc::Stack { ptr, volatile: true });
             } else if f.frame.is_some() {
                 let Loc::Boxed(slot) = self.loc(*v) else { unreachable!() };
@@ -618,6 +619,14 @@ impl Emit {
     fn new_label(&mut self, p: &str) -> String {
         self.f.tmp += 1;
         format!("{p}{}", self.f.tmp)
+    }
+    /// The current block, for a phi of the one that follows. Unreachable code gets one of its own.
+    fn here(&mut self) -> String {
+        if self.f.terminated {
+            let l = self.new_label("dead");
+            self.label(&l);
+        }
+        self.f.block.clone()
     }
     /// Starts block `l`, falling through from the current one.
     fn label(&mut self, l: &str) {

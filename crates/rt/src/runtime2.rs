@@ -246,8 +246,9 @@ pub struct P {
     pub sudogcache: Slice,
     pub sudogbuf: [*mut u8; 128],
     pub timers: Timers,
-    /// pinnerCache and nextGCMarkWorker. The collector scans the structure up to here.
-    _pointers: [*mut u8; 2],
+    pub pinner_cache: *mut u8,
+    /// nextGCMarkWorker. The collector scans the structure up to here.
+    pub next_gc_worker: *mut u8,
     /// The P has to run `Schedt::safe_point_fn` at the next safe point.
     pub run_safe_point_fn: AtomicU32,
     /// When it last entered the status Pgcstop.
@@ -386,7 +387,7 @@ pub unsafe extern "C" fn rt_check_layout(got: *const usize, n: usize, p_end: usi
         &offsets!(M: g0, curg, p, nextp, oldp, id, mallocing, throwing, locks, dying, preemptoff, printlock, traceback, dit_enabled,
             incgo, isextra, spinning, ncgo, locked_ext, locked_int, lockedg, waitunlockf, waitlock, cheaprand, cheaprand64, chacha8,
             preempt_gen, alllink, mstartfn)[..],
-        &offsets!(P: id, status, link, m, sudogcache, sudogbuf, timers, _pointers, run_safe_point_fn, gc_stop_time, goroutines_created,
+        &offsets!(P: id, status, link, m, sudogcache, sudogbuf, timers, pinner_cache, run_safe_point_fn, gc_stop_time, goroutines_created,
             wb_next, go)[..],
         &offsets!(Timers: mu, heap, len, zombies, race_ctx, min_when_heap, min_when_modified)[..],
         &offsets!(Schedt: lock, gcwaiting, npidle, nmspinning, runq, totaltime, procresizetime, go)[..],

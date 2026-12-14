@@ -11,8 +11,8 @@ import (
 // and replaces their functions where stacks are concerned: these are scanned conservatively, do not
 // move and are not allocated from the heap. See design/04-runtime.md.
 
-// moduledata describes the static data of the program. Variables of Go, Rust and C are mixed.
-// data to edata contains all variables with pointers, which gcdatamask marks. bss is empty.
+// moduledata describes the static data of the program. Variables of Go, Rust and C are mixed; the masks
+// mark the words of Go variables that are pointers.
 type moduledata struct {
 	noptrdata, enoptrdata uintptr // all memory of the executable
 	data, edata           uintptr
@@ -46,40 +46,56 @@ type root struct {
 func rt_roots() (p *root, n int)
 
 //go:linkname rt_static_data rt_static_data
-func rt_static_data() (start, end uintptr)
+//go:noescape
+func rt_static_data(start_bss_end *[3]uintptr)
 
-// modulesinit builds the mask of all variables.
+// modulesinit builds the masks of all variables.
 func modulesinit() {
 	md := &firstmoduledata
-	md.noptrdata, md.enoptrdata = rt_static_data()
+	var m [3]uintptr
+	rt_static_data(&m)
+	start, bss, end := m[0], m[1], m[2]
+	md.noptrdata, md.enoptrdata = start, bss
+	md.noptrbss, md.enoptrbss = bss, end
 	p, n := rt_roots()
 	roots := unsafe.Slice(p, n)
-	if n == 0 {
-		return
-	}
-	md.data = ^uintptr(0)
+	md.data, md.edata, md.gcdatamask = rootMask(roots, start, bss)
+	md.bss, md.ebss, md.gcbssmask = rootMask(roots, bss, end)
+}
+
+// rootMask returns the part of a segment that has all roots in it, and its mask.
+func rootMask(roots []root, start, end uintptr) (lo, hi uintptr, mask bitvector) {
+	lo, hi = end, start
 	for i := range roots {
-		r := &roots[i]
-		md.data = min(md.data, r.p)
-		md.edata = max(md.edata, r.p+r.n*r.size)
+		if r := &roots[i]; start <= r.p && r.p < end {
+			lo = min(lo, r.p)
+			hi = max(hi, r.p+r.n*r.size)
+		}
+	}
+	if lo >= hi {
+		return start, start, bitvector{}
 	}
 	// A byte of the mask has the bits of 8 words.
-	md.data = alignDown(md.data, 8*goarch.PtrSize)
-	md.edata = alignUp(md.edata, goarch.PtrSize)
-	words := (md.edata - md.data) / goarch.PtrSize
-	md.gcdatamask = bitvector{int32(words), (*uint8)(persistentalloc(divRoundUp(words, 8), 0, &memstats.other_sys))}
+	lo = alignDown(lo, 8*goarch.PtrSize)
+	hi = alignUp(hi, goarch.PtrSize)
+	words := (hi - lo) / goarch.PtrSize
+	mask = bitvector{int32(words), (*uint8)(persistentalloc(divRoundUp(words, 8), 0, &memstats.other_sys))}
 	for i := range roots {
 		r := &roots[i]
-		word := (r.p - md.data) / goarch.PtrSize
+		if r.p < start || end <= r.p {
+			continue
+		}
+		word := (r.p - lo) / goarch.PtrSize
 		for range r.n {
 			for w := range r.size / goarch.PtrSize {
 				if *addb(r.mask, w/8)>>(w%8)&1 != 0 {
-					*addb(md.gcdatamask.bytedata, (word+w)/8) |= 1 << ((word + w) % 8)
+					*addb(mask.bytedata, (word+w)/8) |= 1 << ((word + w) % 8)
 				}
 			}
 			word += r.size / goarch.PtrSize
 		}
 	}
+	return
 }
 
 // ---- roots of the scheduler and stacks
@@ -368,77 +384,10 @@ func rt_free_stacks()
 func GC() {
 	rt_settle()
 	rt_clear_below()
-
-	// We consider a cycle to be: sweep termination, mark, mark
-	// termination, and sweep. This function shouldn't return
-	// until a full cycle has been completed, from beginning to
-	// end. Hence, we always want to finish up the current cycle
-	// and start a new one. That means:
-	//
-	// 1. In sweep termination, mark, or mark termination of cycle
-	// N, wait until mark termination N completes and transitions
-	// to sweep N.
-	//
-	// 2. In sweep N, help with sweep N.
-	//
-	// At this point we can begin a full cycle N+1.
-	//
-	// 3. Trigger cycle N+1 by starting sweep termination N+1.
-	//
-	// 4. Wait for mark termination N+1 to complete.
-	//
-	// 5. Help with sweep N+1 until it's done.
-	//
-	// This all has to be written to deal with the fact that the
-	// GC may move ahead on its own. For example, when we block
-	// until mark termination N, we may wake up in cycle N+2.
-
-	// Wait until the current sweep termination, mark, and mark
-	// termination complete.
-	n := work.cycles.Load()
-	gcWaitOnMark(n)
-
-	// We're now in sweep N or later. Trigger GC cycle N+1, which
-	// will first finish sweep N if necessary and then enter sweep
-	// termination N+1.
-	gcStart(gcTrigger{kind: gcTriggerCycle, n: n + 1})
-
-	// Wait for mark termination N+1 to complete.
-	gcWaitOnMark(n + 1)
-
-	// Finish sweep N+1 before returning. We do this both to
-	// complete the cycle and because runtime.GC() is often used
-	// as part of tests and benchmarks to get the system into a
-	// relatively stable and isolated state.
-	for work.cycles.Load() == n+1 && sweepone() != ^uintptr(0) {
-		Gosched()
-	}
-
-	// Callers may assume that the heap profile reflects the
-	// just-completed cycle when this returns (historically this
-	// happened because this was a STW GC), but right now the
-	// profile still reflects mark termination N, not N+1.
-	//
-	// As soon as all of the sweep frees from cycle N+1 are done,
-	// we can go ahead and publish the heap profile.
-	//
-	// First, wait for sweeping to finish. (We know there are no
-	// more spans on the sweep queue, but we may be concurrently
-	// sweeping spans, so we have to wait.)
-	for work.cycles.Load() == n+1 && !isSweepDone() {
-		Gosched()
-	}
-
-	// Now we're really done with sweeping, so we can publish the
-	// stable heap profile. Only do this if we haven't already hit
-	// another mark termination.
-	mp := acquirem()
-	cycle := work.cycles.Load()
-	if cycle == n+1 || (gcphase == _GCmark && cycle == n+2) {
-		mProf_PostSweep()
-	}
-	releasem(mp)
+	original_GC()
 }
+
+func original_GC()
 
 //go:linkname rt_clear_below rt_clear_below
 func rt_clear_below()
@@ -446,8 +395,8 @@ func rt_clear_below()
 //go:linkname rt_settle rt_settle
 func rt_settle()
 
-// pointerMask returns the GC pointer mask for the object pointed to by ep, for tests. Unlike the
-// oracle's, it does not know stacks.
+// pointerMask returns the GC pointer mask for the object pointed to by ep, for tests. On the stack, where
+// nothing is known about variables, it is taken from the type.
 func pointerMask(ep any) (mask []byte) {
 	e := *efaceOf(&ep)
 	p := e.data
@@ -461,12 +410,15 @@ func pointerMask(ep any) (mask []byte) {
 
 	// data
 	for _, datap := range activeModules() {
-		if datap.data <= uintptr(p) && uintptr(p) < datap.edata {
-			bitmap := datap.gcdatamask.bytedata
+		lo, bitmap := datap.data, datap.gcdatamask.bytedata
+		if uintptr(p) >= datap.bss {
+			lo, bitmap = datap.bss, datap.gcbssmask.bytedata
+		}
+		if datap.data <= uintptr(p) && uintptr(p) < datap.edata || datap.bss <= uintptr(p) && uintptr(p) < datap.ebss {
 			n := et.Size_
 			mask = make([]byte, n/goarch.PtrSize)
 			for i := uintptr(0); i < n; i += goarch.PtrSize {
-				off := (uintptr(p) + i - datap.data) / goarch.PtrSize
+				off := (uintptr(p) + i - lo) / goarch.PtrSize
 				mask[i/goarch.PtrSize] = (*addb(bitmap, off/8) >> (off % 8)) & 1
 			}
 			return
@@ -501,6 +453,16 @@ func pointerMask(ep any) (mask []byte) {
 			}
 		}
 		return maskFromHeap[:0]
+	}
+	if et.Pointers() {
+		bitmap := getGCMask(et)
+		for i := range et.Size_ / goarch.PtrSize {
+			bit := byte(0)
+			if i < et.PtrBytes/goarch.PtrSize {
+				bit = *addb(bitmap, i/8) >> (i % 8) & 1
+			}
+			mask = append(mask, bit)
+		}
 	}
 	return
 }
@@ -579,6 +541,33 @@ func closefd(fd int32) int32 {
 	return 0
 }
 
+// ---- statistics of stacks
+
+// stackMemory estimates the memory of goroutine stacks, which are not in spans: a page or two each.
+func stackMemory() uint64 { return uint64(rt_stacks()) * _PageSize }
+
+//go:linkname rt_stacks rt_stacks
+func rt_stacks() int
+
+func readmemstats_m(stats *MemStats) {
+	original_readmemstats_m(stats)
+	n := stackMemory()
+	stats.StackInuse += n
+	stats.StackSys += n
+	stats.Sys += n
+}
+
+func original_readmemstats_m(stats *MemStats)
+
+func (a *heapStatsAggregate) compute() {
+	a.original_compute()
+	n := int64(stackMemory())
+	a.inStacks += n
+	a.committed += n
+}
+
+func (a *heapStatsAggregate) original_compute()
+
 // ---- stress
 
 // gcstress starts a collection at every allocation, unless one is in progress. Set by DYIGO_GCSTRESS.
@@ -594,34 +583,15 @@ func gcstressinit() {
 	}
 }
 
-// postMallocgcDebug is that of malloc.go with gcstress.
+// postMallocgcDebug is called after each allocation if debug.malloc is set.
 func postMallocgcDebug(x unsafe.Pointer, elemsize uintptr, typ *_type) {
-	if inittrace.active && inittrace.id == getg().goid {
-		// Init functions are executed sequentially in a single goroutine.
-		inittrace.bytes += uint64(elemsize)
-	}
-
-	if traceAllocFreeEnabled() {
-		trace := traceAcquire()
-		if trace.ok() {
-			trace.HeapObjectAlloc(uintptr(x), typ)
-			traceRelease(trace)
-		}
-	}
-
-	// N.B. elemsize == 0 indicates a tiny allocation, since no new slot was
-	// allocated to fulfill this call to mallocgc. This means checkfinalizer
-	// will only flag an error if there is actually any risk. If an allocation
-	// has the tiny block to itself, it will not get flagged, because we won't
-	// mark the block as a tiny block.
-	if debug.checkfinalizers != 0 && elemsize == 0 {
-		setTinyBlockContext(unsafe.Pointer(alignDown(uintptr(x), maxTinySize)))
-	}
-
+	original_postMallocgcDebug(x, elemsize, typ)
 	if gcstress {
 		gcStart(gcTrigger{kind: gcTriggerCycle, n: work.cycles.Load() + 1})
 	}
 }
+
+func original_postMallocgcDebug(x unsafe.Pointer, elemsize uintptr, typ *_type)
 
 // ---- functions and lines, for messages
 

@@ -253,3 +253,19 @@ func callFinalizer(f *finalizer) {
 		throw("bad type kind in finalizer")
 	}
 }
+
+// Those of mcleanup.go also tell the scheduler that the goroutine belongs to the program meanwhile
+// (isSystemGoroutine).
+
+func (q *cleanupQueue) beginRunningCleanups() {
+	q.original_beginRunningCleanups()
+	rt_run_user(true)
+}
+
+func (q *cleanupQueue) endRunningCleanups() {
+	rt_run_user(false)
+	q.original_endRunningCleanups()
+}
+
+func (q *cleanupQueue) original_beginRunningCleanups()
+func (q *cleanupQueue) original_endRunningCleanups()

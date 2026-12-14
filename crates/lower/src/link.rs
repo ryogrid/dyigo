@@ -34,7 +34,7 @@ const HOOKS: &[&str] = &[
     "runtime.rtMain", "runtime.rtError", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtGoexit",
     "runtime.rtCheckTimers", "runtime.rtTakeTimers", "runtime.rtBubbleStatus", "runtime.rtBubbleActive", "runtime.cgocallbackg",
     "runtime.rtSchedinit", "runtime.rtMinit", "runtime.rtProcInit", "runtime.rtProcDestroy", "runtime.rtProcsResized", "runtime.rtAcquirep",
-    "runtime.rtProcIdle", "runtime.rtFindGCWorker", "runtime.rtAssignGCWorker", "runtime.rtShouldScheduleWorker", "runtime.rtNeedIdleWorker",
+    "runtime.rtProcIdle", "runtime.rtFindGCWorker", "runtime.rtAssignGCWorker", "runtime.rtReleaseNextWorker", "runtime.rtShouldScheduleWorker", "runtime.rtNeedIdleWorker",
     "runtime.rtIdleWorker", "runtime.rtWakeFinalizers", "runtime.rtSysmon", "runtime.rtGoroutineEnds", "runtime.rtAddScannable",
     "runtime.wbBufFlush",
 ];
