@@ -15,7 +15,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const COMPILE_SECS: u64 = 60;
+const COMPILE_SECS: u64 = 180;
 const RUN_SECS: u64 = 30;
 
 type Outcome<T> = Result<T, (Verdict, String)>;

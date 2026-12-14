@@ -56,6 +56,11 @@ pub(crate) struct Inline {
 /// The number of the metadata for a branch that is hardly ever taken.
 pub const UNLIKELY: usize = 9;
 
+/// LLVM inlines a local function with a single call whatever its size. With functions whose text is longer than this,
+/// little is saved, and callers can become huge.
+const MAX_LOCAL: usize = 24 << 10;
+/// See `Modules::popular`.
+const MAX_CALLERS: u32 = 1000;
 /// Functions per module; larger packages are split by file, so that most of
 /// their modules are the same for programs that use different parts of them.
 const MAX_FUNCS: usize = 300;
@@ -207,6 +212,9 @@ impl Emit {
                 shared[*i as usize] = true;
             }
         }
+        let mut callers = vec![0; defs.len()];
+        refs.iter().flat_map(|r| r.iter()).for_each(|r| callers[*r as usize] += 1);
+        let popular = list.iter().zip(&callers).filter(|(_, n)| **n > MAX_CALLERS).map(|(k, _)| k.to_string()).collect();
         let mut unit_of = vec![0; defs.len()];
         for (n, u) in units.iter().enumerate() {
             u.keys.iter().for_each(|k| unit_of[index[k.as_str()] as usize] = n);
@@ -254,9 +262,9 @@ impl Emit {
             let l = defs.iter().zip(&shared).filter(|(d, s)| d.scope.is_some() && !**s).count();
             eprintln!("{l} of {n} functions are local");
         }
-        let local = list.iter().zip(&defs).zip(&shared).filter(|((k, d), s)| !**s && d.scope.is_some() && !k.starts_with("rt_"));
+        let local = list.iter().zip(&defs).zip(&shared).filter(|((k, d), s)| !**s && d.scope.is_some() && !k.starts_with("rt_") && d.text.lock().unwrap().len() <= MAX_LOCAL);
         let local = local.map(|((k, _), _)| k.to_string()).collect();
-        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime, call_graph, local }
+        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime, call_graph, local, popular }
     }
 }
 
@@ -320,6 +328,8 @@ pub struct Modules {
     runtime: HashMap<String, &'static str>,
     /// Functions that only their own module refers to. LLVM can remove them, and knows all their calls.
     local: dyigo_syntax::hash::HashSet<String>,
+    /// Functions that very many others call.
+    popular: dyigo_syntax::hash::HashSet<String>,
     /// Calls by symbols, with weights from a profile.
     pub call_graph: Vec<(String, String, i64)>,
 }
@@ -355,6 +365,12 @@ impl Modules {
                 text.clone()
             } else {
                 std::mem::take(&mut *text)
+            };
+            // The limit that LLVM has by itself; ours would make too many copies.
+            let text = if self.popular.contains(*key) {
+                text.replacen(" section \"", " \"function-inline-threshold\"=\"225\" section \"", 1)
+            } else {
+                text
             };
             references(&text, &mut work);
             let Some(Scope { name: func, linkage_name, files: names, line, artificial, inlines, locations }) = &d.scope else {

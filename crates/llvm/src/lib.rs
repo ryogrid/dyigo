@@ -19,6 +19,10 @@ extern "C" {
     fn LLVMParseCommandLineOptions(argc: c_int, argv: *const *const c_char, overview: *const c_char);
     fn malloc_trim(pad: usize) -> c_int;
     fn LLVMContextCreate() -> Ref;
+    fn LLVMGetFirstFunction(m: Ref) -> Ref;
+    fn LLVMGetNextFunction(f: Ref) -> Ref;
+    fn LLVMCreateStringAttribute(c: Ref, key: *const c_char, n: c_uint, value: *const c_char, m: c_uint) -> Ref;
+    fn LLVMAddAttributeAtIndex(f: Ref, index: c_uint, a: Ref);
     fn LLVMContextDispose(c: Ref);
     fn LLVMContextSetDiscardValueNames(c: Ref, discard: c_int);
     fn LLVMCreateMemoryBufferWithMemoryRangeCopy(data: *const c_char, len: usize, name: *const c_char) -> Ref;
@@ -58,6 +62,9 @@ pub enum OptLevel {
 
 /// LLVM's own limit is 250 with O3.
 const INLINE_THRESHOLD: u32 = 600;
+/// In modules with more text than this, the limit is that of LLVM: inlining takes far more than linear time
+/// there. Only generated programs have such modules, since packages are split.
+const LARGE_MODULE: usize = 6 << 20;
 
 /// How to generate code.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -152,6 +159,7 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
         let ctx = Guard::new(LLVMContextCreate(), LLVMContextDispose);
         // LLVMParseIRInContext takes ownership of the buffer.
         let buf = LLVMCreateMemoryBufferWithMemoryRangeCopy(ir.as_ptr().cast(), ir.len(), cname.as_ptr());
+        let large = ir.len() > LARGE_MODULE;
         drop(ir); // it can be large
         let mut module = null_mut();
         let mut msg = null_mut();
@@ -166,6 +174,16 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
         let text = take_message(msg); // always allocated by the verifier
         if failed {
             return Err(format!("IR verification failed: {text}"));
+        }
+
+        if large {
+            let (key, value) = ("function-inline-threshold", "225");
+            let a = LLVMCreateStringAttribute(ctx.get(), key.as_ptr().cast(), key.len() as c_uint, value.as_ptr().cast(), value.len() as c_uint);
+            let mut f = LLVMGetFirstFunction(module.get());
+            while !f.is_null() {
+                LLVMAddAttributeAtIndex(f, u32::MAX, a); // of the function itself
+                f = LLVMGetNextFunction(f);
+            }
         }
 
         let mut target = null_mut();
