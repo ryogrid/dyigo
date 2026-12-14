@@ -10,22 +10,29 @@ use crate::netpoll::{self, netpoll};
 use crate::os::rt_nanotime as nanotime;
 use crate::runtime2::*;
 use crate::stack;
-use crate::types::{Slice, Str};
+use crate::types::Slice;
 use crate::{program, Code};
 use std::ptr::{addr_of, addr_of_mut, null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 
-static mut SCHED: Schedt = Schedt {
+#[no_mangle]
+static mut rt_sched: Schedt = Schedt {
+    lock: Mutex::new(), gcwaiting: AtomicBool::new(false), npidle: AtomicI32::new(0), nmspinning: AtomicI32::new(0), runq: GQueue::new(),
+    totaltime: 0, procresizetime: 0, go: [0; GO_SCHED],
     goidgen: AtomicU64::new(0), lastpoll: AtomicI64::new(0), poll_until: AtomicI64::new(0), polling_net: AtomicI32::new(0),
-    lock: Mutex::new(), midle: null_mut(), nmidle: 0, nmidlelocked: 0, mnext: 0, maxmcount: 10000, nmsys: 0, nmfreed: 0,
-    ngsys: AtomicI32::new(0), pidle: AtomicPtr::new(null_mut()), npidle: AtomicI32::new(0), nmspinning: AtomicI32::new(0),
-    needspinning: AtomicU32::new(0), runq: GQueue::new(), gfree_lock: Mutex::new(), gfree: GList::new(),
-    gfree_clean: GList::new(), gfree_busy: 0, freem: null_mut(),
-    gcwaiting: AtomicBool::new(false), stopwait: 0, stopnote: Note::new(), sysmonwait: AtomicBool::new(false), sysmonnote: Note::new(),
-    custom_gomaxprocs: false,
+    midle: null_mut(), nmidle: 0, nmidlelocked: 0, mnext: 0, maxmcount: 10000, nmsys: 0, nmfreed: 0,
+    ngsys: AtomicI32::new(0), pidle: AtomicPtr::new(null_mut()), needspinning: AtomicU32::new(0),
+    disable_user: false, disabled: GQueue::new(), goroutines_created: 0, ngsyscall_no_p: AtomicI32::new(0),
+    gfree_lock: Mutex::new(), gfree: GList::new(),
+    gfree_clean: GList::new(), gfree_busy: 0, freem: null_mut(), stopwait: 0, stopnote: Note::new(),
+    safe_point_fn: null(), safe_point_wait: 0, safe_point_note: Note::new(),
+    sysmonwait: AtomicBool::new(false), sysmonnote: Note::new(), custom_gomaxprocs: false,
 };
 pub fn sched() -> &'static mut Schedt {
-    unsafe { &mut *addr_of_mut!(SCHED) }
+    unsafe { &mut *addr_of_mut!(rt_sched) }
+}
+fn hooks() -> &'static crate::Hooks {
+    &program().hooks
 }
 
 unsafe fn throw(msg: &str) -> ! {
@@ -41,6 +48,11 @@ unsafe fn getm() -> *mut M {
 static mut ALLGS: *mut G = null_mut();
 static ALLGLEN: AtomicUsize = AtomicUsize::new(0);
 static ALLGLOCK: Mutex = Mutex::new();
+/// allgs of the Go part: pointers to them.
+#[no_mangle]
+static mut rt_allgs: Slice = Slice { ptr: null_mut(), len: 0, cap: 0 };
+#[no_mangle]
+static rt_gsize: usize = size_of::<G>();
 
 pub fn allglen() -> usize {
     ALLGLEN.load(Acquire)
@@ -63,7 +75,7 @@ unsafe fn dumpgstatus(gp: *const G) {
     );
     crate::write_stderr(text.as_bytes());
 }
-/// Waits while somebody else has the bit Gscan set.
+/// Changes the status. Waits while somebody else has the bit Gscan set.
 pub unsafe fn casgstatus(gp: *mut G, old: u32, new: u32) {
     let mut i = 0;
     while (*gp).atomicstatus.compare_exchange(old, new, SeqCst, SeqCst).is_err() {
@@ -80,6 +92,43 @@ pub unsafe fn casgstatus(gp: *mut G, old: u32, new: u32) {
     }
     if !(*gp).bubble.is_null() {
         (program().hooks.bubble_status)((*gp).bubble, gp, old, new);
+    }
+    if matches!(old, Grunning | Gsyscall) && !matches!(new, Grunning | Gsyscall) {
+        // Track some of the goroutines that stop running.
+        (*gp).tracking |= (*gp).tracking_seq % TRACKING_PERIOD == 0 || rt_always_track.load(Relaxed);
+        (*gp).tracking_seq = (*gp).tracking_seq.wrapping_add(1);
+    }
+    if (*gp).tracking {
+        track(gp, old, new);
+    }
+}
+/// casgstatusAlwaysTrack, for tests.
+#[no_mangle]
+static rt_always_track: AtomicBool = AtomicBool::new(false);
+/// gTrackingPeriod
+const TRACKING_PERIOD: u8 = 8;
+/// Time that goroutines have spent blocked on a sync.Mutex or sync.RWMutex.
+#[no_mangle]
+static rt_mutex_wait_time: AtomicI64 = AtomicI64::new(0);
+/// Measures how long goroutines were runnable, and how long they waited for locks. Oracle: the end of
+/// casgstatus.
+unsafe fn track(gp: *mut G, old: u32, new: u32) {
+    let (now, for_mutex) = (nanotime(), WAIT_MUTEX.contains(&(*gp).waitreason));
+    let since = now - (*gp).tracking_stamp;
+    match old {
+        Grunnable => (*gp).runnable_time += since,
+        Gwaiting if for_mutex && (*gp).tracking_stamp != 0 => drop(rt_mutex_wait_time.fetch_add(since * TRACKING_PERIOD as i64, SeqCst)),
+        _ => {}
+    }
+    (*gp).tracking_stamp = 0;
+    match new {
+        Gwaiting if for_mutex => (*gp).tracking_stamp = now,
+        Grunnable => (*gp).tracking_stamp = now,
+        Grunning => {
+            (*gp).tracking = false;
+            (hooks().time_to_run)(std::mem::take(&mut (*gp).runnable_time));
+        }
+        _ => {}
     }
 }
 #[no_mangle]
@@ -158,10 +207,12 @@ impl GQueue {
 
 // ---- processors
 
-static GOMAXPROCS: AtomicI32 = AtomicI32::new(0);
-/// The processors with numbers below GOMAXPROCS, and after them those used before.
-static mut ALLP: *mut *mut P = null_mut();
-static mut NALLP: usize = 0;
+#[no_mangle]
+static rt_gomaxprocs_now: AtomicI32 = AtomicI32::new(0);
+/// allp of the Go part: the processors with numbers below GOMAXPROCS, and up to its capacity those
+/// used before.
+#[no_mangle]
+static mut rt_allp: Slice = Slice { ptr: null_mut(), len: 0, cap: 0 };
 /// For those who do not have the world stopped: keeps GOMAXPROCS from changing.
 static ALLPLOCK: Mutex = Mutex::new();
 const MAX_PROCS: usize = 1 << 16;
@@ -184,14 +235,14 @@ impl PMask {
 }
 
 fn gomaxprocs() -> i32 {
-    GOMAXPROCS.load(SeqCst)
+    rt_gomaxprocs_now.load(SeqCst)
 }
 unsafe fn allp(i: usize) -> *mut P {
-    *ALLP.add(i)
+    *rt_allp.ptr.cast::<*mut P>().add(i)
 }
 /// All processors, also those that are not in use at present.
 pub unsafe fn each_p() -> impl Iterator<Item = *mut P> {
-    (0..NALLP).map(|i| allp(i))
+    (0..rt_allp.cap as usize).map(|i| allp(i))
 }
 unsafe fn active_ps() -> impl Iterator<Item = *mut P> {
     (0..gomaxprocs() as usize).map(|i| allp(i))
@@ -202,14 +253,15 @@ unsafe fn status(pp: *const P) -> u32 {
 
 // ---- threads
 
-static mut ALLM: *mut M = null_mut();
+#[no_mangle]
+static mut rt_allm: *mut M = null_mut();
 static MAINSTARTED: AtomicBool = AtomicBool::new(false);
 static mut M0: *mut M = null_mut();
 static mut INIT_SIGMASK: libc::sigset_t = unsafe { std::mem::zeroed() };
 
 /// With `sched.lock` held or the world stopped.
 pub unsafe fn allm() -> *mut M {
-    ALLM
+    rt_allm
 }
 /// Number of threads, in use or waiting.
 unsafe fn mcount() -> i32 {
@@ -254,8 +306,8 @@ unsafe fn allocm(f: Option<unsafe extern "C" fn()>, id: i64) -> *mut M {
     (*mp).cheaprand64 = gc::random();
     lock(&sched().lock);
     (*mp).id = if id >= 0 { id } else { m_reserve_id() };
-    (*mp).alllink = ALLM;
-    ALLM = mp;
+    (*mp).alllink = rt_allm;
+    rt_allm = mp;
     unlock(&sched().lock);
     mp
 }
@@ -329,7 +381,7 @@ unsafe fn mexit(mp: *mut M) {
     libc::pthread_sigmask(libc::SIG_BLOCK, &all, null_mut());
     unminit(mp);
     lock(&sched().lock);
-    let mut link = addr_of_mut!(ALLM);
+    let mut link = addr_of_mut!(rt_allm);
     while *link != mp {
         link = addr_of_mut!((**link).alllink);
     }
@@ -532,6 +584,10 @@ unsafe fn handoffp(pp: *mut P) {
     if !runqempty(pp) || s.runq.size != 0 {
         return startm(pp, false, false);
     }
+    // If it has GC work, start it straight away.
+    if gc::blacken_enabled() && (hooks().should_schedule_worker)(pp) {
+        return startm(pp, false, false);
+    }
     // No local work. Is there somebody who looks for work, or an idle processor?
     if s.nmspinning.load(SeqCst) + s.npidle.load(SeqCst) == 0 && s.nmspinning.compare_exchange(0, 1, SeqCst, SeqCst).is_ok() {
         s.needspinning.store(0, SeqCst);
@@ -540,8 +596,12 @@ unsafe fn handoffp(pp: *mut P) {
     lock(&s.lock);
     if s.gcwaiting.load(SeqCst) {
         (*pp).status.store(Pgcstop, SeqCst);
+        (*pp).gc_stop_time = nanotime();
         stopped_one();
         return unlock(&s.lock);
+    }
+    if take_safe_point(pp) {
+        safe_point_reached(pp);
     }
     if !s.runq.empty() {
         unlock(&s.lock);
@@ -627,6 +687,7 @@ unsafe fn gcstopm() {
     let pp = releasep();
     lock(&sched().lock);
     (*pp).status.store(Pgcstop, SeqCst);
+    (*pp).gc_stop_time = nanotime();
     stopped_one();
     unlock(&sched().lock);
     stopm();
@@ -654,33 +715,47 @@ pub unsafe fn freezetheworld() {
     rt_usleep(1000);
 }
 
-/// On g0, with the semaphore worldsema held by the goroutine that called systemstack. Afterwards no
-/// goroutine runs Go code but that one, and all of them have saved where they are: in `sched`, or
-/// in `syscallsp` if that is not 0.
-pub unsafe fn stop_the_world_with_sema() {
+/// When the world began to stop and had stopped, and the processor time lost in between: the last fields
+/// of type worldStop.
+#[repr(C)]
+pub struct StopTimes {
+    start: i64,
+    finish: i64,
+    cpu: i64,
+}
+/// On g0, with the semaphore worldsema held by the goroutine that called systemstack, whose status
+/// is Gwaiting, so that others can scan its stack. Afterwards no goroutine runs Go code but that one,
+/// and all of them have saved where they are: in `sched`, or in `syscallsp` if that is not 0.
+#[no_mangle]
+pub unsafe extern "C" fn rt_stop_the_world_with_sema(times: *mut StopTimes) {
     let (mp, s) = (getm(), sched());
     if (*mp).locks > 0 {
         throw("stopTheWorld: holding locks");
     }
     lock(&s.lock);
+    let start = nanotime();
     s.stopwait = gomaxprocs();
     s.gcwaiting.store(true, SeqCst);
     preemptall();
     (*(*mp).p).status.store(Pgcstop, SeqCst);
+    (*(*mp).p).gc_stop_time = start;
     s.stopwait -= 1;
     for pp in active_ps() {
         if let Some(t) = SyscallingThread::block(pp) {
             t.release_p(Pgcstop);
+            (*pp).gc_stop_time = nanotime();
             s.stopwait -= 1;
             t.resume();
         }
     }
+    let now = nanotime();
     loop {
-        let pp = pidleget(1).0;
+        let pp = pidleget(now).0;
         if pp.is_null() {
             break;
         }
         (*pp).status.store(Pgcstop, SeqCst);
+        (*pp).gc_stop_time = nanotime();
         s.stopwait -= 1;
     }
     let wait = s.stopwait > 0;
@@ -691,18 +766,28 @@ pub unsafe fn stop_the_world_with_sema() {
         }
         noteclear(&s.stopnote);
     }
-    if s.stopwait != 0 || active_ps().any(|pp| status(pp) != Pgcstop) {
-        throw("stopTheWorld: not stopped");
-    }
+    let finish = nanotime();
     if FREEZING.load(SeqCst) {
         // Some other goroutine is ending the program.
         loop {
             libc::pause();
         }
     }
+    if s.stopwait != 0 || active_ps().any(|pp| status(pp) != Pgcstop) {
+        throw("stopTheWorld: not stopped");
+    }
+    let mut cpu = 0;
+    for pp in active_ps() {
+        if (*pp).gc_stop_time == 0 {
+            throw("stopTheWorld: broken CPU time accounting");
+        }
+        cpu += finish - std::mem::take(&mut (*pp).gc_stop_time);
+    }
+    *times = StopTimes { start, finish, cpu };
 }
-/// On g0.
-pub unsafe fn start_the_world_with_sema() {
+/// On g0. Returns `now`, or the time if that is 0.
+#[no_mangle]
+pub unsafe extern "C" fn rt_start_the_world_with_sema(now: i64) -> i64 {
     let (mp, s) = (getm(), sched());
     (*mp).locks += 1;
     if netpoll::inited() {
@@ -728,28 +813,113 @@ pub unsafe fn start_the_world_with_sema() {
             notewakeup(&(*mp).park);
         }
     }
+    // Capture start-the-world time before doing clean-up tasks.
+    let now = if now == 0 { nanotime() } else { now };
     // With excessive work in the local or global queues, another M is needed.
     wakep();
     releasem(mp);
+    now
 }
+
+// ---- safe points
+
+/// Calls the func value `f` for every P when that reaches a safe point. On g0, the user goroutine
+/// being in the status Gwaiting. Oracle: forEachPInternal.
+#[no_mangle]
+pub unsafe extern "C" fn rt_for_each_p(f: *const Code) {
+    let (mp, s) = (getm(), sched());
+    (*mp).locks += 1;
+    let me = (*mp).p;
+    lock(&s.lock);
+    if s.safe_point_wait != 0 {
+        throw("forEachP: sched.safePointWait != 0");
+    }
+    s.safe_point_wait = gomaxprocs() - 1;
+    s.safe_point_fn = f;
+    // Ask all Ps to run the safe point function.
+    active_ps().filter(|pp| *pp != me).for_each(|pp| (*pp).run_safe_point_fn.store(1, SeqCst));
+    preemptall();
+    // Any P entering Pidle or a system call from now on will observe run_safe_point_fn == 1 and will
+    // call the function when changing its status. Run it for all idle Ps, which stay so, as we hold
+    // sched.lock.
+    let mut pp = s.pidle.load(Relaxed);
+    while !pp.is_null() {
+        if take_safe_point(pp) {
+            rt_call2(f, pp.cast(), null_mut());
+            s.safe_point_wait -= 1;
+        }
+        pp = (*pp).link;
+    }
+    let wait = s.safe_point_wait > 0;
+    unlock(&s.lock);
+    rt_call2(f, me.cast(), null_mut());
+    // Force Ps currently in a system call into Pidle and hand them off to induce safe point function
+    // execution.
+    for pp in active_ps() {
+        if (*pp).run_safe_point_fn.load(SeqCst) != 1 {
+            continue;
+        }
+        if let Some(t) = SyscallingThread::block(pp) {
+            t.release_p(Pidle);
+            t.resume();
+            handoffp(pp);
+        }
+    }
+    if wait {
+        // Wait for 100us, then try to re-preempt in case of any races.
+        while !notetsleep(&s.safe_point_note, 100_000) {
+            preemptall();
+        }
+        noteclear(&s.safe_point_note);
+    }
+    if s.safe_point_wait != 0 {
+        throw("forEachP: not done");
+    }
+    if active_ps().any(|pp| (*pp).run_safe_point_fn.load(SeqCst) != 0) {
+        throw("forEachP: P did not run fn");
+    }
+    lock(&s.lock);
+    s.safe_point_fn = null();
+    unlock(&s.lock);
+    releasem(mp);
+}
+unsafe fn take_safe_point(pp: *mut P) -> bool {
+    (*pp).run_safe_point_fn.load(SeqCst) != 0 && (*pp).run_safe_point_fn.compare_exchange(1, 0, SeqCst, SeqCst).is_ok()
+}
+/// `sched.lock` is held.
+unsafe fn safe_point_reached(pp: *mut P) {
+    let s = sched();
+    rt_call2(s.safe_point_fn, pp.cast(), null_mut());
+    s.safe_point_wait -= 1;
+    if s.safe_point_wait == 0 {
+        notewakeup(&s.safe_point_note);
+    }
+}
+/// Runs the safe point function, if any, for the current P. Must be checked on any transition into
+/// Pidle or a system call, on g0. Oracle: runSafePointFn.
+unsafe fn run_safe_point_fn() {
+    let pp = (*getm()).p;
+    // Resolve the race between forEachP running the safe-point function on this P's behalf and this P
+    // running the safe-point function directly.
+    if !take_safe_point(pp) {
+        return;
+    }
+    let s = sched();
+    rt_call2(s.safe_point_fn, pp.cast(), null_mut());
+    lock(&s.lock);
+    s.safe_point_wait -= 1;
+    if s.safe_point_wait == 0 {
+        notewakeup(&s.safe_point_note);
+    }
+    unlock(&s.lock);
+}
+
 /// `sched.lock` is held.
 unsafe fn wake_sysmon() {
     if sched().sysmonwait.load(SeqCst) {
         sched().sysmonwait.store(false, SeqCst);
         notewakeup(&sched().sysmonnote);
     }
-}
-
-/// Runs `f` on g0 with the world stopped. The caller is a goroutine that holds worldsema.
-pub unsafe fn with_stopped_world(f: impl FnOnce()) {
-    let mp = getm();
-    (*mp).preemptoff = Str { ptr: c"stopTheWorld".as_ptr().cast(), len: 12 };
-    systemstack(|| {
-        stop_the_world_with_sema();
-        f();
-        start_the_world_with_sema();
-    });
-    (*getm()).preemptoff = Str { ptr: null(), len: 0 };
 }
 
 unsafe fn preemptall() -> bool {
@@ -770,6 +940,22 @@ unsafe fn preemptone(pp: *mut P) -> bool {
     }
     stack::request_remote(mp, gp);
     true
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_preemptone(pp: *mut P) -> bool {
+    preemptone(pp)
+}
+/// For suspendG, which has set the bit Gscan, so that `gp` runs on this M.
+#[no_mangle]
+pub unsafe extern "C" fn rt_preemptg(gp: *mut G) {
+    let mp = std::ptr::read_volatile(&(*gp).m);
+    if !mp.is_null() {
+        stack::request_remote(mp, gp);
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_reset_guard(gp: *mut G) {
+    (*gp).stackguard0 = stack::guard(gp);
 }
 /// Oracle: canPreemptM.
 pub unsafe fn can_preempt(mp: *const M) -> bool {
@@ -862,8 +1048,21 @@ unsafe fn find_runnable() -> (*mut G, bool) {
             gcstopm();
             continue;
         }
+        if (*pp).run_safe_point_fn.load(SeqCst) != 0 {
+            run_safe_point_fn();
+        }
         // `now` and `poll_until` are used later, see below.
         let (mut now, mut poll_until, _) = check_timers(pp, 0);
+
+        // Try to schedule a GC worker.
+        if gc::blacken_enabled() {
+            let gp = (hooks().find_gc_worker)(pp, now);
+            if !gp.is_null() {
+                // If about to schedule a not-normal goroutine, wake a P if there is one (tryWakeP).
+                wakep();
+                return (gp, false);
+            }
+        }
 
         // Look at the global queue once in a while for fairness. Otherwise two goroutines that
         // constantly respawn each other can occupy the local queue.
@@ -875,6 +1074,7 @@ unsafe fn find_runnable() -> (*mut G, bool) {
                 return (gp, false);
             }
         }
+        (hooks().wake_finalizers)();
         let (gp, inherit) = runqget(pp);
         if !gp.is_null() {
             return (gp, inherit);
@@ -916,10 +1116,20 @@ unsafe fn find_runnable() -> (*mut G, bool) {
             }
         }
 
+        // If we're in the GC mark phase, can safely scan and blacken objects, and have work to do, run
+        // idle-time marking rather than give up the P.
+        if gc::blacken_enabled() && (hooks().should_schedule_worker)(pp) {
+            let gp = (hooks().idle_worker)(pp);
+            if !gp.is_null() {
+                casgstatus(gp, Gwaiting, Grunnable);
+                return (gp, false);
+            }
+        }
+
         // There is nothing to do. Return the P, and then look again at everything.
         let n = gomaxprocs() as usize;
         lock(&s.lock);
-        if s.gcwaiting.load(SeqCst) {
+        if s.gcwaiting.load(SeqCst) || (*pp).run_safe_point_fn.load(SeqCst) != 0 {
             unlock(&s.lock);
             continue;
         }
@@ -969,6 +1179,24 @@ unsafe fn find_runnable() -> (*mut G, bool) {
                     become_spinning(mp);
                     continue 'top;
                 }
+            }
+            // Check again for idle-priority GC work. Oracle: checkIdleGCNoP.
+            if gc::blacken_enabled() && (hooks().need_idle_worker)() {
+                lock(&s.lock);
+                let (pp, now) = pidleget_spinning(0);
+                if !pp.is_null() {
+                    let gp = if gc::blacken_enabled() { (hooks().idle_worker)(pp) } else { null_mut() };
+                    if gp.is_null() {
+                        pidleput(pp, now);
+                    } else {
+                        unlock(&s.lock);
+                        acquirep(pp);
+                        become_spinning(mp);
+                        casgstatus(gp, Gwaiting, Grunnable);
+                        return (gp, false);
+                    }
+                }
+                unlock(&s.lock);
             }
             for id in (0..n).filter(|id| TIMERP_MASK.read(*id)) {
                 let w = wake_time(allp(id));
@@ -1161,6 +1389,8 @@ unsafe fn schedule() -> ! {
     init_random(mp);
     loop {
         let (gp, inherit_time) = find_runnable();
+        // Some other goroutine runs in place of the mark worker that procresize has assigned.
+        release_next_worker((*mp).p);
         // This thread is going to run a goroutine and is not spinning any more, so if there is
         // work, somebody else must look for it.
         if (*mp).spinning {
@@ -1169,6 +1399,17 @@ unsafe fn schedule() -> ! {
                 throw("resetspinning: negative nmspinning");
             }
             wakep();
+        }
+        if sched().disable_user && !(*gp).system {
+            // Scheduling of this goroutine is disabled. Put it on the list of pending runnable goroutines
+            // for when we re-enable user scheduling and look again.
+            lock(&sched().lock);
+            if sched().disable_user {
+                sched().disabled.push_back(gp);
+                unlock(&sched().lock);
+                continue;
+            }
+            unlock(&sched().lock);
         }
         if !(*gp).lockedm.is_null() {
             // Hands off its own P to the locked M, then blocks waiting for a new P.
@@ -1190,7 +1431,7 @@ pub unsafe extern "C" fn rt_rand_ready() {
 pub unsafe fn init_random(mp: *mut M) {
     if !(*mp).rand_init && RAND_READY.load(Acquire) {
         (*mp).rand_init = true;
-        (program().hooks.mrandinit)(mp);
+        (hooks().minit)(mp);
     }
 }
 
@@ -1267,6 +1508,71 @@ pub unsafe fn ready(gp: *mut G, next: bool) {
 pub unsafe extern "C" fn rt_goready(gp: *mut G) {
     ready(gp, true)
 }
+#[no_mangle]
+pub unsafe extern "C" fn rt_ready(gp: *mut G, next: bool) {
+    ready(gp, next)
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_injectglist(list: *mut GList) {
+    injectglist(&mut *list)
+}
+/// `sched.lock` is held. Empties the queue.
+#[no_mangle]
+pub unsafe extern "C" fn rt_globrunqputbatch(q: *mut GQueue) {
+    sched().runq.push_back_all(std::mem::replace(&mut *q, GQueue::new()));
+}
+/// Takes all goroutines from the queue of the current P.
+#[no_mangle]
+pub unsafe extern "C" fn rt_runqdrain(pp: *mut P, q: *mut GQueue) {
+    *q = GQueue::new();
+    loop {
+        let gp = runqget(pp).0;
+        if gp.is_null() {
+            return;
+        }
+        (*q).push_back(gp);
+    }
+}
+/// Enables or disables the scheduling of user goroutines. Does not stop those that are running.
+#[no_mangle]
+pub unsafe extern "C" fn rt_sched_enable_user(enable: bool) {
+    let s = sched();
+    lock(&s.lock);
+    if s.disable_user != enable {
+        return unlock(&s.lock);
+    }
+    s.disable_user = !enable;
+    if !enable {
+        return unlock(&s.lock);
+    }
+    let q = std::mem::replace(&mut s.disabled, GQueue::new());
+    let n = q.size;
+    s.runq.push_back_all(q);
+    unlock(&s.lock);
+    for _ in 0..n {
+        if s.npidle.load(SeqCst) == 0 {
+            break;
+        }
+        startm(null_mut(), false, false);
+    }
+}
+/// Is there work for the current P other than marking? Oracle: pollWork.
+#[no_mangle]
+pub unsafe extern "C" fn rt_pollwork() -> bool {
+    let s = sched();
+    if s.runq.size != 0 || !runqempty((*getm()).p) {
+        return true;
+    }
+    if netpoll::inited() && netpoll::any_waiters() && s.lastpoll.load(SeqCst) != 0 {
+        let (mut list, delta) = netpoll(0);
+        if !list.head.is_null() {
+            injectglist(&mut list);
+            netpoll::adjust_waiters(delta);
+            return true;
+        }
+    }
+    false
+}
 
 unsafe fn gosched_impl(gp: *mut G, preempted: bool) -> ! {
     let pp = (*(*gp).m).p;
@@ -1291,6 +1597,21 @@ unsafe extern "C" fn gosched_m(gp: *mut G) -> ! {
 pub unsafe extern "C" fn gopreempt_m(gp: *mut G) -> ! {
     gosched_impl(gp, true)
 }
+/// The goroutine stops for `suspendG`, whose caller makes it ready again.
+pub unsafe extern "C" fn preempt_park(gp: *mut G) -> ! {
+    // Transition from Grunning to Gscan|Gpreempted. We can't be in Grunning when we dropg, because then
+    // we'd be running without an M, but the moment we're in Gpreempted, something could claim this
+    // goroutine before we've fully cleaned it up.
+    while (*gp).atomicstatus.compare_exchange(Grunning, Gscan | Gpreempted, SeqCst, SeqCst).is_err() {
+        std::hint::spin_loop();
+    }
+    if !(*gp).bubble.is_null() {
+        (hooks().bubble_status)((*gp).bubble, gp, Grunning, Gpreempted);
+    }
+    dropg();
+    (*gp).atomicstatus.store(Gpreempted, SeqCst);
+    schedule()
+}
 unsafe extern "C" fn goyield_m(gp: *mut G) -> ! {
     let pp = (*(*gp).m).p;
     casgstatus(gp, Grunning, Grunnable);
@@ -1301,6 +1622,14 @@ unsafe extern "C" fn goyield_m(gp: *mut G) -> ! {
 #[no_mangle]
 pub unsafe extern "C" fn rt_gosched() {
     rt_mcall_fn(gosched_m);
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_is_system(gp: *const G) -> bool {
+    (*gp).system
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_procid(mp: *const M) -> u64 {
+    (*mp).procid as u64
 }
 /// Does the current goroutine, which belongs to the runtime, run a function of the program?
 #[no_mangle]
@@ -1327,6 +1656,10 @@ unsafe extern "C" fn goexit0(gp: *mut G) -> ! {
 pub unsafe extern "C" fn rt_gdestroy(gp: *mut G) {
     let mp = getm();
     casgstatus(gp, Grunning, Gdead);
+    add_scannable((*mp).p, gp, 0);
+    if gc::blacken_enabled() && (*gp).gc_assist_bytes > 0 {
+        (hooks().goroutine_ends)(gp);
+    }
     if (*gp).system {
         sched().ngsys.fetch_sub(1, SeqCst);
     }
@@ -1346,44 +1679,57 @@ pub unsafe extern "C" fn rt_gdestroy(gp: *mut G) {
         rt_mexit((*mp).base);
     }
 }
-/// Clears everything but what belongs to the structure for ever.
+/// Tells the pacer how much stack it has to expect of `gp`. The oracle counts the size of the stack, which is
+/// at least twice of what is in use. Here that is not known until the stack grows beyond
+/// `stack::INITIAL`, so until then it counts as `bytes`.
+pub unsafe fn add_scannable(pp: *mut P, gp: *mut G, bytes: usize) {
+    let old = std::mem::replace(&mut (*gp).scannable, bytes);
+    if old != bytes {
+        (hooks().add_scannable)(pp, bytes as i64 - old as i64);
+    }
+}
+/// The smallest stack of the oracle.
+const MIN_STACK: usize = 2048;
+/// Clears everything but what belongs to the structure for ever, and what others look at meanwhile: the
+/// status and `gcscandone`.
 unsafe fn reset(gp: *mut G) {
-    let keep = (Stack { ..std::ptr::read(&(*gp).stack) }, (*gp).stack_size, readgstatus(gp));
-    std::ptr::write_bytes(gp, 0, 1);
-    ((*gp).stack, (*gp).stack_size) = (keep.0, keep.1);
-    (*gp).atomicstatus.store(keep.2, SeqCst);
+    use std::mem::offset_of;
+    let stack_size = (*gp).stack_size;
+    let status = offset_of!(G, atomicstatus);
+    let scanned = offset_of!(G, gcscandone);
+    for (from, to) in [(offset_of!(G, stackguard0), status), (status + 4, scanned), (scanned + 1, size_of::<G>())] {
+        std::ptr::write_bytes(gp.cast::<u8>().add(from), 0, to - from);
+    }
+    (*gp).stack_size = stack_size;
 }
 
-/// Makes a system call on every thread, with the world stopped. `a` is the number, six arguments
+/// Makes a system call on every thread. The world is stopped. `a` is the number, six arguments
 /// and the result. Returns the errno of the first call, after which no other thread makes it.
 /// Port of syscall_runtime_doAllThreadsSyscall (os_linux.go).
 #[no_mangle]
 pub unsafe extern "C" fn rt_all_threads_syscall(a: *mut [usize; 8]) -> usize {
-    let mut errno = 0;
-    gc::stop_the_world(|| {
-        // No thread is being created while this is held, and those that exist get ready soon.
-        rt_before_exec();
-        lock(&sched().lock);
-        let others = || {
-            let mut mp = ALLM;
-            std::iter::from_fn(move || {
-                let r = mp;
-                if !r.is_null() {
-                    mp = (*r).alllink;
-                }
-                (!r.is_null()).then_some(r)
-            })
-            .filter(|mp| *mp != getm())
-        };
-        // Those that wait for the template thread do not exist yet.
-        let waiting = |mp: &*mut M| (*(*mp)).nextp.is_null() || !(**mp).guard.is_null();
-        while others().filter(waiting).any(|mp| std::ptr::read_volatile(&(*mp).guard).is_null() && !(*mp).isextra) {
-            rt_usleep(10);
-        }
-        errno = crate::signal::all_threads_syscall(a, others().filter(|mp| !(**mp).guard.is_null()));
-        unlock(&sched().lock);
-        rt_after_exec();
-    });
+    // No thread is being created while this is held, and those that exist get ready soon.
+    rt_before_exec();
+    lock(&sched().lock);
+    let others = || {
+        let mut mp = rt_allm;
+        std::iter::from_fn(move || {
+            let r = mp;
+            if !r.is_null() {
+                mp = (*r).alllink;
+            }
+            (!r.is_null()).then_some(r)
+        })
+        .filter(|mp| *mp != getm())
+    };
+    // Those that wait for the template thread do not exist yet.
+    let waiting = |mp: &*mut M| (*(*mp)).nextp.is_null() || !(**mp).guard.is_null();
+    while others().filter(waiting).any(|mp| std::ptr::read_volatile(&(*mp).guard).is_null() && !(*mp).isextra) {
+        rt_usleep(10);
+    }
+    let errno = crate::signal::all_threads_syscall(a, others().filter(|mp| !(**mp).guard.is_null()));
+    unlock(&sched().lock);
+    rt_after_exec();
     errno
 }
 
@@ -1395,7 +1741,8 @@ pub unsafe extern "C" fn rt_all_threads_syscall(a: *mut [usize; 8]) -> usize {
 /// scanned conservatively, and a goroutine that was made ready keeps the frames it blocked in until
 /// it runs. On a loaded machine that takes long, so what counts is the processor time of its
 /// thread. If there is too much work for that, the limit is the time that passes.
-pub unsafe fn settle() {
+#[no_mangle]
+pub unsafe extern "C" fn rt_settle() {
     const ENOUGH: i64 = 100_000;
     const LIMIT: i64 = 50_000_000;
     let used = |tid: i32| {
@@ -1455,6 +1802,9 @@ pub unsafe extern "C" fn reentersyscall(pc: usize, sp: usize, bp: usize) {
     (*mp).locks += 1;
     let pp = (*mp).p;
     (*mp).syscalltick = (*pp).syscalltick;
+    if (*pp).run_safe_point_fn.load(SeqCst) != 0 {
+        systemstack(|| run_safe_point_fn());
+    }
     (*mp).oldp = pp;
     ((*gp).syscallpc, (*gp).syscallbp) = (pc, bp);
     (*gp).syscallsp = sp;
@@ -1466,6 +1816,8 @@ pub unsafe extern "C" fn reentersyscall(pc: usize, sp: usize, bp: usize) {
             (*pp).m = null_mut();
             (*mp).p = null_mut();
             (*pp).status.store(Pgcstop, SeqCst);
+            s.ngsyscall_no_p.fetch_add(1, SeqCst); // We gave up our P voluntarily.
+            (*pp).gc_stop_time = nanotime();
             (*pp).syscalltick = (*pp).syscalltick.wrapping_add(1);
             stopped_one();
         }
@@ -1490,7 +1842,8 @@ pub unsafe extern "C" fn entersyscallblock(pc: usize, sp: usize, bp: usize) {
     ((*gp).syscallpc, (*gp).syscallbp) = (pc, bp);
     (*gp).syscallsp = sp;
     // In this order: the P of a thread in a system call can be taken away at any time.
-    handoffp(releasep());
+    sched().ngsyscall_no_p.fetch_add(1, SeqCst);
+    systemstack(|| handoffp(releasep()));
     casgstatus(gp, Grunning, Gsyscall);
     (*mp).locks -= 1;
 }
@@ -1511,10 +1864,13 @@ pub unsafe extern "C" fn rt_exitsyscall() {
     casgstatus(gp, Gsyscall, Grunning);
     let oldp = std::mem::replace(&mut (*mp).oldp, null_mut());
     if (*mp).p.is_null() {
-        let pp = exitsyscall_try_get_p(oldp);
-        if !pp.is_null() {
-            acquirep(pp);
-        }
+        sched().ngsyscall_no_p.fetch_sub(1, SeqCst);
+        systemstack(|| {
+            let pp = exitsyscall_try_get_p(oldp);
+            if !pp.is_null() {
+                acquirep(pp);
+            }
+        });
     }
     if !(*mp).p.is_null() {
         (*(*mp).p).syscalltick = (*(*mp).p).syscalltick.wrapping_add(1);
@@ -1614,6 +1970,7 @@ impl SyscallingThread {
         (*self.pp).m = null_mut();
         (*self.mp).p = null_mut();
         (*self.pp).status.store(state, SeqCst);
+        sched().ngsyscall_no_p.fetch_add(1, SeqCst);
         (*self.pp).syscalltick = (*self.pp).syscalltick.wrapping_add(1);
     }
     unsafe fn resume(&self) {
@@ -1633,6 +1990,8 @@ unsafe fn malg() -> *mut G {
     let gp = allg(i);
     stack::alloc(gp, i);
     (*gp).atomicstatus.store(Gdead, SeqCst);
+    *rt_allgs.ptr.cast::<*mut G>().add(i) = gp;
+    (*addr_of!(rt_allgs.len).cast::<AtomicI64>()).store(i as i64 + 1, Release);
     ALLGLEN.store(i + 1, Release);
     unlock(&ALLGLOCK);
     gp
@@ -1667,6 +2026,9 @@ unsafe fn newproc1(f: *const Code, callergp: *mut G, pc: usize, status: u32, rea
     let sp = (*gp).stack.hi - 32 - size_of::<Saved>();
     *(sp as *mut Saved) =
         Saved { r15: 0, r14: 0, r13: program().hooks.goexit as *const () as usize, r12: f as usize, rbx: 0, rbp: 0, pc: rt_gostart as *const () as usize + 1 };
+    // The stack of a new goroutine is not scanned in a collection that has begun, as all that it has is
+    // marked here.
+    gc::shade(f.cast());
     (*gp).sched.sp = sp;
     (*gp).parent_goid = (*callergp).goid;
     (*gp).gopc = pc;
@@ -1677,10 +2039,15 @@ unsafe fn newproc1(f: *const Code, callergp: *mut G, pc: usize, status: u32, rea
         sched().ngsys.fetch_add(1, SeqCst);
     } else {
         (*gp).bubble = (*callergp).bubble;
+        gc::shade((*gp).bubble);
         if !(*mp).curg.is_null() {
             (*gp).labels = (*(*mp).curg).labels;
+            gc::shade((*gp).labels);
         }
     }
+    add_scannable(pp, gp, MIN_STACK);
+    (*pp).goroutines_created += 1;
+    (*gp).tracking_seq = cheaprand(mp) as u8;
     const BATCH: u64 = 16;
     if (*pp).goidcache == (*pp).goidcacheend {
         (*pp).goidcache = sched().goidgen.fetch_add(BATCH, SeqCst) + 1;
@@ -1694,6 +2061,17 @@ unsafe fn newproc1(f: *const Code, callergp: *mut G, pc: usize, status: u32, rea
     releasem(mp);
     gp
 }
+/// rt_go_system, with its return address: the go statement in package runtime.
+pub unsafe extern "C" fn newproc_system(f: *const Code, pc: usize) {
+    let mp = getm();
+    (*mp).locks += 1;
+    let gp = newproc1(f, getg(), pc, Grunnable, 0, true);
+    runqput((*mp).p, gp, true);
+    if MAINSTARTED.load(Relaxed) {
+        wakep();
+    }
+    releasem(mp);
+}
 /// Creates a goroutine that is waiting (`parked`) or runnable, but in no queue.
 #[no_mangle]
 pub unsafe extern "C" fn rt_newproc1(f: *const Code, callergp: *mut G, pc: usize, parked: bool, reason: u8) -> *mut G {
@@ -1704,18 +2082,6 @@ pub unsafe extern "C" fn rt_newproc1(f: *const Code, callergp: *mut G, pc: usize
 pub unsafe extern "C" fn rt_runqput(gp: *mut G, next: bool) {
     runqput((*getm()).p, gp, next);
 }
-#[no_mangle]
-pub unsafe extern "C" fn rt_go_system(f: *const Code) {
-    let mp = getm();
-    (*mp).locks += 1;
-    let gp = newproc1(f, getg(), 0, Grunnable, 0, true);
-    runqput((*mp).p, gp, true);
-    if MAINSTARTED.load(Relaxed) {
-        wakep();
-    }
-    releasem(mp);
-}
-
 unsafe fn gfput(pp: *mut P, gp: *mut G) {
     stack::shrink(gp);
     let free = &mut (*pp).gfree;
@@ -1746,7 +2112,8 @@ unsafe fn gfget(pp: *mut P) -> *mut G {
 }
 /// After a collection: gives back stacks of dead goroutines, if there are many. Not all at once, as
 /// each takes a system call.
-pub unsafe fn free_stacks() {
+#[no_mangle]
+pub unsafe extern "C" fn rt_free_stacks() {
     const KEEP: i32 = 1000;
     const MAX: i32 = 4096;
     let s = sched();
@@ -1770,6 +2137,11 @@ pub unsafe fn free_stacks() {
     unlock(&s.gfree_lock);
 }
 
+/// The number of stacks that have memory.
+#[no_mangle]
+pub unsafe extern "C" fn rt_stacks() -> i64 {
+    allglen() as i64 - sched().gfree_clean.size as i64
+}
 /// Goroutines of the program, or all of them.
 pub unsafe fn gcount(system: bool) -> i32 {
     let s = sched();
@@ -1781,8 +2153,32 @@ pub unsafe fn gcount(system: bool) -> i32 {
     n.max(1)
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_gcount() -> i64 {
-    gcount(false) as i64
+pub unsafe extern "C" fn rt_gcount(system: bool) -> i64 {
+    gcount(system) as i64
+}
+/// Threads, and goroutines created, running, runnable, in system calls, and all of them. The numbers are
+/// approximate. Oracle: (*schedStatsAggregate).compute.
+#[no_mangle]
+pub unsafe extern "C" fn rt_sched_stats(out: *mut [u64; 6]) {
+    let s = sched();
+    lock(&s.lock);
+    let (mut created, mut running, mut runnable, mut syscalls) = (s.goroutines_created, 0, s.runq.size as u64, 0);
+    for pp in active_ps() {
+        created += (*pp).goroutines_created;
+        if status(pp) == Prunning {
+            if let Some(t) = SyscallingThread::block(pp) {
+                t.resume();
+                syscalls += 1;
+            } else {
+                running += 1;
+            }
+        }
+        runnable += (*pp).runqtail.load(SeqCst).wrapping_sub((*pp).runqhead.load(SeqCst)) as u64;
+        runnable += !(*pp).runnext.load(SeqCst).is_null() as u64;
+    }
+    syscalls += s.ngsyscall_no_p.load(SeqCst).max(0) as u64;
+    *out = [(mcount() - crate::cgo::extra_ms()) as u64, created, running, runnable, syscalls, gcount(true) as u64];
+    unlock(&s.lock);
 }
 /// Threads that have been created and not ended.
 #[no_mangle]
@@ -1806,18 +2202,24 @@ pub unsafe extern "C" fn rt_set_max_threads(n: i64) -> i64 {
 unsafe fn procresize(nprocs: i32) -> *mut P {
     let old = gomaxprocs();
     let now = nanotime();
-    lock(&ALLPLOCK);
-    for i in NALLP..nprocs as usize {
-        let pp: *mut P = Box::into_raw(Box::new(std::mem::zeroed()));
-        (*pp).mcache = gc::Cache::new();
-        *ALLP.add(i) = pp;
-        NALLP = i + 1;
+    let s = sched();
+    if s.procresizetime != 0 {
+        s.totaltime += old as i64 * (now - s.procresizetime);
     }
+    s.procresizetime = now;
+    lock(&ALLPLOCK);
+    for i in rt_allp.cap as usize..nprocs as usize {
+        let layout = std::alloc::Layout::new::<P>();
+        *rt_allp.ptr.cast::<*mut P>().add(i) = std::alloc::alloc_zeroed(layout).cast();
+        rt_allp.cap = i as i64 + 1;
+    }
+    unlock(&ALLPLOCK);
     for i in old..nprocs {
         let pp = allp(i as usize);
         (*pp).id = i;
         (*pp).status.store(Pgcstop, SeqCst);
         (*pp).sudogcache = Slice { ptr: addr_of_mut!((*pp).sudogbuf).cast(), len: 0, cap: 128 };
+        (hooks().proc_init)(pp, i);
         TIMERP_MASK.set(i);
         IDLEP_MASK.clear(i);
     }
@@ -1825,6 +2227,7 @@ unsafe fn procresize(nprocs: i32) -> *mut P {
     let mine = (*mp).p;
     if !mine.is_null() && (*mine).id < nprocs {
         (*mine).status.store(Prunning, SeqCst);
+        (hooks().acquirep)(mine);
     } else {
         // It is destroyed below; take the first one.
         if !mine.is_null() {
@@ -1839,9 +2242,12 @@ unsafe fn procresize(nprocs: i32) -> *mut P {
     for i in nprocs..old {
         destroy(allp(i as usize));
     }
-    GOMAXPROCS.store(nprocs, SeqCst);
+    lock(&ALLPLOCK);
+    rt_allp.len = nprocs as i64;
+    rt_gomaxprocs_now.store(nprocs, SeqCst);
     unlock(&ALLPLOCK);
     let mut runnable: *mut P = null_mut();
+    let mut idle: *mut P = null_mut();
     for i in (0..nprocs as usize).rev() {
         let pp = allp(i);
         if pp == (*mp).p {
@@ -1849,7 +2255,8 @@ unsafe fn procresize(nprocs: i32) -> *mut P {
         }
         (*pp).status.store(Pidle, SeqCst);
         if runqempty(pp) {
-            pidleput(pp, now);
+            (*pp).link = idle;
+            idle = pp;
             continue;
         }
         // Prefer the M that had it.
@@ -1861,7 +2268,23 @@ unsafe fn procresize(nprocs: i32) -> *mut P {
         (*pp).link = runnable;
         runnable = pp;
     }
+    // Assign GC workers to remaining idle Ps. This is one of the two places where they are scheduled, see
+    // procresize in the oracle.
+    while gc::blacken_enabled() && !idle.is_null() && (hooks().assign_gc_worker)(idle, now) {
+        let pp = idle;
+        idle = (*pp).link;
+        (*pp).m = mget();
+        (*pp).link = runnable;
+        runnable = pp;
+    }
+    // Any remaining Ps are truly idle.
+    while !idle.is_null() {
+        let pp = idle;
+        idle = (*pp).link;
+        pidleput(pp, now);
+    }
     StealOrder::reset(nprocs as u32);
+    (hooks().procs_resized)(old, nprocs, now);
     runnable
 }
 /// Its timers, goroutines and sudogs go elsewhere. The structure may be used again.
@@ -1892,7 +2315,8 @@ unsafe fn destroy(pp: *mut P) {
         sched().gfree.push(gp);
     }
     unlock(&sched().gfree_lock);
-    gc::flush(&mut (*pp).mcache);
+    (hooks().proc_destroy)(pp);
+    sched().goroutines_created += std::mem::take(&mut (*pp).goroutines_created);
     (*pp).status.store(Pdead, SeqCst);
 }
 
@@ -1906,6 +2330,13 @@ unsafe fn acquirep(pp: *mut P) {
     (*pp).m = mp;
     (*pp).status.store(Prunning, SeqCst);
     (*pp).oldm = mp;
+    (hooks().acquirep)(pp);
+}
+/// Gives back a mark worker that was assigned to `pp` but did not run.
+unsafe fn release_next_worker(pp: *mut P) {
+    if !(*pp).next_gc_worker.is_null() {
+        (hooks().release_next_worker)(pp);
+    }
 }
 unsafe fn releasep() -> *mut P {
     let mp = getm();
@@ -1913,6 +2344,7 @@ unsafe fn releasep() -> *mut P {
     if pp.is_null() || (*pp).m != mp || status(pp) != Prunning {
         throw("releasep: invalid p state");
     }
+    release_next_worker(pp);
     (*mp).p = null_mut();
     (*pp).m = null_mut();
     (*pp).status.store(Pidle, SeqCst);
@@ -1931,9 +2363,11 @@ unsafe fn pidleput(pp: *mut P, now: i64) -> i64 {
     (*pp).link = sched().pidle.load(Relaxed);
     sched().pidle.store(pp, SeqCst);
     sched().npidle.fetch_add(1, SeqCst);
-    if now == 0 { nanotime() } else { now }
+    let now = if now == 0 { nanotime() } else { now };
+    (hooks().proc_idle)(pp, now, true);
+    now
 }
-unsafe fn pidleget(now: i64) -> (*mut P, i64) {
+unsafe fn pidleget(mut now: i64) -> (*mut P, i64) {
     let pp = sched().pidle.load(Relaxed);
     if !pp.is_null() {
         // The timer may get work at any time now.
@@ -1941,6 +2375,10 @@ unsafe fn pidleget(now: i64) -> (*mut P, i64) {
         IDLEP_MASK.clear((*pp).id);
         sched().pidle.store((*pp).link, SeqCst);
         sched().npidle.fetch_sub(1, SeqCst);
+        if now == 0 {
+            now = nanotime();
+        }
+        (hooks().proc_idle)(pp, now, false);
     }
     (pp, now)
 }
@@ -2037,6 +2475,8 @@ unsafe fn checkdead() {
 // ---- the monitor
 
 const FORCE_PREEMPT_NS: i64 = 10_000_000;
+/// forcegcperiod of the Go part.
+const FORCE_GC_PERIOD: i64 = 2 * 60 * 1_000_000_000;
 
 /// Runs on an M without a P: polls the network, takes processors from threads in long system calls
 /// and preempts goroutines that run for a long time.
@@ -2064,7 +2504,7 @@ unsafe extern "C" fn sysmon() {
                 if next > now {
                     s.sysmonwait.store(true, SeqCst);
                     unlock(&s.lock);
-                    let sleep = (next - now).min(gc::FORCE_PERIOD / 2);
+                    let sleep = (next - now).min(FORCE_GC_PERIOD / 2);
                     let woken = notetsleep(&s.sysmonnote, sleep);
                     lock(&s.lock);
                     s.sysmonwait.store(false, SeqCst);
@@ -2101,7 +2541,7 @@ unsafe extern "C" fn sysmon() {
         } else {
             idle += 1;
         }
-        if gc::force_due(now) {
+        if (hooks().sysmon)(now) {
             wake_helper(&FORCEGC_G);
         }
         if tracing() > 0 && last_trace + tracing() <= now {
@@ -2224,7 +2664,7 @@ pub unsafe fn schedtrace(detailed: bool) {
             p.id, status(pp), p.schedtick, p.syscalltick, mid(p.m), queued(pp), p.gfree.size, p.timers.heap.len
         );
     }
-    let mut mp = ALLM;
+    let mut mp = rt_allm;
     while !mp.is_null() {
         let m = &*mp;
         let p = if m.p.is_null() { "nil".to_string() } else { (*m.p).id.to_string() };
@@ -2434,15 +2874,15 @@ extern "C" fn main_start() {
     unsafe {
         MAINSTARTED.store(true, SeqCst);
         newm(Some(sysmon), null_mut(), -1);
-        let (argc, argv) = crate::ARGS;
-        (program().hooks.main)(argc, argv, program().start)
+        (hooks().main)(program().start)
     }
 }
 
-/// Oracle: schedinit, rt0_go. The environment is read later, by rtMain.
+/// Oracle: schedinit, rt0_go. Most of it is in rtSchedinit.
 pub unsafe fn run_main() -> ! {
     ALLGS = gc::reserve(size_of::<G>() * stack::max()).cast();
-    ALLP = gc::reserve(MAX_PROCS * 8).cast();
+    rt_allgs = Slice { ptr: gc::reserve(8 * stack::max()).cast(), len: 0, cap: stack::max() as i64 };
+    rt_allp.ptr = gc::reserve(MAX_PROCS * 8).cast();
     let mp = allocm(None, -1);
     M0 = mp;
     libc::pthread_sigmask(libc::SIG_SETMASK, null(), addr_of_mut!(INIT_SIGMASK));
@@ -2450,9 +2890,11 @@ pub unsafe fn run_main() -> ! {
     set_g0_stack(mp);
     setg((*mp).g0);
     minit(mp);
+    let (argc, argv) = crate::ARGS;
+    let procs = (hooks().schedinit)(argc, argv);
     sched().lastpoll.store(nanotime(), SeqCst);
     lock(&sched().lock);
-    procresize((crate::os::rt_numcpu() as i32).min(MAX_PROCS as i32));
+    procresize(procs.min(MAX_PROCS as i32));
     unlock(&sched().lock);
     static MAIN: extern "C" fn() = main_start;
     newproc(addr_of!(MAIN).cast(), 0);
@@ -2494,13 +2936,16 @@ pub unsafe extern "C" fn rt_lock_thread(on: bool) {
     let mp = (*gp).m;
     ((*mp).lockedg, (*gp).lockedm) = if on { (gp, mp) } else { (null_mut(), null_mut()) };
 }
-/// Changes GOMAXPROCS. `custom` if the user wants so, which keeps it from being adapted.
+/// Changes GOMAXPROCS when the world, which is stopped, starts again. `custom` if the user wants so,
+/// which keeps it from being adapted.
 #[no_mangle]
-pub unsafe extern "C" fn rt_procresize(n: i64, custom: bool) {
-    gc::stop_the_world(|| {
-        NEWPROCS = n.min(MAX_PROCS as i64) as i32;
-        sched().custom_gomaxprocs = custom;
-    });
+pub unsafe extern "C" fn rt_set_newprocs(n: i64, custom: bool) {
+    NEWPROCS = n.min(MAX_PROCS as i64) as i32;
+    sched().custom_gomaxprocs = custom;
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_set_custom_gomaxprocs(custom: bool) {
+    sched().custom_gomaxprocs = custom;
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_gomaxprocs() -> i64 {
@@ -2596,9 +3041,9 @@ mod tests {
     }
     #[test]
     fn steal_order_visits_all() {
-        let old = GOMAXPROCS.load(SeqCst);
+        let old = rt_gomaxprocs_now.load(SeqCst);
         for procs in 1..=64 {
-            GOMAXPROCS.store(procs, SeqCst);
+            rt_gomaxprocs_now.store(procs, SeqCst);
             unsafe { StealOrder::reset(procs as u32) };
             for start in 0..2 * procs as u32 * procs as u32 {
                 let mut order = unsafe { StealOrder::start(start) };
@@ -2609,6 +3054,6 @@ mod tests {
                 assert_eq!(seen.iter().filter(|s| **s).count(), procs as usize);
             }
         }
-        GOMAXPROCS.store(old, SeqCst);
+        rt_gomaxprocs_now.store(old, SeqCst);
     }
 }

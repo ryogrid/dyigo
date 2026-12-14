@@ -36,6 +36,7 @@ func buildTestProg(t *testing.T, binary string, flags ...string) (string, error)
 		testprog.target[name] = target
 		exe := filepath.Join(testprog.dir, name+".exe")
 		src := filepath.Join(testprog.dir, name)
+		os.RemoveAll(src)
 		if err := os.CopyFS(src, os.DirFS("testdata/"+binary)); err != nil {
 			t.Fatal(err)
 		}
@@ -60,6 +61,9 @@ func TestSchedLocalQueueSteal(t *testing.T) { t.Skip("a test of crates/rt") }
 func TestSchedLocalQueueEmpty(t *testing.T) { t.Skip("a test of crates/rt") }
 func TestStealOrder(t *testing.T)           { t.Skip("a test of crates/rt") }
 
+// Loops until the profile has contention of locks of the runtime, which is not recorded.
+func TestRuntimeLockMetricsAndProfile(t *testing.T) { t.Skip("dyigo: no profile of locks of the runtime") }
+
 // From test files that are not used.
 
 var flagQuick = flag.Bool("quick", false, "skip slow tests, for a smoke test")
@@ -81,3 +85,5 @@ func growStackIter(p *int, n int) {
 	growStackIter(p, n-1)
 	*p += int(x[0])
 }
+
+var sink uint64

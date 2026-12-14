@@ -275,12 +275,31 @@ impl Types {
         }
         (offs, off.next_multiple_of(align), align)
     }
+    /// Contains such a type pointers to the heap? Pointers to types that are not in the heap do not count.
+    /// Oracle: (*types.Type).HasPointers.
     pub fn has_pointers(&self, t: Ty) -> bool {
         match self.ukind(t) {
             Kind::Basic(b) => matches!(b, Basic::String | Basic::UnsafePointer),
+            Kind::Pointer(e) => !self.not_in_heap(*e),
             Kind::Array(n, e) => *n > 0 && self.has_pointers(*e),
             Kind::Struct(f) => f.iter().any(|f| self.has_pointers(f.ty)),
             _ => true,
+        }
+    }
+
+    /// Is it internal/runtime/sys.NotInHeap, or does it contain that? Only the runtime has such types, and
+    /// they are named. Oracle: (*types.Type).NotInHeap.
+    pub fn not_in_heap(&self, t: Ty) -> bool {
+        let Some(n) = self.as_named(t) else {
+            return matches!(self.kind(t), Kind::Array(_, e) if self.not_in_heap(*e));
+        };
+        if n.pkg != "runtime" && !n.pkg.starts_with("internal/runtime/") {
+            return false;
+        }
+        n.name == "sys.NotInHeap" || match self.ukind(t) {
+            Kind::Struct(f) => f.iter().any(|f| self.not_in_heap(f.ty)),
+            Kind::Array(_, e) => self.not_in_heap(*e),
+            _ => false,
         }
     }
 

@@ -119,6 +119,13 @@ fn refers(body: &[Stmt], f: FuncId) -> bool {
     found
 }
 
+/// The loops of other functions are preempted, those of `//go:nosplit` functions must not be.
+fn has_loop(body: &[Stmt]) -> bool {
+    let mut found = false;
+    walk(body, &mut |s| found |= matches!(s, Stmt::Loop { .. } | Stmt::Goto(_)));
+    found
+}
+
 struct Inliner<'a> {
     p: &'a mut Program,
     funcs: Vec<Func>,
@@ -153,7 +160,7 @@ impl Inliner<'_> {
     /// The cost of a function, unless it cannot be inlined.
     fn inlinable(&self, f: FuncId) -> Option<i32> {
         let x = &self.funcs[f as usize];
-        if x.external || x.noinline || x.nosplit || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
+        if x.external || x.noinline || x.nosplit && has_loop(&x.body) || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
             return None;
         }
         let mut c = Cost { i: self, params: x.params.clone(), total: 0, possible: true };

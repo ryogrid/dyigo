@@ -106,12 +106,8 @@ impl Emit {
                 for (i, (t, off)) in sig.results.iter().zip(&results).enumerate() {
                     let v = if sig.results.len() == 1 { r.clone() } else { self.extract(&ret, &r, i) };
                     let p = self.offset(&base, *off);
-                    if self.big(*t) && !self.by_address(*t) {
-                        let ll = self.llty(*t);
-                        self.emit(&format!("store {ll} {v}, ptr {p}, align 8"));
-                    } else {
-                        self.store(*t, &v, &p);
-                    }
+                    let v = self.from_first_class(*t, &v);
+                    self.store(*t, &v, &p);
                 }
             }
             self.term("ret void");
@@ -125,7 +121,8 @@ impl Emit {
         self.begin();
         let (params, results, size) = self.frame_layout(sig);
         let frame = if size > 1 << 20 {
-            self.val(&format!("call ptr @rt_alloc(i64 {size}, i8 zeroext 0)"))
+            let words = self.p.types.mk(Kind::Array((size / 8) as i64, Basic::UnsafePointer.ty()));
+            self.new_object(words)
         } else {
             let f = self.alloca_ll(&format!("[{size} x i8]"), 8);
             self.emit(&format!("call void @llvm.memset.p0.i64(ptr {f}, i8 0, i64 {size}, i1 false)"));

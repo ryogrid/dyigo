@@ -40,7 +40,10 @@ func syscall_runtime_doAllThreadsSyscall(trap, a1, a2, a3, a4, a5, a6 uintptr) (
 		panic("doAllThreadsSyscall not supported with cgo enabled")
 	}
 	args := [...]uintptr{trap, a1, a2, a3, a4, a5, a6, 0}
-	if n := rt_all_threads_syscall(&args); n != 0 {
+	stw := stopTheWorldGC(stwAllThreadsSyscall)
+	n := rt_all_threads_syscall(&args)
+	startTheWorldGC(stw)
+	if n != 0 {
 		return ^uintptr(0), 0, n
 	}
 	return args[7], 0, 0
@@ -48,13 +51,6 @@ func syscall_runtime_doAllThreadsSyscall(trap, a1, a2, a3, a4, a5, a6 uintptr) (
 
 //go:linkname rt_all_threads_syscall rt_all_threads_syscall
 func rt_all_threads_syscall(args *[8]uintptr) (errno uintptr)
-
-//go:linkname runtime_debug_WriteHeapDump runtime/debug.WriteHeapDump
-func runtime_debug_WriteHeapDump(fd uintptr) {
-	throw("runtime/debug.WriteHeapDump is not implemented")
-}
-
-func inUserArenaChunk(p uintptr) bool { return false }
 
 //go:linkname secret_count runtime/secret.count
 func secret_count() int32 { return 0 }

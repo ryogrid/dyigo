@@ -52,9 +52,19 @@ pub(crate) struct Inline {
     pub outer: usize,
 }
 
+/// The number of the metadata for a branch that is hardly ever taken.
+pub const UNLIKELY: usize = 9;
+
 /// Functions per module; larger packages are split by file, so that most of
 /// their modules are the same for programs that use different parts of them.
 const MAX_FUNCS: usize = 300;
+/// Files of package runtime that form one module: the allocator, its callers and what they call often, so
+/// that it is inlined.
+const MEMORY: [&str; 24] = [
+    "malloc.go", "malloc_generated.go", "malloc_tables_generated.go", "mcache.go", "mcentral.go", "mbitmap.go", "mheap.go", "mwbbuf.go",
+    "mbarrier.go", "msize.go", "mgc.go", "mgcmark.go", "mgcmark_greenteagc.go", "mgcwork.go", "mgcsweep.go", "mfixalloc.go", "slice.go",
+    "string.go", "iface.go", "runtime1.go", "stubs.go", "lockrank_off.go", "gc_dyigo.go", "type.go",
+];
 const DATALAYOUT: &str = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
 /// Stands for the debug information of the function in its text.
@@ -155,7 +165,11 @@ impl Emit {
                 let n = self.unit_sizes[&unit].div_ceil(MAX_FUNCS) as u128;
                 // Generated files can be huge.
                 let by = if file_sizes[file.as_str()] > 2 * MAX_FUNCS { k } else { file };
-                write!(unit, ".{}", crate::hash128(by.as_bytes()) % n).unwrap();
+                if unit == "runtime" && MEMORY.contains(&file.rsplit('/').next().unwrap()) {
+                    unit += ".memory";
+                } else {
+                    write!(unit, ".{}", crate::hash128(by.as_bytes()) % n).unwrap();
+                }
             }
             units.entry(unit).or_default().push((k, d));
         }
@@ -306,7 +320,7 @@ impl Modules {
                 "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
                  !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
                  emissionKind: FullDebug, nameTableKind: None)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
-                 !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
+                 !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n!{UNLIKELY} = !{{!\"branch_weights\", i32 1, i32 100000}}\n{meta}"
             )
             .unwrap();
         }

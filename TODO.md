@@ -186,8 +186,6 @@ Runs in parallel with M5. Part 1 (escape analysis, allocation, speed) is done as
 
 Open items of part 1, with the places they belong to:
 
-- [ ] Allocation is the largest cost left (`tree`, `list`): `alloc_raw` in `crates/rt/src/gc.rs`. Then
-      `sync.Pool` (`rt_proc_pin`) and large objects, which always get fresh pages (`RepeatLarge`)
 - [ ] Optimisations that gc leaves out: nothing has been tried yet of a larger inlining budget
       (`MAX_COST` in `crates/inline`), other pass pipelines or processor features (`crates/llvm`),
       link-time optimisation, profiles
@@ -255,12 +253,8 @@ resident and 3.9 GiB of page tables (gc: 2.6 GiB), 9.7 s to start them (gc: 1.7 
 - [ ] First use of a stack: 20000 goroutines that block take 60 to 110 ms the first time, 15 to 40 ms later
       (gc: 9 to 14 ms) (`stack.rs`, `free_stacks` in `proc.rs`)
 - [ ] Data races on plain LLVM accesses, R4 (`Emit::load` and `Emit::store` in `crates/emit/src/lib.rs`)
-- [ ] CPU, memory, block and mutex profiles; execution tracer; `faketime` (`overlay/runtime/mprof.go`,
-      `trace.go`). The setters of the block and mutex profiles are accepted without effect
-- [ ] `systemstack` and `mcall` have no `//go:noescape` yet, so closures for them are allocated
-      (`overlay/runtime/rt.go`)
+- [ ] CPU profiles; execution tracer; `faketime` (`overlay/runtime/mprof_dyigo.go`, `trace.go`)
 - [ ] A conservative scan can keep garbage: see the list of causes in design/04
-- [ ] Marking uses one thread (M6)
 
 ## G1 goopg compiles and runs
 
@@ -275,17 +269,49 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 
 ## M6 GC port
 
-A port of the official allocator and collector with, in principle, **the same logic**: size
-classes, spans, pacer, assists, sweeping, scavenger and their constants are taken over.
-No tuning for goopg or any other program; TPC-H only checks the result. Deviations are
-allowed where conservative stacks or LLVM force them, and are listed in design/04.
+**State at the merge into master (2026-12-14, 20:50).** Merged at the user's request before all checks were
+done; they follow, and this paragraph is to be replaced by their results.
 
-- [ ] Size classes, mheap, mcentral, mcache, heap bitmaps
-- [ ] Write barriers on every path
-- [ ] Concurrent mark, assists, pacer
-- [ ] Background sweep, scavenger, `GOMEMLIMIT`
-- [ ] Green Tea
-- [ ] Runtime GC tests
+| Check | On | Result |
+|---|---|---|
+| Builds, sample programs, `tests/bench/mix.go` | merged tree | runs |
+| 3000 starts of a small program | merged tree | no crash (before `860fdcf` about 1 % crashed: "grew heap, but no adequate free space found") |
+| 1018 `run` tests with a collection at every allocation, `gccheckmark`, `clobberfree` | branch, `ec0bea1` | all pass |
+| `test/` ratchet | branch, `ec0bea1` | one regression: `rangegen.go` (compile time) |
+| `test/` ratchet, unit tests, library tests, types2 data | merged tree | **not finished** |
+| Loops with GOMAXPROCS 1 to 16 under load | branch | **not finished** |
+| goopg: build, TPC-H results and times | merged tree | **not finished** |
+
+Known: the first figures of TPC-H (Q1, Q3, Q6 only, on a loaded machine) were 1.19 of gc's time with M6 against
+0.89 with the collector of M5. Not understood yet.
+
+
+The allocator and the collector are the oracle's own files, compiled; see [design/04](design/04-runtime.md), "Allocator and
+collector", for the decision, the deviations and the checks. No tuning for goopg or any other program; TPC-H only
+checks the result.
+
+- [x] Size classes, mheap, mcentral, mcache, heap bitmaps
+- [x] Write barriers on every path, and a test for each (`tests/gc`)
+- [x] Concurrent mark, assists, pacer
+- [x] Background sweep, scavenger, `GOMEMLIMIT`, metrics, `gctrace`
+- [x] Green Tea
+- [x] Finalizers, cleanups, weak pointers, memory, block and mutex profiles, heap dumps
+- [x] Runtime GC tests
+
+Open items:
+
+- [ ] Risk R1: addresses behind the end of an object in code without loops (`crates/llvm/src/keep.rs`). `tests/gc/ends.go`
+      also passes without that pass: no program is known that fails without it
+- [ ] Tests that fail because stacks are scanned conservatively: `fixedbugs/issue32477.go`, `fixedbugs/issue46725.go`,
+      `TestUserArenaClearsPointerBits`, `TestPhysicalMemoryUtilization`, parts of `TestGoroutineLeakProfile`
+- [ ] `print` ignores `g.writebuf`, so `hexdump_test.go` is not in the list
+- [ ] The kernels of `internal/runtime/gc/scan` for AVX-512
+- [ ] `rangegen.go` exceeds the time limit on this branch, whose base lacks the limit for inlining of commit c41ddb5; with
+      master merged it compiles as fast as there
+- [ ] Frames of inlined calls have large virtual addresses, which makes heap profiles in text form differ from gc's in
+      offsets and columns (`TestMemoryProfiler` of runtime/pprof; counts, sizes and lines are right)
+- [ ] No profile of contention of the runtime's own locks (`TestRuntimeLockMetricsAndProfile` is skipped)
+- [ ] `freeStackSpans` returns up to 4096 stacks at the end of a cycle, which takes some milliseconds of one thread
 
 ## M7 cgo and tools
 

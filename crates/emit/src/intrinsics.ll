@@ -196,23 +196,6 @@ define ptr @"sync/atomic.LoadPointer"(ptr nest %c, ptr %p) {
   ret ptr %v
 }
 
-define void @"sync/atomic.StorePointer"(ptr nest %c, ptr %p, ptr %v) {
-  store atomic volatile ptr %v, ptr %p seq_cst, align 8
-  ret void
-}
-
-define ptr @"sync/atomic.SwapPointer"(ptr nest %c, ptr %p, ptr %v) {
-  %o = atomicrmw volatile xchg ptr %p, ptr %v seq_cst
-  ret ptr %o
-}
-
-define i8 @"sync/atomic.CompareAndSwapPointer"(ptr nest %c, ptr %p, ptr %o, ptr %n) {
-  %r = cmpxchg volatile ptr %p, ptr %o, ptr %n seq_cst seq_cst
-  %k = extractvalue {ptr, i1} %r, 1
-  %b = zext i1 %k to i8
-  ret i8 %b
-}
-
 define i32 @"internal/runtime/atomic.Load"(ptr nest %c, ptr %p) {
   %v = load atomic volatile i32, ptr %p seq_cst, align 4
   ret i32 %v
@@ -581,10 +564,14 @@ define i64 @"internal/runtime/sys.GetCallerPC"(ptr nest %c) {
 }
 
 define void @"internal/runtime/sys.Prefetch"(ptr nest %c, i64 %p) {
+  %q = inttoptr i64 %p to ptr
+  call void @llvm.prefetch.p0(ptr %q, i32 0, i32 3, i32 1)
   ret void
 }
 
 define void @"internal/runtime/sys.PrefetchStreamed"(ptr nest %c, i64 %p) {
+  %q = inttoptr i64 %p to ptr
+  call void @llvm.prefetch.p0(ptr %q, i32 0, i32 0, i32 1)
   ret void
 }
 
@@ -640,4 +627,67 @@ define void @"runtime.entersyscall"(ptr nest %c) {
 define void @"runtime.entersyscallblock"(ptr nest %c) {
   call void @rt_entersyscallblock()
   ret void
+}
+
+; Keeps stores in front of it from being moved behind later ones. The processor keeps them in order.
+define void @"runtime.publicationBarrier"(ptr nest %c) {
+  fence release
+  ret void
+}
+
+; As for math/bits.
+define i64 @"internal/runtime/sys.TrailingZeros64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.cttz.i64(i64 %x, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros32"(ptr nest %c, i32 %x) {
+  %r = call i32 @llvm.cttz.i32(i32 %x, i1 false)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.cttz.i8(i8 %x, i1 false)
+  %z = zext i8 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.LeadingZeros64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.LeadingZeros8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.ctlz.i8(i8 %x, i1 false)
+  %z = zext i8 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.OnesCount64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctpop.i64(i64 %x)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.Len64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)
+  %n = sub i64 64, %r
+  ret i64 %n
+}
+
+define i64 @"internal/runtime/sys.Len8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.ctlz.i8(i8 %x, i1 false)
+  %n = sub i8 8, %r
+  %z = zext i8 %n to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.Bswap64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.bswap.i64(i64 %x)
+  ret i64 %r
+}
+
+define i32 @"internal/runtime/sys.Bswap32"(ptr nest %c, i32 %x) {
+  %r = call i32 @llvm.bswap.i32(i32 %x)
+  ret i32 %r
 }

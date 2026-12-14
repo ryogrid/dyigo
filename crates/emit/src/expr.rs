@@ -79,7 +79,7 @@ impl Emit {
             ExprKind::AndAnd(a, b) | ExprKind::OrOr(a, b) => {
                 let and = matches!(e.kind, ExprKind::AndAnd(..));
                 let a = self.cond(a);
-                let from = self.f.block.clone();
+                let from = self.here();
                 let (rhs, done) = (self.new_label("rhs"), self.new_label("done"));
                 if and {
                     self.cond_br(&a, &rhs, &done);
@@ -88,7 +88,7 @@ impl Emit {
                 }
                 self.label(&rhs);
                 let b = self.cond(b);
-                let b_block = self.f.block.clone();
+                let b_block = self.here();
                 self.label(&done);
                 self.val(&format!("phi i1 [{}, %{from}], [{b}, %{b_block}]", !and))
             }
@@ -147,7 +147,11 @@ impl Emit {
             ExprKind::Func(f) => self.static_closure(*f),
             ExprKind::Closure(f) => self.make_closure(*f, e.mem),
             ExprKind::CodePtr(x) => {
-                let f = self.expr(x);
+                let mut f = self.expr(x);
+                // Func values are pointers, so an interface holds them directly.
+                if self.p.types.is_interface(x.ty) {
+                    f = self.extract("{ptr, ptr}", &f, 1);
+                }
                 let code = self.val(&format!("load ptr, ptr {f}"));
                 self.val(&format!("ptrtoint ptr {code} to i64"))
             }
@@ -183,10 +187,15 @@ impl Emit {
                     vals.push(self.parts(t, &v));
                 }
                 let buf = self.buffer(e.mem, 32);
-                if let [(p, n), (q, m)] = &vals[..] {
-                    return self.val(&format!("call {{ptr, i64}} @rt_concat(ptr {buf}, ptr {p}, i64 {n}, ptr {q}, i64 {m})"));
-                }
                 let k = vals.len();
+                if k <= 5 {
+                    let mut args = String::new();
+                    for (p, n) in &vals {
+                        let v = self.aggregate("{ptr, i64}", &[("ptr", p), ("i64", n)]);
+                        args += &format!(", {{ptr, i64}} {v}");
+                    }
+                    return self.val(&format!("call {{ptr, i64}} @\"runtime.concatstring{k}\"(ptr nest null, ptr {buf}{args})"));
+                }
                 let arr = self.alloca_ll(&format!("[{k} x {{ptr, i64}}]"), 8);
                 for (i, (p, n)) in vals.iter().enumerate() {
                     let a = self.offset(&arr, 16 * i as u64);
@@ -194,7 +203,9 @@ impl Emit {
                     let a = self.offset(&arr, 16 * i as u64 + 8);
                     self.emit(&format!("store i64 {n}, ptr {a}"));
                 }
-                self.val(&format!("call {{ptr, i64}} @rt_concat_n(ptr {buf}, ptr {arr}, i64 {k})"))
+                let k = k.to_string();
+                let v = self.aggregate(SLICE, &[("ptr", &arr), ("i64", &k), ("i64", &k)]);
+                self.val(&format!("call {{ptr, i64}} @\"runtime.concatstrings\"(ptr nest null, ptr {buf}, {SLICE} {v})"))
             }
             ExprKind::Convert(x) => {
                 let v = self.expr(x);
@@ -305,7 +316,7 @@ impl Emit {
         // The count is the first word of the map.
         let (l, d) = (self.new_label("len"), self.new_label("done"));
         let c = self.val(&format!("icmp eq ptr {v}, null"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&c, &d, &l);
         self.label(&l);
         let n = self.val(&format!("load i64, ptr {v}"));
@@ -356,7 +367,9 @@ impl Emit {
                 let c = self.val(&format!("icmp uge i64 {i}, {n}"));
                 self.check(&c, &format!("@rt_panic_index(ptr nest null, i64 {i}, i64 {n}, i8 zeroext {})", signed as u8));
                 let ll = self.llty(e.ty);
-                self.val(&format!("getelementptr {ll}, ptr {p}, i64 {i}"))
+                let a = self.val(&format!("getelementptr {ll}, ptr {p}, i64 {i}"));
+                self.derive(&p, &a);
+                a
             }
             _ => {
                 let v = self.expr(e);
@@ -447,14 +460,14 @@ impl Emit {
         self.aggregate(SLICE, &[("ptr", &q), ("i64", &newlen), ("i64", &newcap)])
     }
 
-    /// Stores a value into zeroed memory, building aggregates in place.
+    /// Stores a value into new, zeroed memory, building aggregates in place.
     fn fill(&mut self, p: &str, e: &Expr) {
         match &e.kind {
             ExprKind::Zero => {}
             ExprKind::Aggregate(parts) => self.fill_parts(p, e.ty, parts),
             _ => {
                 let v = self.expr(e);
-                self.store(e.ty, &v, p);
+                self.store_new(e.ty, &v, p);
             }
         }
     }
@@ -483,7 +496,7 @@ impl Emit {
         }
         let (a, b) = (self.new_label("itab"), self.new_label("type"));
         let c = self.val(&format!("icmp eq ptr {w}, null"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&c, &b, &a);
         self.label(&a);
         let t = self.offset(&w, 8);
@@ -546,23 +559,20 @@ impl Emit {
         let pointers = self.p.types.has_pointers(t);
         match self.p.types.ukind(t) {
             Kind::Basic(Basic::String) => {
-                let (p, n) = self.parts(t, v);
-                self.val(&format!("call ptr @rt_conv_string(ptr {p}, i64 {n})"))
+                self.val(&format!("call ptr @\"runtime.convTstring\"(ptr nest null, {{ptr, i64}} {v})"))
             }
             Kind::Slice(_) => {
-                let (p, n) = self.parts(t, v);
-                let c = self.extract(SLICE, v, 2);
-                self.val(&format!("call ptr @rt_conv_slice(ptr {p}, i64 {n}, i64 {c})"))
+                self.val(&format!("call ptr @\"runtime.convTslice\"(ptr nest null, {SLICE} {v})"))
             }
             _ if !pointers && size == align && size <= 8 => {
                 let bits = size * 8;
                 let p = self.spill(t, v);
                 let i = self.val(&format!("load i{bits}, ptr {p}, align {align}"));
-                self.val(&format!("call ptr @rt_conv{bits}(i{bits}{} {i})", if bits == 16 { " zeroext" } else { "" }))
+                self.val(&format!("call ptr @\"runtime.convT{bits}\"(ptr nest null, i{bits} {i})"))
             }
             _ => {
                 let p = self.new_object(t);
-                self.store(t, v, &p);
+                self.store_new(t, v, &p);
                 p
             }
         }
@@ -718,7 +728,7 @@ impl Emit {
             let (d1, d2) = (self.parts(t, a).1, self.parts(t, b).1);
             let (l, d) = (self.new_label("cmp"), self.new_label("done"));
             let same = self.val(&format!("icmp eq ptr {w1}, {w2}"));
-            let from = self.f.block.clone();
+            let from = self.here();
             self.cond_br(&same, &l, &d);
             self.label(&l);
             let r = self.val(&format!("call i8 @rt_iface_eq(ptr {w1}, ptr {d1}, ptr {w2}, ptr {d2})"));
@@ -732,7 +742,7 @@ impl Emit {
             if eq {
                 let same = self.val(&format!("icmp eq i64 {n}, {m}"));
                 let (l, d) = (self.new_label("cmp"), self.new_label("done"));
-                let from = self.f.block.clone();
+                let from = self.here();
                 self.cond_br(&same, &l, &d);
                 self.label(&l);
                 let r = self.val(&format!("call i32 @memcmp(ptr {p}, ptr {q}, i64 {m})"));
@@ -787,12 +797,12 @@ impl Emit {
         let rt = self.rtype(t);
         let same = self.val(&format!("icmp eq ptr {w}, {rt}"));
         let (l, done) = (self.new_label("cmp"), self.new_label("done"));
-        let from = self.f.block.clone();
+        let from = self.here();
         self.cond_br(&same, &l, &done);
         self.label(&l);
         let u = self.unpack(&d, &w, t);
         let r = self.compare(CmpOp::Eq, &u, c, t);
-        let to = self.f.block.clone();
+        let to = self.here();
         self.label(&done);
         let r = self.val(&format!("phi i1 [false, %{from}], [{r}, %{to}]"));
         if op == CmpOp::Ne { self.val(&format!("xor i1 {r}, true")) } else { r }
@@ -851,7 +861,7 @@ impl Emit {
             self.cond_br(&c, &next, &no);
             self.label(&next);
         }
-        let from = self.f.block.clone();
+        let from = self.here();
         self.br(&done);
         self.label(&no);
         self.label(&done);
@@ -885,24 +895,26 @@ impl Emit {
                     let p = self.val(&format!("select i1 {nil}, ptr @rt_zerobase, ptr {p}"));
                     return self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)]);
                 }
-                let (out, f) = (self.alloca(to), name(self, e));
-                let buf = self.buffer(mem, if f == "bytes" { 32 } else { 128 });
-                self.emit(&format!("call void @rt_string_to_{f}(ptr {out}, ptr {buf}, ptr {p}, i64 {n})"));
-                self.take_slice(to, &out)
+                let bytes = name(self, e) == "bytes";
+                let buf = self.buffer(mem, if bytes { 32 } else { 128 });
+                let f = if bytes { "stringtoslicebyte" } else { "stringtoslicerune" };
+                self.val(&format!("call {SLICE} @\"runtime.{f}\"(ptr nest null, ptr {buf}, {{ptr, i64}} {v})"))
             }
             (Kind::Slice(e), Kind::Basic(Basic::String)) => {
                 let (p, n) = self.parts(from, v);
                 if mem == Storage::Shared {
                     return self.aggregate("{ptr, i64}", &[("ptr", &p), ("i64", &n)]);
                 }
-                let f = name(self, e);
                 let buf = self.buffer(mem, 32);
-                self.val(&format!("call {{ptr, i64}} @rt_{f}_to_string(ptr {buf}, ptr {p}, i64 {n})"))
+                if name(self, e) == "bytes" {
+                    return self.val(&format!("call {{ptr, i64}} @\"runtime.slicebytetostring\"(ptr nest null, ptr {buf}, ptr {p}, i64 {n})"));
+                }
+                self.val(&format!("call {{ptr, i64}} @\"runtime.slicerunetostring\"(ptr nest null, ptr {buf}, {SLICE} {v})"))
             }
             (Kind::Basic(b), Kind::Basic(Basic::String)) if b.int_info().is_some() => {
                 let x = self.extend(v, from);
-                let buf = self.buffer(mem, 32);
-                self.val(&format!("call {{ptr, i64}} @rt_rune_to_string(ptr {buf}, i64 {x})"))
+                let buf = self.buffer(mem, 4);
+                self.val(&format!("call {{ptr, i64}} @\"runtime.intstring\"(ptr nest null, ptr {buf}, i64 {x})"))
             }
             (Kind::Basic(Basic::Uintptr), Kind::Basic(Basic::UnsafePointer)) => self.val(&format!("inttoptr i64 {v} to ptr")),
             (Kind::Basic(Basic::UnsafePointer), Kind::Basic(Basic::Uintptr)) => self.val(&format!("ptrtoint ptr {} to i64", null(v))),
