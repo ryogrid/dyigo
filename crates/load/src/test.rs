@@ -290,7 +290,7 @@ pub(super) fn set_string(file: &mut File, name: &str, value: &[u8], id: &mut Exp
         if let Decl::Var(v) | Decl::Const(v) = d {
             if v.names.len() == 1 && v.names[0].name == name {
                 let pos = v.values.first().map_or(v.names[0].pos, |x| x.pos);
-                v.values = vec![Expr { id: *id, pos, end: pos, kind: ExprKind::Str(value.into()) }];
+                v.values = vec![Expr { id: *id, pos, op: pos, end: pos, kind: ExprKind::Str(value.into()) }];
                 *id += 1;
             }
         }

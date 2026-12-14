@@ -7,6 +7,7 @@ import "internal/runtime/atomic"
 
 const (
 	_NSIG    = 65
+	_SIGBUS  = 7
 	_SIGPIPE = 13
 	_SIGSEGV = 11
 )

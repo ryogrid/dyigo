@@ -48,6 +48,14 @@ unsafe fn set_status(g: *mut sched::G, s: Status, sp: usize) {
     sched::unlock();
 }
 
+/// A call from C to Go, for the walk over its stack: C code need not keep frame
+/// pointers. On the stack of `crosscall2`.
+pub struct Callback {
+    /// Published by the call to C that it is part of, or 0.
+    pub sp: usize,
+    pub outer: *mut Callback,
+}
+
 /// Calls the Go function `f`, which was made by cgo for an exported function.
 #[no_mangle]
 pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i32, _context: usize) {
@@ -55,6 +63,8 @@ pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i
     let g = getg();
     if g.is_null() {
         let state = sched::adopt();
+        let mut c = Callback { sp: 0, outer: std::ptr::null_mut() };
+        (*state.0).callback = &raw mut c;
         callback(f, frame, true);
         return sched::abandon(state);
     }
@@ -63,8 +73,11 @@ pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i
     }
     let sp = (*g).sp;
     set_status(g, Status::Running, 0);
+    let mut c = Callback { sp, outer: (*g).callback };
+    (*g).callback = &raw mut c;
     // A panic may leave this frame for good.
     callback(f, frame, false);
+    (*g).callback = c.outer;
     set_status(g, Status::Foreign, sp);
 }
 

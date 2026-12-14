@@ -67,6 +67,8 @@ and nothing is switched (`crates/rt/src/cgo.rs`, `overlay/runtime/cgo_dyigo.go`)
   goroutine until the callback returns: it gets a signal stack, and the stop signal
   is unblocked. It waits until the packages are initialised (`runtime.rtInitDone`, which the
   program calls before `main.main`).
+- C code need not keep frame pointers, so `crosscall2` leaves a record on the stack, and
+  walks over it go on at the call from Go to C. Tracebacks do not show C functions.
 - Panics pass through C frames without running anything there, as in gc.
 - `_cgo_wait_runtime_init_done`, `_cgo_topofstack` (a constant, since stacks never move),
   `_cgo_release_context`, `_cgo_panic` and the `_cgo_libc_set*` functions are provided. The C
@@ -114,7 +116,9 @@ requires Go 1.27. The same toolchain serves as the oracle in 07.
   unions, bit fields, arrays, enums, large structs by value, errno, callbacks, C threads,
   collections during calls, checks of pointers. It also runs with a collection at every
   allocation.
-- `dyigo test cmd/cgo/internal/test`.
+- `dyigo test cmd/cgo/internal/test`. Three tests fail: `Test10303` needs variables on
+  the stack (M4), `Test45451` a `reflect.New` that refuses incomplete C types, and
+  `TestCallbackCallers` lists functions of the oracle's stack switch.
 - The other suites next to it (`testerrors`, `testlife`, `teststdio`, `testso`) run the command
   `go`. They can be run with a script in its place that calls dyigo.
 - M7: compare generated headers, exported symbols, and struct layouts as seen by C.

@@ -1,10 +1,34 @@
 //! Runs the programs in tests/diff, which are files or directories, and compares with the
-//! recorded behaviour of the official go1.27.4 (tools/record-diff.sh). Tracebacks are not compared before M3.
+//! recorded behaviour of the official go1.27.4 (tools/record-diff.sh).
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn until_traceback(s: &str) -> String {
-    s.split("\ngoroutine ").next().unwrap().trim_end().to_string()
+/// Removes from tracebacks what may differ: numbers of goroutines, arguments and
+/// addresses, and for code of the runtime also files and lines.
+fn normalize(s: &str) -> String {
+    let lines: Vec<_> = s.trim_end().lines().collect();
+    let mut out = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        let before = |t: &str| l.find(t).map_or(*l, |i| &l[..i]);
+        let next = lines.get(i + 1).copied().unwrap_or("");
+        out.push(if l.starts_with("goroutine ") && l.ends_with("]:") {
+            format!("goroutine {}", &l[l.find('[').unwrap()..])
+        } else if l.starts_with("[signal ") {
+            before(" addr=").to_string()
+        } else if l.starts_with('\t') && l.contains(":") {
+            let place = before(" +0x").trim_start();
+            let (file, line) = place.rsplit_once(':').unwrap();
+            let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
+            if dir.ends_with("/runtime") { "\truntime".into() } else { format!("\t{base}:{line}") }
+        } else if next.starts_with('\t') && l.starts_with("created by ") {
+            before(" in goroutine ").into()
+        } else if next.starts_with('\t') && l.ends_with(')') {
+            format!("{}()", &l[..l.rfind('(').unwrap()])
+        } else {
+            l.to_string()
+        });
+    }
+    out.join("\n")
 }
 
 #[test]
@@ -34,7 +58,11 @@ fn matches_official_toolchain() {
             std::fs::remove_file(&exe).unwrap();
             assert_eq!(format!("exit {}", r.status.code().unwrap()), code, "{} {opt:?}", src.display());
             let got = String::from_utf8_lossy(&[r.stdout, r.stderr].concat()).into_owned();
-            assert_eq!(until_traceback(&got), until_traceback(want), "{} {opt:?} stress={stress}", src.display());
+            let (got, want) = (normalize(&got), normalize(want));
+            if let Some((g, w)) = got.lines().zip(want.lines()).find(|(g, w)| g != w) {
+                panic!("{} {opt:?} stress={stress}: got {g:?}, want {w:?} in\n{got}", src.display());
+            }
+            assert_eq!(got.lines().count(), want.lines().count(), "{} {opt:?} stress={stress}", src.display());
             n += 1;
         }
     }

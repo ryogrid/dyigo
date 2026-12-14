@@ -29,7 +29,7 @@ pub fn expr_name(e: E) -> Option<&'static str> {
 /// A node that is not in the source. All of them share an id that the parser
 /// never hands out, so recorded facts about them are meaningless but harmless.
 pub fn synthetic_expr(pos: Pos, kind: ExprKind) -> E {
-    Box::leak(Box::new(Expr { id: ExprId::MAX, pos, end: pos, kind }))
+    Box::leak(Box::new(Expr { id: ExprId::MAX, pos, op: pos, end: pos, kind }))
 }
 
 /// Detects objects with the same Id (`objset`).

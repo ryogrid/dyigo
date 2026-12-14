@@ -661,7 +661,7 @@ pub unsafe extern "C" fn rt_finalizer_next() -> *mut u8 {
             return f.cast();
         }
         FINALIZER_G = sched::getg();
-        sched::park();
+        sched::park("finalizer wait");
     }
 }
 /// Have all finalizers found so far been run?

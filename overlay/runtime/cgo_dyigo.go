@@ -36,6 +36,7 @@ var (
 // rtInitDone is called by the program between the initialisation of all packages and
 // main.main.
 func rtInitDone() {
+	unlockOSThread()
 	if iscgo {
 		mainInitDone.Store(true)
 		close(mainInitDoneChan)
@@ -47,8 +48,8 @@ func rtInitDone() {
 // initialised.
 func cgocallbackg(fn, frame unsafe.Pointer, foreign bool) {
 	gp := getg()
-	gp.m.lockedInt++
-	defer func() { gp.m.lockedInt-- }()
+	lockOSThread()
+	defer unlockOSThread()
 	if gp.nocgocallback {
 		panic("runtime: function marked with #cgo nocallback called back into Go")
 	}

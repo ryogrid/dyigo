@@ -3,6 +3,7 @@ package runtime
 import (
 	"internal/runtime/exithook"
 	"internal/runtime/maps"
+	"internal/runtime/sys"
 	"unsafe"
 )
 
@@ -13,6 +14,7 @@ func rtMain(c int32, v **byte, start func()) {
 	goargs()
 	goenvs_unix()
 	parseRuntimeDebugVars(gogetenv("GODEBUG"))
+	rt_traceback_init(&settings)
 	finishDebugVarsSetup()
 	randinit()
 	maps.AlgInit()
@@ -34,10 +36,15 @@ func rtMain(c int32, v **byte, start func()) {
 		mainInitDoneChan = make(chan bool)
 		rt_cgo_init()
 	}
+	// Programs may do things in init that only the main thread can do.
+	lockOSThread()
 	start()
 	exithook.Run(0)
 	exit(0)
 }
+
+// rtGoexit runs the function of a new goroutine. It shows as runtime.goexit.
+func rtGoexit(fn func()) { fn() }
 
 func sysargs(argc int32, argv **byte) {
 	// The auxiliary vector follows the environment.
@@ -70,14 +77,30 @@ func Gosched() { rt_yield() }
 func Breakpoint() { breakpoint() }
 
 // LockOSThread wires the calling goroutine to its current operating system thread.
-// Every goroutine has a thread of its own, so this only counts.
-func LockOSThread() { getg().m.lockedExt++ }
+// Every goroutine has a thread of its own, so this only counts, for lockedOSThread
+// and tracebacks.
+func LockOSThread() {
+	getg().m.lockedExt++
+	rt_lock_thread(1)
+}
 
 // UnlockOSThread undoes an earlier call to LockOSThread.
 func UnlockOSThread() {
 	if mp := getg().m; mp.lockedExt > 0 {
 		mp.lockedExt--
+		rt_lock_thread(-1)
 	}
+}
+
+// The same for the runtime itself.
+func lockOSThread() {
+	getg().m.lockedInt++
+	rt_lock_thread(1)
+}
+
+func unlockOSThread() {
+	getg().m.lockedInt--
+	rt_lock_thread(-1)
 }
 
 func lockedOSThread() bool {
@@ -208,7 +231,7 @@ func newcoro(f func(*coro)) *coro {
 		defer rt_coro_exit(unsafe.Pointer(c))
 		c.f(c)
 	}
-	rt_coro_new(unsafe.Pointer(c), *(*unsafe.Pointer)(unsafe.Pointer(&start)))
+	rt_coro_new(unsafe.Pointer(c), *(*unsafe.Pointer)(unsafe.Pointer(&start)), sys.GetCallerPC())
 	return c
 }
 

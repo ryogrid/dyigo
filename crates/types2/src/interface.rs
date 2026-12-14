@@ -75,7 +75,7 @@ impl Checker {
             }
             // The syntax tree has no expression for the method's signature. Make
             // one, so that it is checked like any other function type.
-            let x: E = Box::leak(Box::new(Expr { id: ExprId::MAX, pos: ftyp.pos, end: ftyp.pos, kind: ExprKind::FuncType(ftyp.clone()) }));
+            let x: E = Box::leak(Box::new(Expr { id: ExprId::MAX, pos: ftyp.pos, op: ftyp.pos, end: ftyp.pos, kind: ExprKind::FuncType(ftyp.clone()) }));
             let typ = self.typ(x);
             if !matches!(self.ty(typ), Type::Signature(_)) {
                 if self.is_valid(typ) {

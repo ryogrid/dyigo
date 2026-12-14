@@ -20,7 +20,7 @@ const DUMMY_ID: ExprId = ExprId::MAX;
 
 /// An identifier standing for `e` in error messages.
 fn dummy_name(e: E, name: String) -> E {
-    Box::leak(Box::new(Expr { id: DUMMY_ID, pos: e.start(), end: e.end, kind: ExprKind::Ident(name) }))
+    Box::leak(Box::new(Expr { id: DUMMY_ID, pos: e.start(), op: e.op, end: e.end, kind: ExprKind::Ident(name) }))
 }
 
 /// The identifier `e` as an `Ident` node.

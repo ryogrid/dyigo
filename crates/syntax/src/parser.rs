@@ -155,7 +155,7 @@ fn binop(op: Op) -> BinOp {
 
 fn name_expr(id: &mut ExprId, n: Ident) -> Expr {
     *id += 1;
-    Expr { id: *id - 1, pos: n.pos, end: n.pos, kind: ExprKind::Ident(n.name) }
+    Expr { id: *id - 1, pos: n.pos, op: n.pos, end: n.pos, kind: ExprKind::Ident(n.name) }
 }
 
 impl Parser<'_> {
@@ -307,7 +307,11 @@ impl Parser<'_> {
     fn mk(&mut self, pos: Pos, kind: ExprKind) -> Expr {
         let id = *self.next_id;
         *self.next_id += 1;
-        Expr { id, pos, end: self.prev.max(pos), kind }
+        Expr { id, pos, op: pos, end: self.prev.max(pos), kind }
+    }
+    /// A primary expression with its operator at `op`.
+    fn mk_primary(&mut self, pos: Pos, op: Pos, kind: ExprKind) -> Expr {
+        Expr { op, ..self.mk(pos, kind) }
     }
     fn name_expr(&mut self, n: Ident) -> Expr {
         name_expr(self.next_id, n)
@@ -784,13 +788,13 @@ impl Parser<'_> {
                     match self.tok() {
                         Tok::Name => {
                             let sel = self.name();
-                            x = self.mk(start, ExprKind::Selector(Box::new(x), sel));
+                            x = self.mk_primary(start, pos, ExprKind::Selector(Box::new(x), sel));
                         }
                         Tok::LParen => {
                             self.next();
                             let t = if self.got(Tok::Type) { None } else { Some(Box::new(self.ty())) };
                             self.want(Tok::RParen);
-                            x = self.mk(start, ExprKind::TypeAssert(Box::new(x), t));
+                            x = self.mk_primary(start, pos, ExprKind::TypeAssert(Box::new(x), t));
                         }
                         _ => {
                             self.syntax_error("expected name or (");
@@ -805,7 +809,7 @@ impl Parser<'_> {
                 Tok::LParen => {
                     self.next();
                     let (args, spread) = self.arg_list();
-                    x = self.mk(start, ExprKind::Call { fun: Box::new(x), args, spread });
+                    x = self.mk_primary(start, pos, ExprKind::Call { fun: Box::new(x), args, spread });
                 }
                 Tok::LBrace => {
                     // Does the brace belong to a composite literal or a block?
@@ -842,7 +846,7 @@ impl Parser<'_> {
             };
             if comma || self.tok() == Tok::RBrack {
                 self.want(Tok::RBrack);
-                return self.mk(x.pos, ExprKind::Index(Box::new(x), list));
+                return self.mk_primary(x.pos, pos, ExprKind::Index(Box::new(x), list));
             }
             parts[0] = list.pop().map(Box::new);
         }
@@ -1870,16 +1874,16 @@ fn extract_name(x: Expr, force: bool) -> Result<(Ident, Option<Expr>), Expr> {
     if !splits(&x, force) && !matches!(x.kind, ExprKind::Ident(_)) {
         return Err(x);
     }
-    let Expr { id, pos, end, kind } = x;
+    let Expr { id, pos, op, end, kind } = x;
     Ok(match kind {
         ExprKind::Ident(name) => (Ident { pos, name }, None),
         ExprKind::Binary(BinOp::Or, l, r) => {
             let force = force || is_type_elem(&r);
             let (n, lhs) = extract_name(*l, force)?;
             let lhs = lhs.expect("checked by splits");
-            (n, Some(Expr { id, pos, end, kind: ExprKind::Binary(BinOp::Or, Box::new(lhs), r) }))
+            (n, Some(Expr { id, pos, op, end, kind: ExprKind::Binary(BinOp::Or, Box::new(lhs), r) }))
         }
-        ExprKind::Binary(_, n, t) => (extract_name(*n, false)?.0, Some(Expr { id, pos, end, kind: ExprKind::Star(t) })),
+        ExprKind::Binary(_, n, t) => (extract_name(*n, false)?.0, Some(Expr { id, pos, op, end, kind: ExprKind::Star(t) })),
         ExprKind::Call { fun, mut args, .. } => (extract_name(*fun, false)?.0, args.pop().map(into_unparen)),
         _ => unreachable!("checked by splits"),
     })

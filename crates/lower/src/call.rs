@@ -163,6 +163,12 @@ impl Lower<'_> {
 
     /// Lowers a call, conversion or builtin; returns its results.
     pub(crate) fn call(&mut self, e: E) -> Vec<TE> {
+        let outer = std::mem::replace(&mut self.at, e.op);
+        let v = self.call_at(e);
+        self.at = outer;
+        v
+    }
+    fn call_at(&mut self, e: E) -> Vec<TE> {
         let A::Call { fun, args, spread } = &e.kind else { unreachable!("call of {:?}", e.kind) };
         if self.is_type(fun) {
             let t = self.type_of(fun);
@@ -178,8 +184,6 @@ impl Lower<'_> {
         let mut all = vec![];
         let callee = self.callee(fun, &mut all);
         all.extend(self.args(&sig, args, *spread));
-        // Arguments on other lines have moved the position.
-        self.push(Stmt::At(e.pos));
         let dsts: Vec<_> = sig.results.iter().map(|t| self.dst(*t)).collect();
         self.push(Stmt::Call { dsts: dsts.iter().copied().map(Some).collect(), callee, args: all });
         dsts.into_iter().map(|v| self.var(v)).collect()
@@ -204,26 +208,34 @@ impl Lower<'_> {
     // ---- closures
 
     /// A name for a closure of the current function. Oracle: ir.closureName.
-    pub(crate) fn closure_name(&mut self, what: &'static str) -> String {
+    /// Returns its symbol and its name.
+    pub(crate) fn closure_name(&mut self, what: &'static str) -> (String, String) {
         let id = self.cur();
-        let outer = &self.p.funcs[id as usize].symbol;
-        let name = match what {
-            "func" if self.closure_counts.contains_key(&(id, "")) => format!("{outer}."),
-            "func" if self.fx.len() == 1 && self.package_inits.contains(&id) => format!("{}.glob..func", &outer[..outer.len() - 5]),
-            "range" => format!("{outer}-range"),
-            _ => format!("{outer}.{what}"),
+        let f = &self.p.funcs[id as usize];
+        let suffix = match what {
+            "func" if self.closure_counts.contains_key(&(id, "")) => ".".into(),
+            "range" => "-range".into(),
+            _ => format!(".{what}"),
         };
-        let n = self.closure_counts.entry((id, what)).or_default();
+        let (symbol, name) = (f.symbol.clone(), f.name.clone());
+        let kind = if what == "gowrap" { "deferwrap" } else { what };
+        let n = self.closure_counts.entry((id, kind)).or_default();
         *n += 1;
-        format!("{name}{n}")
+        (format!("{symbol}{suffix}{n}"), format!("{name}{suffix}{n}"))
     }
 
     /// Builds a closure of type `t` from the statements `body` generates.
+    /// It counts as a wrapper unless it is the body of a loop.
     pub(crate) fn closure(&mut self, t: Ty, what: &'static str, body: impl FnOnce(&mut Self, Vec<TE>)) -> TE {
         let Kind::Func(sig) = self.p.types.ukind(t).clone() else { unreachable!() };
-        let name = self.closure_name(what);
-        let f = self.new_func(&name);
-        self.closure_counts.insert((f, ""), 0);
+        let (symbol, name) = self.closure_name(what);
+        let f = self.new_func(&symbol, &name);
+        if what != "range" {
+            self.closure_counts.insert((f, ""), 0);
+        }
+        self.p.funcs[f as usize].pos = self.at;
+        self.p.funcs[f as usize].end = self.at;
+        self.p.funcs[f as usize].wrapper = what != "range";
         let (real, old) = (self.fx.last().unwrap().real, self.fx.last().unwrap().old_loops);
         self.enter(f, old);
         self.fx.last_mut().unwrap().real = real;
@@ -240,10 +252,11 @@ impl Lower<'_> {
     pub(crate) fn func_lit(&mut self, e: E, sig: &'static ast::FuncType, body: &'static ast::Block) -> TE {
         let t2t = self.tv(e).typ;
         let t = self.to_c(t2t);
-        let name = self.closure_name("func");
-        let f = self.new_func(&name);
+        let (symbol, name) = self.closure_name("func");
+        let f = self.new_func(&symbol, &name);
         self.closure_counts.insert((f, ""), 0);
         self.p.funcs[f as usize].pos = e.pos;
+        self.p.funcs[f as usize].end = body.end;
         let old = self.fx.last().unwrap().old_loops;
         self.enter(f, old);
         let s = self.c.underlying(t2t);
@@ -271,22 +284,49 @@ impl Lower<'_> {
         let (path, found, ..) = self.find(recv.ty, &name).unwrap_or_else(|| panic!("no method {name}"));
         let targs = self.instance_targs(e);
         let mut args = vec![];
+        let takes_ptr = matches!(&found, Found::Method { named, index } if self.p.types.as_named(*named).unwrap().methods[*index].ptr_recv);
+        let rt = if takes_ptr && !matches!(self.p.types.kind(recv.ty), Kind::Pointer(_)) { self.p.types.ptr(recv.ty) } else { recv.ty };
+        let value_name = self.method_name(rt, &name) + "-fm";
         let callee = self.method_callee(recv, &path, &found, targs, &mut args);
         if let Callee::Method(x, _) = &callee {
             // A nil interface panics here, not at the call.
             let x = self.temp(x.clone());
             let Callee::Method(_, i) = callee else { unreachable!() };
             self.check_iface(&x);
-            return self.closure(t, "bound", |l, p| {
+            let c = self.closure(t, "bound", |l, p| {
                 let x = l.reuse(x);
                 l.call_and_return(Callee::Method(x, i), p)
             });
+            return self.named(c, value_name);
         }
         let (callee, bound) = self.freeze(callee, args);
-        self.closure(t, "bound", |l, p| {
+        let c = self.closure(t, "bound", |l, p| {
             let args = bound.into_iter().map(|a| l.reuse(a)).chain(p).collect();
             l.call_and_return(callee, args)
-        })
+        });
+        self.named(c, value_name)
+    }
+    /// Gives the function of a closure another name.
+    fn named(&mut self, c: TE, name: String) -> TE {
+        let (ExprKind::Func(f) | ExprKind::Closure(f)) = c.kind else { unreachable!() };
+        self.p.funcs[f as usize].name = name;
+        c
+    }
+    /// Oracle: ir.MethodSym.
+    pub(crate) fn method_name(&self, t: Ty, method: &str) -> String {
+        let method = method.rsplit('.').next().unwrap();
+        match self.p.types.kind(t) {
+            Kind::Pointer(_) => {
+                let n = self.p.types.name(t);
+                let at = n.find('[').unwrap_or(n.len());
+                let pkg = n[..at].rfind('/').map_or(1, |i| i + 1);
+                match n[pkg..at].find('.') {
+                    Some(i) => format!("{}.(*{}).{method}", &n[1..pkg + i], &n[pkg + i + 1..]),
+                    None => format!("({n}).{method}"),
+                }
+            }
+            _ => format!("{}.{method}", self.p.types.name(t)),
+        }
     }
     /// Panics with a nil dereference if the interface value is nil.
     fn check_iface(&mut self, x: &TE) {
@@ -332,13 +372,26 @@ impl Lower<'_> {
             // reflect must find the same function in the type.
             return TE::new(t, ExprKind::Func(self.direct_method(recv, &name, &s)));
         }
-        self.closure(t, "mexpr", |l, mut p| {
+        // The instance of a generic method will do if it is declared with this receiver.
+        if let Some((path, Found::Method { named, index }, ..)) = self.find(recv, &name) {
+            let is_ptr = self.p.types.kind(recv) == &Kind::Pointer(named);
+            let ptr_recv = self.p.types.as_named(named).unwrap().methods[index].ptr_recv;
+            if path.is_empty() && is_ptr == ptr_recv {
+                let mut all = self.targs_of(named);
+                all.extend(targs);
+                let decl = self.method_decl(named, index);
+                return TE::new(t, ExprKind::Func(self.func_instance(decl, all)));
+            }
+        }
+        let expr_name = self.method_name(recv, &name);
+        let c = self.closure(t, "mexpr", |l, mut p| {
             let r = p.remove(0);
             let r = TE::new(recv, r.kind);
             let (path, found, ..) = l.find(recv, &name).unwrap_or_else(|| panic!("no method {name}"));
             let callee = l.method_callee(r, &path, &found, targs, &mut p);
             l.call_and_return(callee, p)
-        })
+        });
+        self.named(c, expr_name)
     }
 
     // ---- go and defer

@@ -234,7 +234,16 @@ unsafe fn wait(cases: *const Case, ws: *mut Waiter, n: usize, result: *mut WaitR
     for i in 0..n {
         timer::block(&*cases.add(i), 1);
     }
-    park();
+    park(match n {
+        0 => "select (no cases)",
+        1 => match ((*cases).send != 0, (*cases).ch.is_null()) {
+            (true, false) => "chan send",
+            (true, true) => "chan send (nil chan)",
+            (false, false) => "chan receive",
+            (false, true) => "chan receive (nil chan)",
+        },
+        _ => "select",
+    });
     lock();
     for i in 0..n {
         timer::block(&*cases.add(i), -1);

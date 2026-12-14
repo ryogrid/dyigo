@@ -67,6 +67,8 @@ pub(crate) struct FuncCtx {
     id: FuncId,
     /// Stack of statement lists under construction.
     blocks: Vec<Vec<Stmt>>,
+    /// Position in force at the end of the innermost list; 0 if not known.
+    at: Pos,
     /// Set for the body of a range-over-func loop.
     range: Option<rangefunc::RangeBody>,
     /// Index in `fx` of the source-level function this is a part of: itself
@@ -99,8 +101,9 @@ pub struct Lower<'a> {
     package_order: HashMap<String, usize>,
     /// Hidden variables of the current package.
     statics: u32,
-    package_inits: std::collections::HashSet<FuncId>,
     decls: HashMap<ObjId, (&'static FuncDecl, GoFile)>,
+    /// Numbers of the init functions in their packages.
+    init_numbers: HashMap<ObjId, usize>,
     instances: HashMap<(ObjId, Vec<Ty>), FuncId>,
     queue: Vec<(FuncId, ObjId, Rc<Env>)>,
     globals: HashMap<ObjId, GlobalId>,
@@ -119,6 +122,8 @@ pub struct Lower<'a> {
     fx: Vec<FuncCtx>,
     /// Variables of the outermost function and its closures.
     vars: HashMap<ObjId, VarId>,
+    /// Position of the statement or expression being lowered.
+    at: Pos,
     next_label: LabelId,
 }
 
@@ -131,8 +136,8 @@ struct GoFile {
 pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::HashSet<String>) -> Result<Program, Vec<Error>> {
     let mut l = Lower {
         c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
-        named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, package_inits: Default::default(), decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
-        globals: HashMap::new(), iface_queue: vec![], type_gens: HashMap::new(), live: Default::default(), direct_methods: HashMap::new(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
+        named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, decls: HashMap::new(), init_numbers: HashMap::new(), instances: HashMap::new(), queue: vec![],
+        globals: HashMap::new(), iface_queue: vec![], type_gens: HashMap::new(), live: Default::default(), direct_methods: HashMap::new(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), at: 0, next_label: 0,
     };
     l.program(packages);
     if l.errors.is_empty() { Ok(l.p) } else { Err(l.errors) }
@@ -148,6 +153,7 @@ impl Lower<'_> {
 
     fn program(&mut self, packages: &[Package]) {
         for p in packages {
+            let mut inits = 0..;
             for f in &p.files {
                 let v = self.c.versions.get(&f.pos).copied().unwrap_or_default();
                 let gf = GoFile { old_loops: v.is_valid() && v < t2::version::GO1_22 };
@@ -155,6 +161,9 @@ impl Lower<'_> {
                     if let ast::Decl::Func(d) = d {
                         if let Some(o) = self.c.info.defs.get(&d.name.pos) {
                             self.decls.insert(*o, (d, gf));
+                            if d.recv.is_none() && d.name.name == "init" {
+                                self.init_numbers.insert(*o, inits.next().unwrap());
+                            }
                         }
                     }
                 }
@@ -169,22 +178,23 @@ impl Lower<'_> {
         for p in packages {
             self.package = self.c.package(p.id).path.clone();
             self.statics = 0;
-            inits.push(self.package_init(p));
+            self.package_init(p, &mut inits);
         }
         // All initialisers, then main.
-        let start = self.new_func("go.start");
+        inits.extend(self.runtime_function("runtime.rtInitDone"));
+        let start = self.new_func("go.start", "go.start");
+        self.p.funcs[start as usize].wrapper = true;
         self.p.start = start;
         self.enter(start, false);
-        for f in inits.into_iter().flatten() {
-            self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![] });
-        }
-        if let Some(f) = self.runtime_function("runtime.rtInitDone") {
+        for f in inits {
+            self.p.funcs[f as usize].noinline = true;
             self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![] });
         }
         let main = packages.last().expect("no packages");
         let scope = self.c.package(main.id).scope;
         let m = self.c.scope_lookup(scope, "main");
         let m = self.func_instance(m, vec![]);
+        self.p.funcs[m as usize].noinline = true;
         self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(m), args: vec![] });
         self.leave();
 
@@ -218,13 +228,14 @@ impl Lower<'_> {
         }
     }
 
-    /// Variables and init functions of a package. `None` if there is nothing to run.
-    fn package_init(&mut self, p: &Package) -> Option<FuncId> {
+    /// Appends the functions that initialise a package to `out`: one for the
+    /// variables if necessary, and those called init.
+    fn package_init(&mut self, p: &Package, out: &mut Vec<FuncId>) {
         let path = self.c.package(p.id).path.clone();
-        let f = self.new_func(&format!("{path}.init"));
-        self.package_inits.insert(f);
+        let f = self.new_func(&format!("{path}.init"), &format!("{}.init", path_to_prefix(&path)));
         self.enter(f, false);
         for i in &p.init_order {
+            self.at = i.rhs.pos;
             let lhs: Vec<_> = i.lhs.iter().map(|o| (&*self.c.name(*o) != "_").then(|| self.global(*o))).collect();
             if let [g] = lhs[..] {
                 let t = match g {
@@ -258,20 +269,21 @@ impl Lower<'_> {
                 }
             }
         }
+        if !self.fx.last().unwrap().blocks[0].is_empty() {
+            out.push(f);
+        }
+        self.leave();
+        self.at = 0;
         for file in &p.files {
             for d in &file.decls {
                 if let ast::Decl::Func(d) = d {
                     if d.recv.is_none() && d.name.name == "init" {
                         let o = self.c.info.defs[&d.name.pos];
-                        let i = self.func_instance(o, vec![]);
-                        self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(i), args: vec![] });
+                        out.push(self.func_instance(o, vec![]));
                     }
                 }
             }
         }
-        let empty = self.fx.last().unwrap().blocks[0].is_empty();
-        self.leave();
-        (!empty).then_some(f)
     }
 
     pub(crate) fn global(&mut self, o: ObjId) -> GlobalId {
@@ -306,11 +318,11 @@ impl Lower<'_> {
     /// Adds a function. Distinct local types can have the same name, so symbols
     /// may need a number; it does not depend on unrelated functions, because
     /// symbols are part of the cache keys of objects.
-    pub(crate) fn new_func(&mut self, symbol: &str) -> FuncId {
+    pub(crate) fn new_func(&mut self, symbol: &str, name: &str) -> FuncId {
         let n = self.symbols.entry(symbol.into()).or_default();
         *n += 1;
         let symbol = if *n == 1 { symbol.into() } else { format!("{symbol}#{n}") };
-        self.p.funcs.push(Func { symbol, package: self.package.clone(), ..Func::default() });
+        self.p.funcs.push(Func { symbol, name: name.into(), package: self.package.clone(), ..Func::default() });
         self.p.funcs.len() as FuncId - 1
     }
 
@@ -335,11 +347,23 @@ impl Lower<'_> {
         }
         let sig = self.c.sig(self.c.obj_type(o)).clone();
         let mut symbol = self.link_symbol(o);
-        if !targs.is_empty() {
-            let names: Vec<_> = targs.iter().map(|t| self.p.types.link_name(*t)).collect();
-            symbol = format!("{symbol}[{}]", names.join(","));
+        // Where the type arguments of the receiver and of the function go.
+        let (of_recv, own) = targs.split_at(sig.rparams.len());
+        let list = |v: &[Ty]| v.iter().map(|t| self.p.types.link_name(*t)).collect::<Vec<_>>().join(",");
+        if !of_recv.is_empty() {
+            let (recv, method) = symbol.rsplit_once('.').expect("a method has a receiver");
+            let (recv, paren) = recv.strip_suffix(')').map_or((recv, ""), |r| (r, ")"));
+            symbol = format!("{recv}[{}]{paren}.{method}", list(of_recv));
         }
-        let f = self.new_func(&symbol);
+        if !own.is_empty() {
+            symbol = format!("{symbol}[{}]", list(own));
+        }
+        // Names that only generated code and crates/rt use do not show.
+        let name = if symbol.starts_with("rt_") { self.symbol(o) } else { symbol.clone() };
+        let name = link::RENAMED.iter().find(|r| r.0 == name).map_or(name, |r| r.1.into());
+        let path = self.c.package(self.c.obj(o).pkg).path.clone();
+        let name = name.strip_prefix(&path).map_or(name.clone(), |n| path_to_prefix(&path) + n);
+        let f = self.new_func(&symbol, &name);
         symbol = self.p.funcs[f as usize].symbol.clone();
         if self.decls.get(&o).is_some_and(|d| d.0.body.is_none()) {
             self.links.externals.insert(symbol.clone(), f);
@@ -373,13 +397,14 @@ impl Lower<'_> {
             }
         }
         match &*obj.name {
-            "init" | "_" => format!("{path}.{}.{}", obj.name, o.0),
+            "init" if self.init_numbers.contains_key(&o) => format!("{path}.init.{}", self.init_numbers[&o]),
+            "_" => format!("{path}._.{}", o.0),
             n => format!("{path}.{n}"),
         }
     }
 
     pub(crate) fn enter(&mut self, id: FuncId, old_loops: bool) {
-        self.fx.push(FuncCtx { id, blocks: vec![vec![]], range: None, real: self.fx.len(), targets: vec![], labels: HashMap::new(), old_loops });
+        self.fx.push(FuncCtx { id, blocks: vec![vec![]], at: 0, range: None, real: self.fx.len(), targets: vec![], labels: HashMap::new(), old_loops });
     }
     pub(crate) fn leave(&mut self) {
         let mut f = self.fx.pop().unwrap();
@@ -405,6 +430,8 @@ impl Lower<'_> {
         self.package = self.p.funcs[id as usize].package.clone();
         self.p.funcs[id as usize].pos = d.pos;
         self.p.funcs[id as usize].c_frame = self.links.c_frames.contains(&d.pos);
+        self.p.funcs[id as usize].end = d.body.as_ref().map_or(d.pos, |b| b.end);
+        self.at = d.pos;
         self.enter(id, gf.old_loops);
         let sig = self.c.obj_type(o);
         self.signature(d.recv.as_ref(), &d.sig, sig);
@@ -420,6 +447,7 @@ impl Lower<'_> {
             }
         }
         self.leave();
+        self.at = 0;
         self.env = saved;
     }
 
@@ -451,6 +479,7 @@ impl Lower<'_> {
     pub(crate) fn body(&mut self, b: &'static ast::Block) {
         self.collect_labels(&b.stmts);
         self.stmts(&b.stmts);
+        self.at = b.end;
         if self.p.funcs[self.cur() as usize].results.is_empty() {
             self.push(Stmt::Return);
         }
@@ -459,14 +488,25 @@ impl Lower<'_> {
     // ---- statements under construction
 
     pub(crate) fn push(&mut self, s: Stmt) {
-        self.fx.last_mut().unwrap().blocks.last_mut().unwrap().push(s);
+        let at = self.at;
+        let f = self.fx.last_mut().unwrap();
+        let b = f.blocks.last_mut().unwrap();
+        if f.at != at && at != 0 {
+            b.push(Stmt::At(at));
+            f.at = at;
+        }
+        b.push(s);
     }
     /// Starts a nested statement list, ended by `finish`.
     pub(crate) fn begin(&mut self) {
-        self.fx.last_mut().unwrap().blocks.push(vec![]);
+        let f = self.fx.last_mut().unwrap();
+        f.blocks.push(vec![]);
+        f.at = 0;
     }
     pub(crate) fn finish(&mut self) -> Vec<Stmt> {
-        self.fx.last_mut().unwrap().blocks.pop().unwrap()
+        let f = self.fx.last_mut().unwrap();
+        f.at = 0;
+        f.blocks.pop().unwrap()
     }
     pub(crate) fn new_label(&mut self) -> LabelId {
         self.next_label += 1;
@@ -575,4 +615,18 @@ impl Lower<'_> {
             _ => None,
         }
     }
+}
+
+/// The form of an import path in symbols. Oracle: cmd/internal/objabi.PathToPrefix.
+fn path_to_prefix(path: &str) -> String {
+    let slash = path.rfind('/').map_or(0, |i| i + 1);
+    let mut out = String::new();
+    for (i, c) in path.bytes().enumerate() {
+        if c <= b' ' || (c == b'.' && i >= slash) || matches!(c, b'%' | b'"') || c >= 0x7f {
+            out += &format!("%{c:02x}");
+        } else {
+            out.push(c as char);
+        }
+    }
+    out
 }
