@@ -8,14 +8,8 @@ mod devirt;
 use dyigo_tir::*;
 use dyigo_tir::hash::{HashMap, HashSet};
 
-fn loop_cost() -> i32 {
-    static M: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    *M.get_or_init(|| std::env::var("DYIGO_LOOP").ok().and_then(|v| v.parse().ok()).unwrap_or(80))
-}
-fn max_cost() -> i32 {
-    static M: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
-    *M.get_or_init(|| std::env::var("DYIGO_COST").ok().and_then(|v| v.parse().ok()).unwrap_or(80))
-}
+/// More than twice that of gc, which keeps compile times short.
+const MAX_COST: i32 = 200;
 const CALL: i32 = 57;
 /// Calling a parameter, which may become a known function.
 const PARAM_CALL: i32 = 17;
@@ -58,7 +52,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
             || ((byte_order || f.package == "internal/byteorder") && name.contains("Uint"))
     };
     let calls = funcs.iter().map(|f| if cheap(f) { 0 } else if f.symbol == "runtime.throw" { 80 } else { CALL }).collect();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], calls_here: HashMap::default(), at: 0, loops: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
     let mut all = vec![];
     let order = components(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
@@ -82,7 +76,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
             if !special && !c.iter().any(|g| refers(&i.funcs[*g as usize].body, f)) {
                 let cost = i.inlinable(f);
                 all.extend(cost.map(|n| (f, n)));
-                i.costs[f as usize] = cost.filter(|n| *n <= max_cost());
+                i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST);
                 i.full_costs[f as usize] = cost;
                 i.bulky[f as usize] = cost.is_some() && i.is_bulky(f);
             }
@@ -164,8 +158,6 @@ struct Inliner<'a> {
 
     // State of a function.
     at: u32,
-    /// The number of loops around the current statement.
-    loops: u32,
     next_label: LabelId,
     /// The number of calls of each bulky function in the component.
     calls_here: HashMap<FuncId, u32>,
@@ -239,7 +231,7 @@ impl Inliner<'_> {
         if !skip {
             for _ in 0..4 {
                 self.at = 0;
-                body = self.stmts(f, body, if size > BIG { MAX_COST_IN_BIG } else { max_cost() });
+                body = self.stmts(f, body, if size > BIG { MAX_COST_IN_BIG } else { MAX_COST });
                 if !self.devirtualize(&mut body) {
                     break;
                 }
@@ -254,7 +246,7 @@ impl Inliner<'_> {
             match s {
                 Stmt::At(pos) => self.at = pos,
                 Stmt::Call { dsts, callee: Callee::Static(f), args, link: Link::Known }
-                    if (self.costs[f as usize].is_some_and(|c| c <= max) || self.loops > 0 && max == max_cost() && self.full_costs[f as usize].is_some_and(|c| c <= loop_cost()) || self.is_hot(caller, f))
+                    if (self.costs[f as usize].is_some_and(|c| c <= max) || self.is_hot(caller, f))
                         && self.at != 0
                         && f != caller
                         && self.calls_here.get(&f).is_none_or(|n| *n <= MAX_COPIES) =>
@@ -264,16 +256,11 @@ impl Inliner<'_> {
                 }
                 // Already done.
                 Stmt::Inlined { .. } => {}
-                _ => {
-                    let inside = matches!(s, Stmt::Loop { .. }) as u32;
-                    self.loops += inside;
-                    s.blocks_mut(&mut |b| {
-                        let at = self.at;
-                        *b = self.stmts(caller, std::mem::take(b), max);
-                        self.at = at;
-                    });
-                    self.loops -= inside;
-                }
+                _ => s.blocks_mut(&mut |b| {
+                    let at = self.at;
+                    *b = self.stmts(caller, std::mem::take(b), max);
+                    self.at = at;
+                }),
             }
             out.push(s);
         }

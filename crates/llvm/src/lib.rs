@@ -54,6 +54,9 @@ pub enum OptLevel {
     Default,
 }
 
+/// LLVM's own limit is 250 with O3.
+const INLINE_THRESHOLD: u32 = 600;
+
 /// How to generate code.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Target {
@@ -61,7 +64,8 @@ pub struct Target {
     /// Names of LLVM for the processor and its features.
     pub cpu: String,
     pub features: String,
-    /// For experiments: the pipeline of passes, and options of LLVM as for `opt`.
+    /// The pipeline of passes, and options of LLVM as for `opt`. For experiments, the variables
+    /// DYIGO_PASSES and DYIGO_LLVM_ARGS set them.
     pub passes: Option<String>,
     pub args: Vec<String>,
 }
@@ -74,7 +78,10 @@ impl Target {
             ZEN3 => ("x86-64-v3".into(), "+aes,+pclmul,+vaes,+vpclmulqdq,+sha,+adx"),
             _ => (format!("x86-64-v{n}"), ""),
         };
-        let args = std::env::var("DYIGO_LLVM_ARGS").unwrap_or_default().split_whitespace().map(Into::into).collect();
+        let mut args: Vec<String> = std::env::var("DYIGO_LLVM_ARGS").unwrap_or_default().split_whitespace().map(Into::into).collect();
+        if !args.iter().any(|a| a.starts_with("-inline-threshold")) {
+            args.push(format!("-inline-threshold={INLINE_THRESHOLD}"));
+        }
         Target { opt, cpu, features: features.into(), passes: std::env::var("DYIGO_PASSES").ok(), args }
     }
     /// For the processor of this machine.

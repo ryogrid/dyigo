@@ -59,11 +59,7 @@ const MAX_FUNCS: usize = 300;
 /// Functions of other modules up to this length of text, about 70 bytes for an instruction, are there
 /// for LLVM to inline them. The limit becomes smaller for those that only such functions call, as in
 /// LLVM's ThinLTO.
-const IMPORT: usize = 8 << 10;
-fn import_limit() -> usize {
-    static L: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *L.get_or_init(|| std::env::var("DYIGO_IMPORT").ok().and_then(|v| v.parse().ok()).unwrap_or(IMPORT))
-}
+const IMPORT: usize = 16 << 10;
 const DATALAYOUT: &str = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
 /// Stands for the debug information of the function in its text.
@@ -155,7 +151,7 @@ impl Emit {
     pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: Scope) {
         *self.unit_sizes.entry(package.to_string()).or_default() += 1;
         let unit = package.to_string();
-        let importable = text.len() <= import_limit() && !text[..text.find('\n').unwrap_or(0)].contains(" noinline");
+        let importable = text.len() <= IMPORT && !text[..text.find('\n').unwrap_or(0)].contains(" noinline");
         self.defs.insert(key(sym), Def { unit, text: Mutex::new(text), importable, decl, scope: Some(scope) });
     }
 
@@ -267,7 +263,7 @@ fn imports(own: &[u32], defs: &[&Def], refs: &[Vec<u32>]) -> Vec<u32> {
     let mut seen: dyigo_syntax::hash::HashSet<u32> = own.iter().copied().collect();
     let functions = own.iter().filter(|i| defs[**i as usize].scope.is_some());
     let mut todo: BTreeSet<u32> = functions.flat_map(|i| &refs[*i as usize]).copied().collect();
-    let (mut limit, mut out) = (import_limit(), vec![]);
+    let (mut limit, mut out) = (IMPORT, vec![]);
     while !todo.is_empty() {
         let mut next = BTreeSet::new();
         for i in todo {

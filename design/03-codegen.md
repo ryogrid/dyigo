@@ -130,8 +130,8 @@ Assertions to interface types have a cache of one itab for each place in the cod
 
 **`crates/inline`** expands calls of small functions, since many allocations are only
 found to be local after that: those of constructors, iterators and functions that return
-closures. It follows `inl.go`: the same budget and, as far as TIR permits, the same costs
-(`dyigo inline -pkg p` prints them, for comparison with `-gcflags=-m=2`). Closures with captured
+closures. It follows `inl.go`: as far as TIR permits, the same costs
+(`dyigo inline -pkg p` prints them, for comparison with `-gcflags=-m=2`), but a budget of 200 instead of 80. Closures with captured
 variables are copied with the function around them. An inlined body keeps its function and the
 position of the call in `Stmt::Inlined`, from which the debug information of inlined calls
 comes, so tracebacks and `runtime.Callers` do not change. Interface calls become static where a
@@ -188,9 +188,12 @@ point to static data.
 ## LLVM across modules
 
 A module contains, as `available_externally`, the functions of other modules that it calls if their text is
-shorter than 8 KB, and those that these call, with a limit that shrinks by 0.7 each time (`Modules::imports`). This
+shorter than 16 KB, and those that these call, with a limit that shrinks by 0.7 each time (`Modules::imports`). This
 is what ThinLTO does, at the cost of parsing them again. The pipeline is `O3`, which compared to `O2` gives
-locally hot calls a higher limit for inlining.
+locally hot calls a higher limit for inlining; the limit is 600 instead of 250.
+
+A function that only one other module refers to moves there, and functions that only their own module refers to get
+local linkage, so LLVM inlines those with a single call and removes what is left.
 
 Functions that only call such as do not check the stack, and have small frames, do not check it either
 (`Emit::drop_checks`), so they count as `gc-leaf-function` for the placement of polls.
