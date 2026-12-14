@@ -811,11 +811,7 @@ fn quote_char(c: char, quote: char, out: &mut String) {
         }
         ' '..='~' => out.push(c),
         _ if code < 0x80 => out.push_str(&format!("\\x{code:02x}")),
-        // Invisible marks and letters, which Go considers printable and Rust does not.
-        '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{3164}'
-        | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0100}'..='\u{e01ef}' => out.push(c),
-        // Not at the start, where combining characters are escaped as well.
-        _ if !format!("a{c}").escape_debug().to_string().contains('\\') => out.push(c),
+        _ if crate::isprint::is_print(c) => out.push(c),
         _ if code < 0x10000 => out.push_str(&format!("\\u{code:04x}")),
         _ => out.push_str(&format!("\\U{code:08x}")),
     }

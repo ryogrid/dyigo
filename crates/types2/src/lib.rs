@@ -22,6 +22,7 @@ pub mod infer;
 pub mod initorder;
 pub mod instantiate;
 pub mod interface;
+pub mod isprint;
 pub mod labels;
 pub mod literals;
 pub mod lookup;
