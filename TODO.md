@@ -8,15 +8,16 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 1834 | 6 | 594 (584 import the standard library, M3) | 300 |
-| of these `run` (1053) | 556 | 1 | 476 | 20 |
+| `test/**` all recipes (2734) | 2358 | 66 | 10 | 300 |
+| of these `run` (1053) | 973 | 59 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
+
 | of these `compile` (532) | 503 | 0 | 17 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
 The `run` and `compile` rows date from before the runtime is being replaced (M3).
 All passing `run` tests also pass with a collection at every allocation, except
-two that take too long. `net/http` and everything it imports type checks without errors.
+16 that take too long. `net/http` and everything it imports type checks without errors.
 
 ## M0 Foundation
 
@@ -72,19 +73,21 @@ Left over, without a failing test:
 
 ## M3 Standard library
 
-- [ ] Type descriptors with the layouts of `internal/abi`
 - [ ] Linkname manifest generator; use of the loader's overlay
 - [x] Generated files `internal/buildcfg/zbootstrap.go` and
       `internal/runtime/sys/zversion.go`, in the overlay
-- [ ] Split the module so that packages are compiled in parallel
-- [ ] Intrinsics: atomics, `math/bits`
-- [ ] `internal/runtime/maps` replaces the prototype map
-- [ ] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
+- [x] Type descriptors with the layouts of `internal/abi`
+- [ ] Linkname manifest generator; use of the loader's overlay; generated files
+      `internal/buildcfg/zbootstrap.go` and `runtime/internal/sys/zversion.go`
+- [x] Split the module so that packages are compiled in parallel
+- [x] Intrinsics: atomics, `math/bits`
+- [x] `internal/runtime/maps` replaces the prototype map
+- [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
 - [ ] PC-line table, `runtime.Callers`, tracebacks
 - [ ] `reflect` with call wrappers and make-func stubs
-- [ ] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
-- [ ] Coroutines for `iter.Pull`
-- [ ] `syscall`, `time`, `os`, `fmt`
+- [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
+- [x] Coroutines for `iter.Pull`
+- [x] `syscall`, `time`, `os`, `fmt`
 - [ ] `testing` with a reduced `testdeps`; run the library's own tests
 - [ ] Export data and object cache
 - [ ] Minimal cgo: call a C function, reusing `cmd/cgo` and `runtime/cgo/*.c`

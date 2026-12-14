@@ -1,6 +1,6 @@
 #!/bin/sh
 # Records what the official toolchain does with tests/diff/*.go: the exit status
-# on the first line, then standard error.
+# on the first line, then standard output and standard error.
 set -eu
 cd "$(dirname "$0")/.."
 go=$PWD/target/oracle/bin/go
@@ -10,6 +10,6 @@ trap 'rm -rf "$tmp"' EXIT
 for f in tests/diff/*.go; do
     GOTOOLCHAIN=local "$go" build -o "$tmp/exe" "$f"
     code=0
-    "$tmp/exe" 2>"$tmp/err" || code=$?
-    { echo "exit $code"; cat "$tmp/err"; } >"${f%.go}.want"
+    "$tmp/exe" >"$tmp/out" 2>"$tmp/err" || code=$?
+    { echo "exit $code"; cat "$tmp/out" "$tmp/err"; } >"${f%.go}.want"
 done

@@ -583,3 +583,40 @@ define void @"internal/runtime/sys.Prefetch"(ptr nest %c, i64 %p) {
 define void @"internal/runtime/sys.PrefetchStreamed"(ptr nest %c, i64 %p) {
   ret void
 }
+
+define void @"runtime.memmove"(ptr nest %c, ptr %to, ptr %from, i64 %n) {
+  call void @llvm.memmove.p0.p0.i64(ptr %to, ptr %from, i64 %n, i1 false)
+  ret void
+}
+
+define void @"runtime.memclrNoHeapPointers"(ptr nest %c, ptr %p, i64 %n) {
+  call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 %n, i1 false)
+  ret void
+}
+
+define i8 @"runtime.memequal"(ptr nest %c, ptr %p, ptr %q, i64 %n) {
+  %r = call i8 @rt_streq(ptr %p, ptr %q, i64 %n)
+  ret i8 %r
+}
+
+define i64 @"internal/runtime/sys.GetCallerSP"(ptr nest %c) {
+  %r = call ptr @llvm.frameaddress.p0(i32 0)
+  %i = ptrtoint ptr %r to i64
+  %s = add i64 %i, 16
+  ret i64 %s
+}
+
+define {i64, i64, i64} @"internal/runtime/syscall/linux.Syscall6"(ptr nest %c, i64 %n, i64 %a, i64 %b, i64 %d, i64 %e, i64 %f, i64 %g) {
+  %o = call {i64, i64} asm sideeffect "syscall", "={rax},={rdx},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}"(i64 %n, i64 %a, i64 %b, i64 %d, i64 %e, i64 %f, i64 %g)
+  %v = extractvalue {i64, i64} %o, 0
+  %w = extractvalue {i64, i64} %o, 1
+  %bad = icmp ugt i64 %v, -4096
+  %neg = sub i64 0, %v
+  %r1 = select i1 %bad, i64 -1, i64 %v
+  %r2 = select i1 %bad, i64 0, i64 %w
+  %er = select i1 %bad, i64 %neg, i64 0
+  %x = insertvalue {i64, i64, i64} poison, i64 %r1, 0
+  %y = insertvalue {i64, i64, i64} %x, i64 %r2, 1
+  %z = insertvalue {i64, i64, i64} %y, i64 %er, 2
+  ret {i64, i64, i64} %z
+}

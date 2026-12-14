@@ -38,9 +38,14 @@ them (D4). See 06 for the matching changes in `reflect`.
 
 Layouts follow `internal/abi`. `NameOff`, `TypeOff` and `TextOff` are 32-bit offsets
 from a module base in gc. LLVM cannot emit a difference against a symbol defined
-in another module, so dyigo encodes them **relative to the descriptor that
-contains them**, and `resolveNameOff`, `resolveTypeOff` and `resolveTextOff` are
-implemented accordingly.
+in another module, so dyigo uses **absolute addresses**: programs are linked at
+fixed addresses below 2 GiB. `resolveNameOff`, `resolveTypeOff` and `textOff` in
+`overlay/runtime/type_dyigo.go` are implemented accordingly; negative offsets
+stand for what `reflect` registers at run time.
+
+Symbols of types, closures and wrappers depend only on what they stand for, never
+on a counter over the program. Otherwise the modules of the library would differ
+between programs and the object cache would be useless.
 
 ## Semantics LLVM does not share
 

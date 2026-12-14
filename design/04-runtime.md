@@ -1,7 +1,11 @@
 # 04. Runtime
 
-The runtime is the Rust crate `rt`. It exports C-ABI functions named `rt_*`,
-called by generated code. There are two generations behind one interface.
+The runtime has two parts. The Rust crate `rt` exports C-ABI functions named `rt_*`,
+called by generated code and by the second part: package `runtime` in Go, made of
+the oracle's files that do not depend on its scheduler and allocator (listed in
+`overlay/MANIFEST`) and of `overlay/runtime`. All panic values and messages are made
+in Go. `rt` calls Go through a few hooks in the program descriptor
+(`crates/lower/src/link.rs`). There are two generations of `rt` behind one interface.
 
 ## Generation 1: prototype (M1 to M4)
 
@@ -24,12 +28,16 @@ called by generated code. There are two generations behind one interface.
   - While the world is stopped the collector uses only `mmap` memory and its own
     locks. It never calls `malloc`, stdio or the dynamic loader, since a stopped
     thread may hold their locks.
-- **Maps**: a simple insertion-ordered table with randomised iteration start,
-  until `internal/runtime/maps` can be compiled from Go (M3).
-
-M3 extends this generation with what the standard library needs to start: timers,
-semaphores, a poller that may answer "not pollable", finalizers, cleanups and weak
-pointers (`os` and `internal/poll` use them).
+- **Maps**: the oracle's `internal/runtime/maps`.
+- **Timers**: one heap and one system goroutine that runs expired timers. Timers
+  with a channel are in the heap only while a goroutine waits on the channel, as in
+  the oracle since Go 1.23.
+- **Processors** exist only as numbers for `procPin`, which `sync.Pool` needs. The
+  pools are cleared at the start of a collection unless a goroutine is pinned.
+- **Finalizers, cleanups, weak pointers**: a table of objects with such specials,
+  examined after marking. One system goroutine runs finalizers and cleanups.
+- **Coroutines** (`iter.Pull`) are goroutines that hand over to each other.
+- **Poller**: none; `pollOpen` fails, so files use blocking system calls.
 
 ### Roots
 
@@ -39,6 +47,7 @@ A conservative scan is only sound if it covers everything:
 - each stack from its top down to SP, **plus the 128-byte red zone below SP**;
 - general **and vector registers** (LLVM moves pairs of pointers through `xmm`), from
   the signal context or the published save area;
+- the heap of timers, the list of finalizers to run and the payloads of specials;
 - Go pointers owned by the runtime. Rust heap memory is not scanned, so wait
   queues, defer records and map tables live in GC memory or on scanned stacks. This
   includes short windows: a closure whose only copy was in a goroutine record not

@@ -8,9 +8,10 @@ the submodule itself is never edited.
 
 | Package | Treatment |
 |---|---|
-| `runtime` | Go-visible API in the overlay, implemented by calls into `rt` |
+| `runtime` | Selected files of the oracle, the rest in the overlay, implemented by calls into `rt` |
 | `internal/runtime/atomic`, `sync/atomic`, `math/bits` | Compiler intrinsics to LLVM atomics and bit operations. Pointer stores, swaps and CAS go through barrier-aware functions |
 | `internal/runtime/maps` | Compiled as is, with the portable group matching and hash |
+| `internal/cpu` | Reports no optional instructions, so that the Go variants are used |
 | `internal/bytealg` | Generic Go versions first, then intrinsics or Rust |
 | `internal/runtime/syscall/linux`, `syscall` | Raw syscall stubs in `rt` |
 | `reflect` | Mostly as is (D4). Patched: `Value.call`, `MakeFunc`, `makeMethodValue` pass the func type so that the wrapper tables of 03 can be used; `internal/abi` register counts are 0 so arguments use a memory frame. A `FuncOf` signature absent from the program has no wrapper and panics with a clear message |

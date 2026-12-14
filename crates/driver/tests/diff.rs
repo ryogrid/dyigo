@@ -33,7 +33,7 @@ fn matches_official_toolchain() {
             let r = Command::new(&exe).env("DYIGO_GCSTRESS", stress).output().unwrap();
             std::fs::remove_file(&exe).unwrap();
             assert_eq!(format!("exit {}", r.status.code().unwrap()), code, "{} {opt:?}", src.display());
-            let got = String::from_utf8_lossy(&r.stderr).into_owned();
+            let got = String::from_utf8_lossy(&[r.stdout, r.stderr].concat()).into_owned();
             assert_eq!(until_traceback(&got), until_traceback(want), "{} {opt:?} stress={stress}", src.display());
             n += 1;
         }

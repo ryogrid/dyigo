@@ -1,0 +1,310 @@
+package runtime
+
+import (
+	"internal/abi"
+	"internal/bytealg"
+	"unsafe"
+)
+
+// _panic is struct Panic of crates/rt/src/panic.rs, which runs deferred calls
+// and recovers.
+type _panic struct {
+	arg        any
+	recovered  bool
+	goexit     bool
+	repanicked bool
+	link       *_panic
+}
+
+// Functions called by generated code, with the names it uses.
+
+//go:linkname panicmem rt_panic_nil
+func panicmem() { panic(memoryError) }
+
+//go:linkname panicdivide rt_panic_divide
+func panicdivide() { panic(divideError) }
+
+//go:linkname panicshift rt_panic_shift
+func panicshift() { panic(shiftError) }
+
+//go:linkname panicIndex rt_panic_index
+func panicIndex(x int64, y int, signed bool) {
+	panic(boundsError{x: x, signed: signed, y: y, code: abi.BoundsIndex})
+}
+
+// kind: 0 = high bound against capacity, 1 = high against length,
+// 2 = low against high, 3 = max against capacity, 4 = high against max,
+// 5 = max against length (arrays), 6 = low against high with a max;
+// plus 8 if x is unsigned.
+//
+//go:linkname panicSlice rt_panic_slice
+func panicSlice(x int64, y int, kind int32) {
+	code := [...]abi.BoundsErrorCode{
+		abi.BoundsSliceAcap, abi.BoundsSliceAlen, abi.BoundsSliceB, abi.BoundsSlice3Acap, abi.BoundsSlice3B,
+		abi.BoundsSlice3Alen, abi.BoundsSlice3C,
+	}[kind&7]
+	panic(boundsError{x: x, signed: kind&8 == 0, y: y, code: code})
+}
+
+//go:linkname panicSliceConvert rt_panic_to_array
+func panicSliceConvert(have, want int) {
+	panic(boundsError{x: int64(want), signed: true, y: have, code: abi.BoundsConvert})
+}
+
+func panicmemAddr(addr uintptr) {
+	panic(errorAddressString{msg: "invalid memory address or nil pointer dereference", addr: addr})
+}
+
+var shiftError = error(errorString("negative shift amount"))
+var divideError = error(errorString("integer divide by zero"))
+var overflowError = error(errorString("integer overflow"))
+var memoryError = error(errorString("invalid memory address or nil pointer dereference"))
+
+func panicoverflow() { panic(overflowError) }
+
+var rangeDoneError = error(errorString("range function continued iteration after function for loop body returned false"))
+var rangePanicError = error(errorString("range function continued iteration after loop body panic"))
+var rangeExhaustedError = error(errorString("range function continued iteration after whole loop exit"))
+var rangeMissingPanicError = error(errorString("range function recovered a loop body panic and did not resume panicking"))
+
+//go:linkname panicrangestate rt_panic_range_state
+func panicrangestate(state int) {
+	switch abi.RF_State(state) {
+	case abi.RF_DONE:
+		panic(rangeDoneError)
+	case abi.RF_PANIC:
+		panic(rangePanicError)
+	case abi.RF_EXHAUSTED:
+		panic(rangeExhaustedError)
+	case abi.RF_MISSING_PANIC:
+		panic(rangeMissingPanicError)
+	}
+	throw("unexpected state passed to panicrangestate")
+}
+
+// unsafeCheck checks the arguments of unsafe.Slice with elements of the given
+// size, and of unsafe.String (size -1).
+//
+//go:linkname unsafeCheck rt_unsafe_slice_check
+func unsafeCheck(p unsafe.Pointer, n int, size int) {
+	if size < 0 {
+		unsafestring(p, n)
+		return
+	}
+	if n < 0 {
+		panicunsafeslicelen()
+	}
+	if p == nil {
+		if n > 0 {
+			panicunsafeslicenilptr()
+		}
+		return
+	}
+	if size != 0 && uintptr(n) > -uintptr(p)/uintptr(size) {
+		panicunsafeslicelen()
+	}
+}
+
+// Functions called by crates/rt.
+
+// rtError raises an error found by crates/rt: an errorString, a plainError,
+// the comparison of an uncomparable type, or a nil dereference.
+func rtError(kind int, p unsafe.Pointer, n int) {
+	switch kind {
+	case 0:
+		panic(errorString(gostringn((*byte)(p), n)))
+	case 1:
+		panic(plainError(gostringn((*byte)(p), n)))
+	case 2:
+		panic(errorString("comparing uncomparable type " + toRType((*_type)(p)).string()))
+	}
+	panicmem()
+}
+
+var panicnil = &godebugInc{name: "panicnil"}
+
+// rtPanicNil is called for panic(nil). It returns if that is permitted.
+func rtPanicNil() {
+	if debug.panicnil.Load() != 1 {
+		panic(new(PanicNilError))
+	}
+	panicnil.IncNonDefault()
+}
+
+// rtFatalPanic ends the program after a panic that nothing recovered.
+func rtFatalPanic(p *_panic) {
+	preprintpanics(p)
+	gp := getg()
+	panicking.Add(1)
+	gp.m.dying = 1
+	printpanics(p)
+	dopanic(gp)
+}
+
+// rtSigpanic runs after a memory fault on the stack of the goroutine that
+// caused it.
+func rtSigpanic(sig uint32, addr uintptr) {
+	gp := getg()
+	if sig == _SIGSEGV && addr < 4096 {
+		panicmem()
+	}
+	if gp.paniconfault {
+		panicmemAddr(addr)
+	}
+	print("unexpected fault address ", hex(addr), "\n")
+	throw("fault")
+}
+
+// preprintpanics calls all needed methods before anything is printed.
+func preprintpanics(p *_panic) {
+	defer func() {
+		text := "panic while printing panic value"
+		switch r := recover().(type) {
+		case nil:
+			// nothing to do
+		case string:
+			throw(text + ": " + r)
+		default:
+			throw(text + ": type " + toRType(efaceOf(&r)._type).string())
+		}
+	}()
+	for p != nil {
+		if p.link != nil && *efaceOf(&p.link.arg) == *efaceOf(&p.arg) {
+			// This panic contains the same value as the next one in the chain.
+			// Mark it as repanicked. We will skip printing it twice in a row.
+			p.link.repanicked = true
+			p = p.link
+			continue
+		}
+		switch v := p.arg.(type) {
+		case error:
+			p.arg = v.Error()
+		case stringer:
+			p.arg = v.String()
+		}
+		p = p.link
+	}
+}
+
+func printpanics(p *_panic) {
+	if p.link != nil {
+		printpanics(p.link)
+		if p.link.repanicked {
+			return
+		}
+		if !p.link.goexit {
+			print("\t")
+		}
+	}
+	if p.goexit {
+		return
+	}
+	print("panic: ")
+	printpanicval(p.arg)
+	if p.recovered && p.repanicked {
+		print(" [recovered, repanicked]")
+	} else if p.recovered {
+		print(" [recovered]")
+	}
+	print("\n")
+}
+
+// dopanic prints the traceback and exits.
+func dopanic(gp *g) {
+	level, _, crash := gotraceback()
+	if level > 0 {
+		print("\n")
+		traceback(gp)
+	}
+	if crash {
+		rt_abort()
+	}
+	exit(2)
+}
+
+// A PanicNilError happens when code calls panic(nil).
+//
+// Before Go 1.21, programs that called panic(nil) observed recover returning nil.
+// Starting in Go 1.21, programs that call panic(nil) observe recover returning a *PanicNilError.
+// Programs can change back to the old behavior by setting GODEBUG=panicnil=1.
+type PanicNilError struct {
+	// This field makes PanicNilError structurally different from
+	// any other struct in this package, and the _ makes it different
+	// from any struct in other packages too.
+	_ [0]*PanicNilError
+}
+
+func (*PanicNilError) Error() string { return "runtime error: panic called with nil argument" }
+func (*PanicNilError) RuntimeError() {}
+
+//go:linkname throw
+func throw(s string) {
+	fatalthrow(s, throwTypeRuntime)
+}
+
+// fatal is for errors of the user; runtime frames are not of interest.
+//
+//go:linkname fatal
+func fatal(s string) {
+	fatalthrow(s, throwTypeUser)
+}
+
+func fatalthrow(s string, t throwType) {
+	gp := getg()
+	gp.m.throwing = t
+	gp.m.dying = 1
+	panicking.Add(1)
+	print("fatal error: ")
+	printindented(s)
+	print("\n")
+	dopanic(gp)
+}
+
+//go:linkname sync_throw sync.throw
+func sync_throw(s string) { throw(s) }
+
+//go:linkname sync_fatal sync.fatal
+func sync_fatal(s string) { fatal(s) }
+
+//go:linkname rand_fatal crypto/rand.fatal
+func rand_fatal(s string) { fatal(s) }
+
+//go:linkname sysrand_fatal crypto/internal/sysrand.fatal
+func sysrand_fatal(s string) { fatal(s) }
+
+//go:linkname fips_fatal crypto/internal/fips140.fatal
+func fips_fatal(s string) { fatal(s) }
+
+//go:linkname maps_fatal internal/runtime/maps.fatal
+func maps_fatal(s string) { fatal(s) }
+
+//go:linkname internal_sync_throw internal/sync.throw
+func internal_sync_throw(s string) { throw(s) }
+
+//go:linkname internal_sync_fatal internal/sync.fatal
+func internal_sync_fatal(s string) { fatal(s) }
+
+//go:linkname cgroup_throw internal/runtime/cgroup.throw
+func cgroup_throw(s string) { throw(s) }
+
+// Goexit terminates the goroutine that calls it. No other goroutine is affected.
+// Goexit runs all deferred calls before terminating the goroutine. Because Goexit
+// is not a panic, any recover calls in those deferred functions will return nil.
+//
+// Calling Goexit from the main goroutine terminates that goroutine
+// without func main returning. Since func main has not returned,
+// the program continues execution of other goroutines.
+// If all other goroutines exit, the program crashes.
+func Goexit() { rt_goexit() }
+
+// panicCheck1 turns errors inside of the runtime into fatal ones in the oracle,
+// where it can tell them by the caller.
+func panicCheck1(pc uintptr, msg string) {}
+
+// rtPanicWrap is called by the method wrappers of pointer types for methods
+// with value receivers, if the pointer is nil.
+func rtPanicWrap(typ, meth string) {
+	panic(plainError("value method " + typ + "." + meth + " called using nil *" + typ[bytealg.LastIndexByteString(typ, '.')+1:] + " pointer"))
+}
+
+func panicwrap() {}

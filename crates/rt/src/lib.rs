@@ -1,31 +1,55 @@
 //! The dyigo runtime, generation 1 (design/04-runtime.md): one kernel thread per
 //! goroutine and a stop-the-world mark and sweep collector.
 //!
-//! Conventions: `rt_*` functions are called by generated code. Go pointers must
-//! never be stored in Rust heap memory, which the collector does not scan.
+//! Conventions: `rt_*` functions are called by generated code and by the Go part
+//! of the runtime, overlay/runtime. Go pointers must never be stored in Rust heap
+//! memory, which the collector does not scan.
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref)]
 #![allow(non_upper_case_globals)]
 
 pub mod chan;
 pub mod gc;
-pub mod map;
+pub mod os;
 pub mod panic;
 pub mod print;
 pub mod sched;
+pub mod sema;
+pub mod signal;
 pub mod strings;
+pub mod timer;
 pub mod types;
 
-use types::{RType, Str};
+use types::{Str, Type};
 
-/// What the compiler tells the runtime about the program.
+/// The code of a Go function. They all take the closure context in r10, which
+/// functions without captures ignore.
+pub type Code = *const u8;
+
+/// What the compiler tells the runtime about the program (crates/emit/src/lib.rs).
 #[repr(C)]
 pub struct Program {
-    pub main: extern "C" fn(),
+    /// Func value that initialises all packages and calls main.main.
+    pub start: *const Code,
     pub roots: *const Root,
     pub nroots: usize,
-    /// Type of `func() string`, the signature of `error.Error`.
-    pub error_sig: *const RType,
-    pub string_type: *const RType,
+    pub itabs: *const u8,
+    pub nitabs: usize,
+    pub typelinks: *const u8,
+    pub ntypelinks: usize,
+    pub hooks: Hooks,
+}
+/// Go functions called by this library, in the order of HOOKS in
+/// crates/lower/src/link.rs. They are defined in overlay/runtime.
+#[repr(C)]
+pub struct Hooks {
+    pub main: extern "C" fn(i32, *const *const u8, *const Code) -> !,
+    pub error: extern "C" fn(i64, *const u8, usize) -> !,
+    pub panic_nil: extern "C" fn(),
+    pub fatal_panic: extern "C" fn(*mut panic::Panic) -> !,
+    pub sigpanic: extern "C" fn(u32, usize) -> !,
+    pub clear_pools: extern "C" fn(),
+    pub timers: Code,
+    pub run_timer: extern "C" fn(*mut timer::Timer, usize, i64),
 }
 #[repr(C)]
 pub struct Root {
@@ -33,13 +57,19 @@ pub struct Root {
     pub size: usize,
 }
 
-pub static mut PROGRAM: *const Program = std::ptr::null();
+static mut PROGRAM: *const Program = std::ptr::null();
+static mut ARGS: (i32, *const *const u8) = (0, std::ptr::null());
+
+pub fn program() -> &'static Program {
+    unsafe { &*PROGRAM }
+}
 
 #[no_mangle]
-pub unsafe extern "C" fn rt_start(p: *const Program) -> ! {
+pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *const u8) -> ! {
     PROGRAM = p;
+    ARGS = (argc, argv);
     gc::init();
-    panic::init();
+    signal::init();
     sched::run_main()
 }
 
@@ -60,6 +90,21 @@ pub unsafe fn write_stderr(mut b: &[u8]) {
 pub unsafe fn fatal(msg: &str) -> ! {
     write_stderr(format!("fatal error: {msg}\n").as_bytes());
     libc::_exit(2)
+}
+
+/// Raises errorString(msg).
+pub unsafe fn runtime_error(msg: &str) -> ! {
+    (program().hooks.error)(0, msg.as_ptr(), msg.len())
+}
+/// Raises plainError(msg).
+pub unsafe fn plain_error(msg: &str) -> ! {
+    (program().hooks.error)(1, msg.as_ptr(), msg.len())
+}
+pub unsafe fn uncomparable(t: *const Type) -> ! {
+    (program().hooks.error)(2, t.cast(), 0)
+}
+pub unsafe fn nil_dereference() -> ! {
+    (program().hooks.error)(3, std::ptr::null(), 0)
 }
 
 pub(crate) unsafe fn bytes<'a>(s: Str) -> &'a [u8] {

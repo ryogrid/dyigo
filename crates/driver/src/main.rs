@@ -219,8 +219,10 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         let rt = l.load_paths(&["runtime"]);
         program.syntax_errors.extend(rt.syntax_errors);
         program.import_errors.extend(rt.import_errors);
-        let have: Vec<_> = program.packages.iter().map(|p| p.path.clone()).collect();
-        program.packages.splice(0..0, rt.packages.into_iter().filter(|p| !have.contains(&p.path)));
+        // In front, since the order is that of the imports.
+        let have: Vec<_> = rt.packages.iter().map(|p| p.path.clone()).collect();
+        let rest = std::mem::replace(&mut program.packages, rt.packages);
+        program.packages.extend(rest.into_iter().filter(|p| !have.contains(&p.path)));
     }
     let map = l.source_map.clone();
     let mut errs = std::mem::take(&mut program.syntax_errors);
@@ -301,7 +303,14 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
 fn front_end(o: &Options) -> Vec<dyigo_emit::Module> {
     let (mut c, pkgs) = check(o, true);
     match dyigo_lower::lower(&mut c, &pkgs, &dyigo_emit::intrinsic_names()) {
-        Ok(p) => dyigo_emit::emit(p, c.source.clone()),
+        Ok(mut p) => {
+            // cmd/link does this in the oracle.
+            if let Some(g) = p.globals.iter_mut().find(|g| g.symbol == "runtime.defaultGOROOT") {
+                let root = goroot().canonicalize().unwrap_or_else(|e| fail(e));
+                g.init = dyigo_tir::Data::Str(root.into_os_string().into_encoded_bytes());
+            }
+            dyigo_emit::emit(p, c.source.clone())
+        }
         Err(e) => report(&c.source.borrow(), e),
     }
 }

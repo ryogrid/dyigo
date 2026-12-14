@@ -5,8 +5,9 @@
 //! and nothing here may call malloc: a stopped thread may hold its locks.
 
 use crate::sched::{self, G};
+use crate::types::Pair;
 use std::mem::size_of;
-use std::ptr::{addr_of_mut, null_mut};
+use std::ptr::{addr_of, addr_of_mut, null_mut};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 const PAGE: usize = 8192;
@@ -55,15 +56,24 @@ struct Heap {
     stack: *mut usize,
     sp: usize,
     stress: bool,
+    /// GOGC; negative if off.
+    percent: i64,
+    /// Objects allocated and freed, by size class; 0 for large ones.
+    counts: [[u64; 2]; 68],
+    total_alloc: u64,
+    collections: usize,
+    pause_total: u64,
+    /// Duration and end of the last collections.
+    pauses: [[u64; 2]; 256],
 }
 
 static mut HEAP: Heap = Heap {
     base: 0, used_pages: 0, page_span: null_mut(), spans: null_mut(), nspans: 0, current: [[null_mut(); 2]; 68],
     partial: [[null_mut(); 2]; 68], free_spans: null_mut(), live: 0, next_gc: 4 << 20, stack: null_mut(), sp: 0, stress: false,
+    percent: 100, counts: [[0; 2]; 68], total_alloc: 0, collections: 0, pause_total: 0, pauses: [[0; 2]; 256],
 };
-pub static COLLECTIONS: AtomicU64 = AtomicU64::new(0);
 
-unsafe fn reserve(size: usize) -> *mut u8 {
+pub unsafe fn reserve(size: usize) -> *mut u8 {
     let p = libc::mmap(null_mut(), size, libc::PROT_READ | libc::PROT_WRITE,
         libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0);
     if p == libc::MAP_FAILED {
@@ -100,9 +110,17 @@ fn class_of(size: usize) -> usize {
     CLASSES.partition_point(|c| (*c as usize) < size)
 }
 
-/// The size gc would allocate for `size` bytes (runtime/msize.go).
-pub fn round_up_size(size: usize) -> usize {
-    if size <= MAX_SMALL { if size == 0 { 0 } else { CLASSES[class_of(size)] as usize } } else { size.next_multiple_of(PAGE) }
+/// The usable size that gc would allocate for `size` bytes (runtime/msize.go).
+pub fn round_up_size(size: usize, noscan: bool) -> usize {
+    const HEADER: usize = 8; // of objects with pointers that are larger than 512 bytes
+    let header = if !noscan && size > 512 { HEADER } else { 0 };
+    if size == 0 {
+        0
+    } else if size <= MAX_SMALL - HEADER {
+        CLASSES[class_of(size + header)] as usize - header
+    } else {
+        size.next_multiple_of(PAGE)
+    }
 }
 
 impl Heap {
@@ -165,6 +183,8 @@ impl Heap {
             (*s).alloc[0] = 1;
             (*s).free = 0;
             self.live += (*s).npages * PAGE;
+            self.total_alloc += ((*s).npages * PAGE) as u64;
+            self.counts[0][0] += 1;
             return (*s).start as *mut u8;
         }
         let (c, k) = (class_of(size), noscan as usize);
@@ -182,6 +202,8 @@ impl Heap {
                 s.cursor = i;
                 s.free -= 1;
                 self.live += elem;
+                self.total_alloc += elem as u64;
+                self.counts[c + 1][0] += 1;
                 let p = (s.start + i * elem) as *mut u8;
                 libc::memset(p.cast(), 0, elem);
                 return p;
@@ -197,24 +219,33 @@ impl Heap {
         }
     }
 
-    unsafe fn mark_ptr(&mut self, p: usize) {
+    /// The span and index of the allocated object that contains `p`.
+    unsafe fn find(&self, p: usize) -> Option<(*mut Span, usize)> {
         if p.wrapping_sub(self.base) >= self.used_pages * PAGE {
-            return;
+            return None;
         }
         let i = *self.page_span.add((p - self.base) / PAGE);
         if i == 0 {
-            return;
+            return None;
         }
-        let s = &mut *self.spans.add(i as usize - 1);
+        let sp = self.spans.add(i as usize - 1);
+        let s = &*sp;
         if s.elem == 0 {
-            return;
+            return None;
         }
         let o = if s.n == 1 { 0 } else { (p - s.start) / s.elem };
-        if o >= s.n {
-            return;
-        }
+        (o < s.n && s.alloc[o / 64] & 1 << (o % 64) != 0).then_some((sp, o))
+    }
+    /// Will the object survive? Memory outside of the heap does.
+    unsafe fn marked(&self, p: usize) -> bool {
+        self.find(p).is_none_or(|(s, o)| (*s).mark[o / 64] & 1 << (o % 64) != 0)
+    }
+
+    unsafe fn mark_ptr(&mut self, p: usize) {
+        let Some((s, o)) = self.find(p) else { return };
+        let s = &mut *s;
         let (w, b) = (o / 64, 1u64 << (o % 64));
-        if s.alloc[w] & b == 0 || s.mark[w] & b != 0 {
+        if s.mark[w] & b != 0 {
             return;
         }
         s.mark[w] |= b;
@@ -231,6 +262,10 @@ impl Heap {
             self.mark_ptr(*(p as *const usize));
             p += 8;
         }
+        self.drain();
+    }
+    /// Scans marked objects until there are none left.
+    unsafe fn drain(&mut self) {
         while self.sp > 0 {
             self.sp -= 2;
             let (start, size) = (*self.stack.add(self.sp), *self.stack.add(self.sp + 1));
@@ -243,12 +278,18 @@ impl Heap {
     }
 
     unsafe fn collect(&mut self, own_sp: usize) {
+        let start = crate::os::rt_nanotime();
         sched::stop_world();
-        let prog = &*crate::PROGRAM;
+        if !sched::any_pinned() {
+            (crate::program().hooks.clear_pools)();
+        }
+        let prog = crate::program();
         for i in 0..prog.nroots {
             let r = &*prog.roots.add(i);
             self.scan(r.ptr as usize, r.ptr as usize + r.size);
         }
+        let (lo, n) = crate::timer::roots();
+        self.scan(lo, lo + n);
         let me = sched::getg();
         let mut g = sched::first_g();
         while !g.is_null() {
@@ -270,9 +311,19 @@ impl Heap {
             }
             g = (*g).next;
         }
+        self.mark_specials();
         self.sweep();
-        COLLECTIONS.fetch_add(1, Relaxed);
+        let end = crate::os::rt_nanotime();
+        let wall = crate::os::rt_walltime();
+        self.pauses[self.collections % 256] = [(end - start) as u64, (wall.0 * 1_000_000_000 + wall.1) as u64];
+        self.pause_total += (end - start) as u64;
+        self.collections += 1;
         sched::start_world();
+        // Finalizers found above.
+        if !FINALIZERS.is_null() && !FINALIZER_G.is_null() {
+            sched::ready(FINALIZER_G);
+            FINALIZER_G = null_mut();
+        }
     }
 
     unsafe fn sweep(&mut self) {
@@ -290,6 +341,11 @@ impl Heap {
                 continue;
             }
             let used: usize = if s.elem == 0 { 0 } else { s.mark.iter().map(|w| w.count_ones() as usize).sum() };
+            if s.elem != 0 {
+                let before: u32 = s.alloc.iter().map(|w| w.count_ones()).sum();
+                let c = if s.elem > MAX_SMALL { 0 } else { class_of(s.elem) + 1 };
+                self.counts[c][1] += before as u64 - used as u64;
+            }
             if used == 0 {
                 s.elem = 0;
                 // Merge with the preceding free span if adjacent.
@@ -323,7 +379,11 @@ impl Heap {
                 self.partial[c][k] = sp;
             }
         }
-        self.next_gc = (self.live * 2).max(4 << 20);
+        self.set_goal();
+    }
+    fn set_goal(&mut self) {
+        let p = self.percent as usize;
+        self.next_gc = if self.percent < 0 { usize::MAX } else { (self.live + self.live / 100 * p).max((4 << 20) / 100 * p) };
     }
 }
 
@@ -369,4 +429,280 @@ pub unsafe fn alloc_raw(size: usize, noscan: bool) -> *mut u8 {
 #[no_mangle]
 pub unsafe extern "C" fn rt_alloc(size: u64, noscan: bool) -> *mut u8 {
     alloc_raw(size as usize, noscan)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_gc() {
+    // The oracle parks the caller, which lets goroutines that are about to block
+    // or end do so. Here it matters even more: a running thread keeps everything
+    // alive that is left on its stack.
+    let limit = crate::os::rt_nanotime() + 1_000_000;
+    while sched::others_running() && crate::os::rt_nanotime() < limit {
+        libc::sched_yield();
+    }
+    sched::lock();
+    rt_with_regs(collect_here);
+    sched::unlock();
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_gc_percent(percent: i32) -> i32 {
+    sched::lock();
+    let h = &mut *addr_of_mut!(HEAP);
+    let old = h.percent as i32;
+    h.percent = percent as i64;
+    h.set_goal();
+    sched::unlock();
+    old
+}
+
+/// Start and size of the heap object that contains `p`, or zeros.
+#[no_mangle]
+pub unsafe extern "C" fn rt_object(p: usize) -> Pair {
+    sched::lock();
+    let h = &*addr_of!(HEAP);
+    let r = h.find(p).map_or(Pair(0, 0), |(s, o)| Pair((*s).start + o * (*s).elem, (*s).elem));
+    sched::unlock();
+    r
+}
+/// Is `p` in the data of the executable, or the address of zero-size objects?
+#[no_mangle]
+pub unsafe extern "C" fn rt_is_static(p: usize) -> bool {
+    extern "C" {
+        static __executable_start: u8;
+        static _end: u8;
+    }
+    (addr_of!(__executable_start) as usize..addr_of!(_end) as usize).contains(&p)
+}
+
+/// struct rtMemStats in overlay/runtime/mstats.go.
+#[repr(C)]
+pub struct MemStats {
+    alloc: u64,
+    total_alloc: u64,
+    sys: u64,
+    inuse: u64,
+    objects: u64,
+    mallocs: u64,
+    next_gc: u64,
+    last_gc: u64,
+    pause_total: u64,
+    stacks: u64,
+    num_gc: u64,
+    percent: i64,
+    pause_ns: [u64; 256],
+    pause_end: [u64; 256],
+    by_size: [[u64; 2]; 68],
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_memstats(m: *mut MemStats) {
+    sched::lock();
+    let (h, m) = (&*addr_of!(HEAP), &mut *m);
+    m.alloc = h.live as u64;
+    m.total_alloc = h.total_alloc;
+    m.sys = (h.used_pages * PAGE) as u64;
+    m.inuse = (0..h.nspans).map(|i| &*h.spans.add(i)).filter(|s| s.elem != 0).map(|s| (s.npages * PAGE) as u64).sum();
+    m.mallocs = h.counts.iter().map(|c| c[0]).sum();
+    m.objects = m.mallocs - h.counts.iter().map(|c| c[1]).sum::<u64>();
+    m.next_gc = h.next_gc as u64;
+    m.last_gc = if h.collections == 0 { 0 } else { h.pauses[(h.collections - 1) % 256][1] };
+    m.pause_total = h.pause_total;
+    m.stacks = sched::rt_threads() as u64 * 16384;
+    m.num_gc = h.collections as u64;
+    m.percent = h.percent;
+    for i in 0..256 {
+        [m.pause_ns[i], m.pause_end[i]] = h.pauses[i];
+    }
+    m.by_size = h.counts;
+    sched::unlock();
+}
+
+// ---- finalizers, cleanups and weak pointers
+
+// Kinds of specials, as in overlay/runtime/mfinal.go.
+const FINALIZER: usize = 0;
+const WEAK: usize = 2;
+
+/// Something to do when an object becomes unreachable.
+struct Special {
+    /// The address it was registered for, anywhere in the object; 0 if free.
+    ptr: usize,
+    kind: usize,
+    /// A heap object kept alive by this entry: `Finalizer`, or for weak pointers
+    /// the word holding the address.
+    payload: *mut u8,
+    /// Next entry with the same hash, or next free entry; index + 1.
+    next: u32,
+}
+/// First part of struct finalizer in overlay/runtime/mfinal.go.
+#[repr(C)]
+struct Finalizer {
+    next: *mut Finalizer,
+    arg: *mut u8,
+}
+
+const BUCKETS: usize = 1 << 16;
+/// Entries and hash table, in memory outside of the malloc heap.
+static mut SPECIALS: *mut Special = null_mut();
+static mut NSPECIALS: usize = 0;
+static mut FREE_SPECIAL: u32 = 0;
+static mut TABLE: *mut u32 = null_mut();
+/// Finalizers and cleanups to run; a root.
+static mut FINALIZERS: *mut Finalizer = null_mut();
+/// The goroutine that runs them, if it is waiting.
+static mut FINALIZER_G: *mut G = null_mut();
+static mut FINALIZERS_BUSY: bool = false;
+
+unsafe fn bucket(p: usize) -> *mut u32 {
+    if TABLE.is_null() {
+        TABLE = reserve(BUCKETS * 4).cast();
+        SPECIALS = reserve(size_of::<Special>() << 30).cast();
+    }
+    TABLE.add((p >> 3).wrapping_mul(0x9E37_79B9) % BUCKETS)
+}
+/// The link to the first matching entry, or to the end of the chain.
+unsafe fn find_special(p: usize, kind: usize, payload: *mut u8) -> *mut u32 {
+    let mut link = bucket(p);
+    while *link != 0 {
+        let s = &mut *SPECIALS.add(*link as usize - 1);
+        if s.ptr == p && s.kind == kind && (payload.is_null() || s.payload == payload) {
+            break;
+        }
+        link = &mut s.next;
+    }
+    link
+}
+unsafe fn free_special(link: *mut u32) {
+    let i = *link;
+    let s = &mut *SPECIALS.add(i as usize - 1);
+    *link = s.next;
+    *s = Special { ptr: 0, kind: 0, payload: null_mut(), next: FREE_SPECIAL };
+    FREE_SPECIAL = i;
+}
+
+/// Fails if there is one already, except for cleanups.
+#[no_mangle]
+pub unsafe extern "C" fn rt_special_add(p: usize, kind: usize, payload: *mut u8) -> bool {
+    sched::lock();
+    let unique = kind == FINALIZER || kind == WEAK;
+    let ok = !unique || *find_special(p, kind, null_mut()) == 0;
+    if ok {
+        let i = if FREE_SPECIAL != 0 {
+            FREE_SPECIAL
+        } else {
+            let _ = bucket(p);
+            NSPECIALS += 1;
+            NSPECIALS as u32
+        };
+        let (s, b) = (SPECIALS.add(i as usize - 1), bucket(p));
+        if i == FREE_SPECIAL {
+            FREE_SPECIAL = (*s).next;
+        }
+        *s = Special { ptr: p, kind, payload, next: *b };
+        *b = i;
+    }
+    sched::unlock();
+    ok
+}
+/// The payload of the entry, or null.
+#[no_mangle]
+pub unsafe extern "C" fn rt_special_get(p: usize, kind: usize) -> *mut u8 {
+    sched::lock();
+    let i = *find_special(p, kind, null_mut());
+    let r = if i == 0 { null_mut() } else { (*SPECIALS.add(i as usize - 1)).payload };
+    sched::unlock();
+    r
+}
+/// Removes the entry with this payload, or any if it is null.
+#[no_mangle]
+pub unsafe extern "C" fn rt_special_remove(p: usize, kind: usize, payload: *mut u8) -> bool {
+    sched::lock();
+    let link = find_special(p, kind, payload);
+    let found = *link != 0;
+    if found {
+        free_special(link);
+    }
+    sched::unlock();
+    found
+}
+
+/// Waits for finalizers and returns the list of them.
+#[no_mangle]
+pub unsafe extern "C" fn rt_finalizer_next() -> *mut u8 {
+    loop {
+        sched::lock();
+        let f = FINALIZERS;
+        FINALIZERS = null_mut();
+        FINALIZERS_BUSY = !f.is_null();
+        if !f.is_null() {
+            sched::unlock();
+            return f.cast();
+        }
+        FINALIZER_G = sched::getg();
+        sched::park();
+    }
+}
+/// Have all finalizers found so far been run?
+#[no_mangle]
+pub unsafe extern "C" fn rt_finalizers_idle() -> bool {
+    sched::lock();
+    let r = FINALIZERS.is_null() && !FINALIZERS_BUSY;
+    sched::unlock();
+    r
+}
+
+impl Heap {
+    /// The end of marking: decides what happens to unreachable objects with
+    /// specials. Oracle: markrootSpans in mgcmark.go, sweep in mgcsweep.go.
+    unsafe fn mark_specials(&mut self) {
+        let list = std::slice::from_raw_parts_mut(if NSPECIALS == 0 { std::ptr::dangling_mut() } else { SPECIALS }, NSPECIALS);
+        self.mark_ptr(FINALIZERS as usize);
+        self.drain();
+        for s in list.iter().filter(|s| s.ptr != 0) {
+            self.mark_ptr(s.payload as usize);
+            if s.kind == FINALIZER {
+                // What the finalizer can reach stays, but not the object itself:
+                // so finalizers run in the order of references.
+                if let Some((sp, o)) = self.find(s.ptr) {
+                    if !(*sp).noscan {
+                        let p = (*sp).start + o * (*sp).elem;
+                        self.scan(p, p + (*sp).elem);
+                    }
+                }
+            }
+            self.drain();
+        }
+        // Weak pointers are cleared before finalizers make objects reachable again.
+        for s in list.iter_mut().filter(|s| s.ptr != 0 && s.kind == WEAK) {
+            if !self.marked(s.ptr) {
+                *s.payload.cast::<usize>() = 0;
+                free_special(find_special(s.ptr, WEAK, s.payload));
+            }
+        }
+        for kind in [FINALIZER, FINALIZER + 1] {
+            let mut i = 0;
+            while i < NSPECIALS {
+                let s = &*SPECIALS.add(i);
+                i += 1;
+                if s.ptr == 0 || s.kind != kind || self.marked(s.ptr) {
+                    continue;
+                }
+                let f: *mut Finalizer = s.payload.cast();
+                (*f).next = FINALIZERS;
+                FINALIZERS = f;
+                if kind == FINALIZER {
+                    (*f).arg = s.ptr as *mut u8;
+                }
+                free_special(find_special(s.ptr, kind, s.payload));
+            }
+            if kind == FINALIZER {
+                // Only now, as several objects can be equally unreachable.
+                let mut f = FINALIZERS;
+                while !f.is_null() {
+                    self.mark_ptr((*f).arg as usize);
+                    self.drain();
+                    f = (*f).next;
+                }
+            }
+        }
+    }
 }

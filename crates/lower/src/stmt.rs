@@ -270,7 +270,7 @@ impl Lower<'_> {
                 self.op_assign(if *inc { AB::Add } else { AB::Sub }, x, |l, t| l.constant(&one, t));
             }
             S::Assign { op: Some(op), lhs, rhs } => {
-                self.op_assign(*op, &lhs[0], |l, t| if op.is_shift() { l.expr(&rhs[0]) } else { l.expr_as(&rhs[0], t) });
+                self.op_assign(*op, &lhs[0], |l, t| if op.is_shift() { l.shift_count(&rhs[0]) } else { l.expr_as(&rhs[0], t) });
             }
             S::Assign { op: None, lhs, rhs } => {
                 if let ([l], [r]) = (&lhs[..], &rhs[..]) {
@@ -482,7 +482,14 @@ impl Lower<'_> {
                                 let v = l.expr(e);
                                 l.compare(CmpOp::Eq, t.clone(), v)
                             }
-                            None => l.expr_as(e, Basic::Bool.ty()),
+                            None => {
+                                let v = l.expr(e);
+                                if l.p.types.is_interface(v.ty) {
+                                    l.compare(CmpOp::Eq, v, TE::bool(true))
+                                } else {
+                                    v
+                                }
+                            }
                         };
                         l.push(Stmt::If(hit, vec![Stmt::Goto(*b)], vec![]));
                     }

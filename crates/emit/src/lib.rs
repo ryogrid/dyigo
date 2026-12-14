@@ -24,7 +24,8 @@ use std::rc::Rc;
 enum Loc {
     /// An alloca holding the variable. Volatile if recovery from a panic reads it.
     Stack { ptr: String, volatile: bool },
-    /// An alloca holding a pointer to the variable on the heap.
+    /// An alloca holding a pointer to the variable on the heap. Volatile, so that
+    /// recovery finds it, if `FuncState::kept` has it.
     Boxed(String),
 }
 
@@ -38,6 +39,7 @@ struct FuncState {
     terminated: bool,
     vars: HashMap<VarId, Loc>,
     has_frame: bool,
+    kept: HashSet<String>,
     /// Line and column of the current statement.
     line: (usize, usize),
 }
@@ -57,9 +59,13 @@ pub struct Emit {
     next: u32,
     rtypes: HashMap<Ty, String>,
     rtype_queue: Vec<Ty>,
+    type_ids: HashMap<Ty, String>,
+    /// Number of types by hash.
+    type_names: HashMap<u128, u32>,
     itabs: HashMap<(Ty, Ty), String>,
     static_itabs: Vec<String>,
     zero_size: u64,
+    ntypelinks: usize,
     /// Result types of all functions.
     results: Vec<Vec<Ty>>,
 }
@@ -75,7 +81,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>) -> Vec<Module> {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::new(), unit_sizes: HashMap::new(), intrinsics: units::intrinsics(),
         externals: HashMap::new(), f: FuncState::default(), strings: HashMap::new(), next: 0, rtypes: HashMap::new(),
-        rtype_queue: vec![], itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, results: vec![],
+        rtype_queue: vec![], type_ids: HashMap::new(), type_names: HashMap::new(), itabs: HashMap::new(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![],
     };
     g.program();
     g.modules()
@@ -105,29 +111,29 @@ impl Emit {
         for (i, f) in funcs.iter().enumerate() {
             self.func(i as FuncId, f);
         }
-        let string = self.rtype(Basic::String.ty());
         self.flush_rtypes();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
         self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
         self.define("@go.itabs", "constant ", &format!("[{} x ptr] [{}]", itabs.len(), itabs.join(", ")));
         let hooks: Vec<_> = self.p.hooks.clone().into_iter().map(|f| format!("ptr {}", self.symbol(f))).collect();
-        let start = self.symbol(self.p.start);
+        let start = self.static_closure(self.p.start);
         let h = hooks.len();
         self.define(
             "@go.program",
             "constant ",
             &format!(
-                "{{ptr, ptr, i64, ptr, i64, ptr, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, ptr {string}, [{h} x ptr] [{}]}}",
-                itabs.len(), hooks.join(", ")
+                "{{ptr, ptr, i64, ptr, i64, ptr, i64, [{h} x ptr]}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr @go.itabs, i64 {}, \
+                 ptr @go.typelinks, i64 {}, [{h} x ptr] [{}]}}",
+                itabs.len(), self.ntypelinks, hooks.join(", ")
             ),
         );
         let z = self.zero_size;
         self.define("@zero", "constant ", &format!("[{z} x i8] zeroinitializer, align 16"));
-        self.defs.insert(
-            "main".into(),
-            units::Def::plain("data", "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n"),
-        );
+        self.defs.insert("rt_type_equal".into(), units::Def::plain("data", runtime::TYPE_EQUAL.0, runtime::TYPE_EQUAL.1));
+        self.defs.insert("rt_type_hash".into(), units::Def::plain("data", runtime::TYPE_HASH.0, runtime::TYPE_HASH.1));
+        let main = "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n";
+        self.defs.insert("main".into(), units::Def::plain("data", main, "declare i32 @main(i32, ptr)\n"));
     }
 
     fn symbol(&self, f: FuncId) -> String {
@@ -144,10 +150,10 @@ impl Emit {
         let (params, results) = (tys(&f.params), tys(&f.results));
         let key = f.symbol.clone();
         let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
-        let decl = format!("declare {{}}{} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
+        let decl = format!("{} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
         // Some functions with a Go body are better done by an instruction.
         if f.external || self.intrinsics.contains_key(&key) {
-            self.externals.insert(key, decl.replace("{}", ""));
+            self.externals.insert(key, format!("declare {decl}"));
             return;
         }
 
@@ -161,6 +167,9 @@ impl Emit {
                 // Recovery reads results along an edge LLVM does not know.
                 let ptr = self.alloca(x.ty);
                 self.f.vars.insert(*v, Loc::Stack { ptr, volatile: true });
+            } else if f.frame.is_some() {
+                let Loc::Boxed(slot) = self.loc(*v) else { unreachable!() };
+                self.f.kept.insert(slot);
             }
             let zero = self.zero(self.p.vars[*v as usize].ty);
             self.declare(*v, &zero);
@@ -196,10 +205,10 @@ impl Emit {
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{id}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
-            self.llty_results(&results), p.concat(), units::SCOPE, s.allocas, s.body
+            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SCOPE, s.allocas, s.body
         );
-        self.define_func(&symbol, &f.package, text, decl.replace("{}", "hidden "), (escape(key.as_bytes()), at.file, at.line));
+        self.define_func(&symbol, &f.package, text, format!("declare hidden {decl}"), (escape(key.as_bytes()), at.file, at.line));
     }
 
     /// Returns the current contents of the result variables.
@@ -208,14 +217,14 @@ impl Emit {
         match vals.len() {
             0 => self.term("ret void"),
             1 => {
-                let t = self.llty(tys[0]);
+                let t = self.llresult(tys[0]);
                 self.term(&format!("ret {t} {}", vals[0]));
             }
             _ => {
                 let agg = self.llty_results(tys);
                 let mut acc = "poison".to_string();
                 for (i, (v, t)) in vals.iter().zip(tys).enumerate() {
-                    let t = self.llty(*t);
+                    let t = self.llresult(*t);
                     acc = self.val(&format!("insertvalue {agg} {acc}, {t} {v}, {i}"));
                 }
                 self.term(&format!("ret {agg} {acc}"));
@@ -314,7 +323,8 @@ impl Emit {
             Loc::Boxed(slot) => {
                 let p = self.new_object(t);
                 self.store(t, val, &p);
-                self.emit(&format!("store ptr {p}, ptr {slot}"));
+                let volatile = if self.f.kept.contains(&slot) { "volatile " } else { "" };
+                self.emit(&format!("store {volatile}ptr {p}, ptr {slot}"));
             }
             Loc::Stack { ptr, volatile } => self.store_volatile(t, val, &ptr, volatile),
         }
@@ -344,7 +354,10 @@ impl Emit {
     }
     fn var_addr(&mut self, v: VarId) -> (String, bool) {
         match self.loc(v) {
-            Loc::Boxed(slot) => (self.val(&format!("load ptr, ptr {slot}")), false),
+            Loc::Boxed(slot) => {
+                let volatile = if self.f.kept.contains(&slot) { "volatile " } else { "" };
+                (self.val(&format!("load {volatile}ptr, ptr {slot}")), false)
+            }
             Loc::Stack { ptr, volatile } => (ptr, volatile),
         }
     }
@@ -490,11 +503,16 @@ impl Emit {
             _ => "ptr".into(),
         }
     }
+    /// The type of a result. Huge values are returned as pointers to heap objects
+    /// that nothing modifies.
+    fn llresult(&self, t: Ty) -> String {
+        if self.huge(t) { "ptr".into() } else { self.llty(t) }
+    }
     fn llty_results(&self, v: &[Ty]) -> String {
         match v {
             [] => "void".into(),
-            [t] => self.llty(*t),
-            _ => format!("{{{}}}", v.iter().map(|t| self.llty(*t)).collect::<Vec<_>>().join(", ")),
+            [t] => self.llresult(*t),
+            _ => format!("{{{}}}", v.iter().map(|t| self.llresult(*t)).collect::<Vec<_>>().join(", ")),
         }
     }
     fn zero(&mut self, t: Ty) -> String {
@@ -533,7 +551,7 @@ impl Emit {
         self.emit(&format!("store {}{ll} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }));
     }
     fn to_first_class(&mut self, t: Ty, v: &str) -> String {
-        if self.big(t) {
+        if self.big(t) && !self.huge(t) {
             let ll = self.llty(t);
             return self.val(&format!("load {ll}, ptr {v}"));
         }
@@ -541,7 +559,7 @@ impl Emit {
     }
     /// Inverse of `to_first_class`.
     fn from_first_class(&mut self, t: Ty, v: &str) -> String {
-        if self.big(t) {
+        if self.big(t) && !self.huge(t) {
             let a = self.alloca(t);
             let ll = self.llty(t);
             self.emit(&format!("store {ll} {v}, ptr {a}"));
@@ -584,7 +602,7 @@ impl Emit {
             return s.clone();
         }
         // Named by content, so that unchanged code gives unchanged modules.
-        let hash = b.iter().fold(0x6c62272e07bb014262b821756295c58du128, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013b));
+        let hash = hash128(b);
         let name = format!("@str.{hash:032x}");
         self.define(&name, "constant ", &format!("[{} x i8] c\"{}\", align 1", b.len(), escape(b)));
         self.strings.insert(b.to_vec(), name.clone());
@@ -592,17 +610,22 @@ impl Emit {
     }
 }
 
-/// The text of an LLVM string constant.
+/// The text of an LLVM string constant. "@" is escaped for units::references.
 fn escape(b: &[u8]) -> String {
     let mut text = String::new();
     for c in b {
-        if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\') {
+        if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\' | b'@') {
             text.push(*c as char);
         } else {
             write!(text, "\\{c:02X}").unwrap();
         }
     }
     text
+}
+
+/// FNV-1a with 128 bits.
+fn hash128(b: &[u8]) -> u128 {
+    b.iter().fold(0x6c62272e07bb014262b821756295c58d, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013b))
 }
 
 /// An LLVM global name. Anything but plain characters is escaped.

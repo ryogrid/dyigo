@@ -19,7 +19,8 @@ impl Lower<'_> {
         is_static(e).then(|| self.data(e))
     }
     fn hidden(&mut self, ty: Ty, init: Data) -> GlobalId {
-        let name = format!("go.static.{}", self.p.globals.len());
+        self.statics += 1;
+        let name = format!("{}.stmp_{}", self.package, self.statics);
         self.new_global(name, ty, init)
     }
     fn data(&mut self, e: &TE) -> Data {

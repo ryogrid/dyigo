@@ -3,6 +3,7 @@
 
 use crate::{Lower, Package};
 use dyigo_syntax::ast::Decl;
+use dyigo_tir::FuncId;
 use dyigo_types2::ObjId;
 use std::collections::HashMap;
 
@@ -10,10 +11,15 @@ use std::collections::HashMap;
 const CALLED: &[&str] = &[
     "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
     "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
-    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.mapIterStart", "runtime.mapIterNext",
+    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.rtMapIterInit", "runtime.mapIterNext",
+    "runtime.rtItab", "runtime.rtPanicWrap", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
+    "runtime.nilinterhash",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
-const HOOKS: &[&str] = &["runtime.rtError", "runtime.rtPanicNil", "runtime.rtPrintPanic", "runtime.rtFinalize"];
+const HOOKS: &[&str] = &[
+    "runtime.rtMain", "runtime.rtError", "runtime.rtPanicNil", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtClearPools",
+    "runtime.rtTimers", "runtime.rtRunTimer",
+];
 
 #[derive(Default)]
 pub(crate) struct Links {
@@ -21,6 +27,8 @@ pub(crate) struct Links {
     pub names: HashMap<ObjId, String>,
     /// Functions with a body, and variables that are not just references, by symbol.
     defs: HashMap<String, ObjId>,
+    /// Functions implemented outside of Go, which several packages may declare.
+    pub externals: HashMap<String, FuncId>,
 }
 
 impl Lower<'_> {
@@ -73,14 +81,17 @@ impl Lower<'_> {
     }
     /// The object that defines what `o` only declares, or `o` itself.
     pub(crate) fn definition(&self, o: ObjId) -> ObjId {
-        match self.links.names.get(&o) {
-            Some(s) => self.links.defs.get(s).copied().unwrap_or(o),
-            None => o,
-        }
+        self.links.defs.get(&self.link_symbol(o)).copied().unwrap_or(o)
     }
     /// The definition of a function declared without body.
     pub(crate) fn bodyless(&self, o: ObjId) -> Option<ObjId> {
         self.links.defs.get(&self.link_symbol(o)).copied().filter(|d| *d != o)
+    }
+
+    /// A function of package runtime that code made here calls.
+    pub(crate) fn runtime_function(&mut self, symbol: &str) -> Option<FuncId> {
+        let o = self.links.defs.get(symbol).copied()?;
+        Some(self.func_instance(o, vec![]))
     }
 
     pub(crate) fn runtime_functions(&mut self) {

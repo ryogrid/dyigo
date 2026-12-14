@@ -360,31 +360,33 @@ impl Emit {
             }
         };
         let mut idx = vec![];
+        let unsigned = [0, 1, 2].map(|i| parts[i].as_ref().is_some_and(|p| self.p.types.is_unsigned(p.ty)));
         for p in parts {
             idx.push(p.as_ref().map(|p| {
                 let v = self.expr(p);
                 self.extend(&v, p.ty)
             }));
         }
-        let check = |g: &mut Emit, i: &str, n: &str, kind: u8| {
+        let check = |g: &mut Emit, i: &str, n: &str, kind: u8, which: usize| {
+            let kind = kind | (unsigned[which] as u8) << 3;
             let c = g.val(&format!("icmp ugt i64 {i}, {n}"));
             g.check(&c, &format!("@rt_panic_slice(ptr nest null, i64 {i}, i64 {n}, i32 {kind})"));
         };
         let mut max = cap.clone();
         if let Some(k) = &idx[2] {
-            check(self, k, &cap, if fixed { 5 } else { 3 });
+            check(self, k, &cap, if fixed { 5 } else { 3 }, 2);
             max = k.clone();
         }
         let hi = match &idx[1] {
             Some(j) => {
-                check(self, j, &max, if idx[2].is_some() { 4 } else { fixed as u8 });
+                check(self, j, &max, if idx[2].is_some() { 4 } else { fixed as u8 }, 1);
                 j.clone()
             }
             None => len,
         };
         let lo = idx[0].clone().unwrap_or("0".into());
         if idx[0].is_some() {
-            check(self, &lo, &hi, if idx[2].is_some() { 6 } else { 2 });
+            check(self, &lo, &hi, if idx[2].is_some() { 6 } else { 2 }, 0);
         }
         let size = if is_string { 1 } else { self.p.types.size_align(self.p.types.elem(t)).0 };
         let newlen = self.val(&format!("sub i64 {hi}, {lo}"));
@@ -452,7 +454,7 @@ impl Emit {
             let (_, d) = self.parts(from, v);
             if !empty {
                 let rt = self.rtype(to);
-                w = self.val(&format!("call ptr @rt_itab(ptr {rt}, ptr {w})"));
+                w = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {rt}, ptr {w})"));
             }
             return self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)]);
         }
@@ -475,7 +477,7 @@ impl Emit {
         }
         let rt = self.rtype(t);
         if self.p.types.is_interface(t) {
-            let i = self.val(&format!("call ptr @rt_itab(ptr {rt}, ptr {word})"));
+            let i = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {rt}, ptr {word})"));
             return (self.val(&format!("icmp ne ptr {i}, null")), i);
         }
         (self.val(&format!("icmp eq ptr {word}, {rt}")), word.to_string())

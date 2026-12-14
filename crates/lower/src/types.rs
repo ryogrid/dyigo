@@ -168,10 +168,15 @@ impl Lower<'_> {
         if obj.pkg.is_some() {
             name = format!("{}.{name}", self.c.package(obj.pkg).name);
         }
-        if !targs.is_empty() {
-            let a: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
-            name = format!("{name}[{}]", a.join(","));
-        }
+        let list = |l: &Self, v: &[Ty]| v.iter().map(|t| l.p.types.name(*t)).collect::<Vec<_>>().join(",");
+        // Types declared in generic functions also show the arguments of those. The
+        // keys are the type parameters followed by the arguments.
+        let outer = self.env_keys.iter().find(|e| *e.1 == env_key).map_or(vec![], |e| e.0[e.0.len() / 2..].to_vec());
+        name = match (list(self, &outer), list(self, &targs)) {
+            (a, b) if a.is_empty() && b.is_empty() => name,
+            (a, b) if a.is_empty() || b.is_empty() => format!("{name}[{a}{b}]"),
+            (a, b) => format!("{name}[{a};{b}]"),
+        };
         let pkg = if obj.pkg.is_some() { self.c.package(obj.pkg).path.clone() } else { String::new() };
         let c = self.p.types.new_named(name, pkg);
         self.named.insert(key, c);
@@ -385,8 +390,10 @@ impl Lower<'_> {
             self.live.scanned += 1;
         }
         let reflect = ["reflect.Value.Method", "reflect.Value.MethodByName", "reflect.(*rtype).Method", "reflect.(*rtype).MethodByName"];
-        let all = reflect.iter().any(|s| self.symbols.contains(*s));
-        let ready: Vec<_> = self.live.waiting.keys().filter(|k| self.live.called.contains(*k) || (all && is_exported(&k.0))).cloned().collect();
+        let all = reflect.iter().any(|s| self.symbols.contains_key(*s));
+        let mut ready: Vec<_> = self.live.waiting.keys().filter(|k| self.live.called.contains(*k) || (all && is_exported(&k.0))).cloned().collect();
+        // Everything must be the same in each run, for the cache of objects.
+        ready.sort();
         for k in &ready {
             for (t, i) in self.live.waiting.remove(k).unwrap() {
                 let f = self.wrapper(t, &k.0, k.1);
@@ -398,10 +405,39 @@ impl Lower<'_> {
         !ready.is_empty()
     }
 
+    /// Puts a function into the package of the named types it is made for, the
+    /// last one in dependency order. So code of the library that depends on types
+    /// of a program is not mixed with code that can be cached.
+    pub(crate) fn place(&mut self, f: FuncId, types: &[Ty]) {
+        let mut work = types.to_vec();
+        let mut best = None;
+        while let Some(t) = work.pop() {
+            match self.p.types.kind(t) {
+                Kind::Named(i) => {
+                    work.extend(&self.named_info[*i as usize].targs);
+                    let pkg = &self.p.types.named[*i as usize].pkg;
+                    best = best.max(self.package_order.get(pkg).map(|n| (*n, pkg.clone())));
+                }
+                Kind::Pointer(e) | Kind::Slice(e) | Kind::Array(_, e) | Kind::Chan(_, e) => work.push(*e),
+                Kind::Map(k, v) => work.extend([*k, *v]),
+                Kind::Struct(f) => work.extend(f.iter().map(|f| f.ty)),
+                Kind::Func(s) => work.extend(s.params.iter().chain(&s.results)),
+                _ => {}
+            }
+        }
+        let own = self.package_order.get(&self.p.funcs[f as usize].package).copied();
+        if let Some((n, pkg)) = best {
+            if own.is_none_or(|o| o < n) {
+                self.p.funcs[f as usize].package = pkg;
+            }
+        }
+    }
+
     /// A function taking the receiver itself as first argument.
     fn direct_method(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
-        let f = self.new_func(&format!("{}.{name}$direct{}", self.p.types.name(t), self.p.funcs.len()));
+        let f = self.new_func(&format!("{}.{name}$direct", self.p.types.name(t)));
+        self.place(f, &[t]);
         self.enter(f, false);
         let recv = self.new_var("", t);
         let mut args = self.synthetic_signature(&s);
@@ -417,7 +453,8 @@ impl Lower<'_> {
     /// A function calling method `name` of `t` with the interface data word as receiver.
     fn wrapper(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
-        let f = self.new_func(&format!("{}.{name}$iface{}", self.p.types.name(t), self.p.funcs.len()));
+        let f = self.new_func(&format!("{}.{name}$iface", self.p.types.name(t)));
+        self.place(f, &[t]);
         self.enter(f, false);
         let word = self.new_var("", Basic::UnsafePointer.ty());
         let mut args = self.synthetic_signature(&s);
@@ -430,6 +467,19 @@ impl Lower<'_> {
             TE::new(pt, w.kind).deref(&self.p.types)
         };
         let (path, found, ..) = self.find(t, name).unwrap();
+        if let (Kind::Pointer(e), Found::Method { named, index }, []) = (self.p.types.kind(t).clone(), &found, &path[..]) {
+            // Oracle: methodWrapper in cmd/compile/internal/noder/reader.go.
+            if e == *named && !self.p.types.as_named(e).unwrap().methods[*index].ptr_recv {
+                if let Some(panicwrap) = self.runtime_function("runtime.rtPanicWrap") {
+                    let nil = TE::new(Basic::Bool.ty(), ExprKind::IsNil(Box::new(recv.clone())));
+                    let n = self.p.types.as_named(e).unwrap();
+                    let full = format!("{}.{}", n.pkg, unqualified(&n.name));
+                    let args = [full.as_str(), unqualified(name)].map(|s| TE::new(Basic::String.ty(), ExprKind::Str(s.into())));
+                    let call = Stmt::Call { dsts: vec![], callee: Callee::Static(panicwrap), args: args.to_vec() };
+                    self.push(Stmt::If(nil, vec![call], vec![]));
+                }
+            }
+        }
         let callee = self.method_callee(recv, &path, &found, vec![], &mut args);
         if let Callee::Static(m) = callee {
             self.p.funcs[f as usize].wrapper_of = Some(m);
