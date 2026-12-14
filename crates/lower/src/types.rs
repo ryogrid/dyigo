@@ -168,10 +168,15 @@ impl Lower<'_> {
         if obj.pkg.is_some() {
             name = format!("{}.{name}", self.c.package(obj.pkg).name);
         }
-        if !targs.is_empty() {
-            let a: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
-            name = format!("{name}[{}]", a.join(","));
-        }
+        let list = |l: &Self, v: &[Ty]| v.iter().map(|t| l.p.types.name(*t)).collect::<Vec<_>>().join(",");
+        // Types declared in generic functions also show the arguments of those. The
+        // keys are the type parameters followed by the arguments.
+        let outer = self.env_keys.iter().find(|e| *e.1 == env_key).map_or(vec![], |e| e.0[e.0.len() / 2..].to_vec());
+        name = match (list(self, &outer), list(self, &targs)) {
+            (a, b) if a.is_empty() && b.is_empty() => name,
+            (a, b) if a.is_empty() || b.is_empty() => format!("{name}[{a}{b}]"),
+            (a, b) => format!("{name}[{a};{b}]"),
+        };
         let pkg = if obj.pkg.is_some() { self.c.package(obj.pkg).path.clone() } else { String::new() };
         let c = self.p.types.new_named(name, pkg);
         self.named.insert(key, c);

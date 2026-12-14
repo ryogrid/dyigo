@@ -95,6 +95,9 @@ impl Field {
         // abi.Name: flags, length as varint, text.
         *self.name.add(1) == 1 && *self.name.add(2) == b'_'
     }
+    unsafe fn can_panic(&self) -> bool {
+        !self.is_blank() && has_interface(self.ty)
+    }
 }
 
 /// The type word and data of an interface value stored in memory.
@@ -133,24 +136,34 @@ pub unsafe extern "C" fn rt_eq(t: *const Type, a: *const u8, b: *const u8) -> bo
         }
         STRUCT => {
             let t = &*t.cast::<StructType>();
-            (0..t.nfields).all(|i| {
-                let f = &*t.fields.add(i);
-                f.is_blank() || !differ(f.ty, a.add(f.offset), b.add(f.offset))
-            }) && (0..t.nfields).all(|i| {
-                let f = &*t.fields.add(i);
-                f.is_blank() || rt_eq(f.ty, a.add(f.offset), b.add(f.offset))
+            let fields = std::slice::from_raw_parts(if t.nfields == 0 { std::ptr::dangling() } else { t.fields }, t.nfields);
+            let at = |f: &Field| (f.ty, a.add(f.offset), b.add(f.offset));
+            // Runs of fields whose comparison cannot panic: cheap parts first, like gc.
+            fields.chunk_by(|f, g| !f.can_panic() && !g.can_panic()).all(|run| {
+                let mut run = run.iter().filter(|f| !f.is_blank()).map(at);
+                !run.clone().any(|(t, a, b)| differ(t, a, b)) && run.all(|(t, a, b)| rt_eq(t, a, b))
             })
         }
         _ => std::slice::from_raw_parts(a, ty.size) == std::slice::from_raw_parts(b, ty.size),
     }
 }
 
-/// Comparisons that cannot panic and do not follow pointers; gc does them first.
+unsafe fn has_interface(t: *const Type) -> bool {
+    match (*t).kind {
+        INTERFACE => true,
+        ARRAY => has_interface((*t.cast::<ArrayType>()).elem),
+        STRUCT => {
+            let t = &*t.cast::<StructType>();
+            (0..t.nfields).any(|i| has_interface((*t.fields.add(i)).ty))
+        }
+        _ => false,
+    }
+}
+/// A cheap test that does not follow pointers.
 unsafe fn differ(t: *const Type, a: *const u8, b: *const u8) -> bool {
     match (*t).kind {
         _ if (*t).tflag & REGULAR_MEMORY != 0 => !rt_eq(t, a, b),
         STRING => (*a.cast::<Str>()).len != (*b.cast::<Str>()).len,
-        INTERFACE => *a.cast::<usize>() != *b.cast::<usize>(),
         _ => false,
     }
 }
