@@ -34,6 +34,19 @@ PASS | FAIL | UNSUPPORTED | SKIP | NA   <test>   <first line of reason>
 meaning for dyigo (`-lang`, `-N`, `-l`, `-complete`) and are `NA` if it is internal to
 gc.
 
+## Tests of the standard library
+
+`dyigo test [flags] packages...` (`crates/driver/src/test.rs`) compiles and runs
+tests like `go test`: `crates/load/src/test.rs` puts the test program together, with
+one variant of the tested package for all that import it, and generates the same
+main package as `cmd/go`. Every package is compiled by a process of its own.
+`--update FILE` and `--ratchet FILE` keep a list of passing top-level tests with
+lines `package TestName`. `-c-check` stops after type checking. Tests
+that run the command `go` need that of the oracle: it is taken from `bin` in
+`DYIGO_GOROOT` if that exists, else from `PATH`.
+
+Tests in `overlay/` replace original test functions of the same name.
+
 ## Ratchet
 
 `tests/expected-pass.txt` lists tests that must pass. A test in the list that

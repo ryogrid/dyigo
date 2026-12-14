@@ -5,7 +5,9 @@
 //! - a declaration in such a file replaces those of the same name in the
 //!   originals;
 //! - a line "p: rules" in overlay/MANIFEST applies: "only a.go b.go" keeps
-//!   just these originals, "noarch" selects files as for an unknown architecture.
+//!   just these originals, "noarch" selects files as for an unknown architecture,
+//!   "string x f" declares a constant x with the contents of the file f of the
+//!   distribution, in place of a file that is generated when that is built.
 
 use dyigo_syntax::ast::{Decl, Expr, ExprKind, File};
 use std::collections::{HashMap, HashSet};
@@ -14,6 +16,8 @@ use std::path::Path;
 #[derive(Clone, Default)]
 pub struct Rule {
     pub noarch: bool,
+    /// The name of a constant and the file with its value.
+    pub string: Option<(String, String)>,
     pub only: Option<Vec<String>>,
 }
 
@@ -27,9 +31,11 @@ impl Rules {
         for line in text.lines().map(|l| l.split('#').next().unwrap().trim()).filter(|l| !l.is_empty()) {
             let (pkg, words) = line.split_once(':').ok_or_else(|| format!("{}: malformed line {line:?}", path.display()))?;
             let mut rule = Rule::default();
-            for w in words.split_whitespace() {
+            let mut words = words.split_whitespace();
+            while let Some(w) = words.next() {
                 match (w, &mut rule.only) {
                     ("noarch", None) => rule.noarch = true,
+                    ("string", None) => rule.string = words.next().zip(words.next()).map(|(x, f)| (x.into(), f.into())),
                     ("only", None) => rule.only = Some(vec![]),
                     (f, Some(v)) => v.push(f.into()),
                     _ => return Err(format!("{}: unknown rule {w:?}", path.display())),

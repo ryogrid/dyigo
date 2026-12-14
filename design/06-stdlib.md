@@ -14,7 +14,8 @@ the submodule itself is never edited.
 | `internal/bytealg` | Generic Go versions first, then intrinsics or Rust |
 | `internal/runtime/syscall/linux`, `syscall` | Raw syscall stubs in `rt` |
 | `reflect` | Mostly as is (D4). Patched: `Value.call`, `MakeFunc`, `makeMethodValue` pass the func type so that the wrapper tables of 03 can be used; `internal/abi` register counts are 0 so arguments use a memory frame. A `FuncOf` signature absent from the program has no wrapper and panics with a clear message |
-| `testing/internal/testdeps` | Overlay without fuzzing, which would pull in `crypto`, `os/exec` and `pprof` |
+| `testing/internal/testdeps` | Overlay without fuzzing, coverage and profiles, which would pull in `crypto`, `os/exec` and `pprof`. Seed corpora are read |
+| `internal/buildcfg`, `time/tzdata` | The files `cmd/dist` generates: one in the overlay, the other made by the loader from `lib/time/zoneinfo.zip` |
 | `math`, `crypto/*`, `hash/crc32`, `math/big` | Assembly disabled |
 
 ## Assembly

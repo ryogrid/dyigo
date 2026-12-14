@@ -1,5 +1,7 @@
 //! The `dyigo` command.
 
+mod test;
+
 use dyigo_load::{Loader, Source};
 use dyigo_syntax::{ast::Decl, Error, SourceMap};
 use dyigo_types2::{Checker, Config};
@@ -12,6 +14,7 @@ commands:
   check      parse and type check
   build      compile to an executable
   run        compile and run
+  test       test packages; see dyigo test -h
   emit-llvm  print the LLVM IR (after optimisation, unless -O0)
 
 flags:
@@ -21,6 +24,7 @@ flags:
   -tags=a,b            additional build tags
   -I path=dir|a.go,..  where to find the package of an import path";
 
+#[derive(Clone)]
 struct Options {
     files: Vec<PathBuf>,
     dir: Option<PathBuf>,
@@ -31,6 +35,27 @@ struct Options {
     extra: Vec<(String, Source)>,
     /// All functions must have bodies.
     complete: bool,
+    /// Import path of the package whose test program is wanted, instead of `files` or `dir`.
+    test: Option<String>,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![],
+            complete: false, test: None,
+        }
+    }
+}
+
+/// Handles the flags that are common to all commands.
+fn flag(o: &mut Options, f: &str) -> bool {
+    match f.strip_prefix("-tags=") {
+        Some(t) => o.tags.extend(t.split(',').map(Into::into)),
+        None if f == "-O0" => o.opt = dyigo_llvm::OptLevel::None,
+        None => return false,
+    }
+    true
 }
 
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -49,14 +74,15 @@ fn main() {
 fn run() {
     let mut args = std::env::args().skip(1);
     let cmd = args.next().unwrap_or_default();
-    let mut o = Options {
-        files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![], complete: false,
-    };
+    if cmd == "test" {
+        return test::main(args);
+    }
+    let mut o = Options::default();
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(format!("{a} needs an argument")));
         match a.as_str() {
             "-complete" => o.complete = true,
-            "-O0" => o.opt = dyigo_llvm::OptLevel::None,
+            f if flag(&mut o, f) => {}
             "-o" => o.out = Some(value().into()),
             "-I" => {
                 let v = value();
@@ -65,7 +91,6 @@ fn run() {
                 o.extra.push((path.into(), src));
             }
             f if f.starts_with("-lang=") => o.lang = f[6..].into(),
-            f if f.starts_with("-tags=") => o.tags.extend(f[6..].split(',').map(Into::into)),
             f if f.ends_with(".go") => o.files.push(f.into()),
             f if !f.starts_with('-') && Path::new(f).is_dir() => o.dir = Some(f.into()),
             _ => fail(format!("unknown argument {a}\n{USAGE}")),
@@ -111,7 +136,12 @@ fn run() {
     }
 }
 
-fn report(map: &SourceMap, mut errs: Vec<Error>) -> ! {
+fn report(map: &SourceMap, errs: Vec<Error>) -> ! {
+    print_errors(map, errs);
+    exit(1)
+}
+
+fn print_errors(map: &SourceMap, mut errs: Vec<Error>) {
     // As cmd/compile/internal/base does: sorted, without repetitions, and
     // only one syntax error per line.
     errs.sort_by(|a, b| (a.pos, &a.msg).cmp(&(b.pos, &b.msg)));
@@ -126,7 +156,6 @@ fn report(map: &SourceMap, mut errs: Vec<Error>) -> ! {
         }
         if e.pos == 0 { eprintln!("dyigo: {}", e.msg) } else { eprintln!("{}: {}", map.position(e.pos), e.msg) }
     }
-    exit(1)
 }
 
 /// The directory of the standard library's sources.
@@ -139,8 +168,7 @@ fn overlay() -> PathBuf {
     std::env::var_os("DYIGO_OVERLAY").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../overlay"), Into::into)
 }
 
-/// Loads and checks the program. `build` if code is to be generated.
-fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
+fn loader(o: &Options) -> Loader {
     let mut l = Loader::new(goroot());
     l.go_version = o.lang.clone();
     l.local_prefix = Some("test".into());
@@ -153,15 +181,41 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         l.tags.set(t, true);
     }
     l.extra.extend(o.extra.iter().cloned());
-    let mut program = match &o.dir {
-        Some(d) => {
-            let d = d.canonicalize().unwrap_or_else(|e| fail(e));
-            if let Some(m) = d.ancestors().find(|m| m.join("go.mod").exists()) {
-                l.set_module(m).unwrap_or_else(|e| fail(e));
-            }
-            l.load_dir(&d)
+    if let Some(d) = o.dir.as_deref().or(o.test.as_ref().map(|_| Path::new("."))) {
+        let d = d.canonicalize().unwrap_or_else(|e| fail(e));
+        if let Some(m) = d.ancestors().find(|m| m.join("go.mod").exists()) {
+            l.set_module(m).unwrap_or_else(|e| fail(e));
         }
-        None => l.load_files(&o.files),
+    }
+    l
+}
+
+/// Loads the program that tests a package.
+fn load_test(l: &mut Loader, path: &str) -> dyigo_load::Program {
+    let mut program = match l.load_test(path) {
+        Ok(Some(p)) => p,
+        Ok(None) => exit(test::NO_TEST_FILES),
+        Err(e) => {
+            eprintln!("dyigo: {e}");
+            exit(test::SETUP_FAILED)
+        }
+    };
+    let mut errs = std::mem::take(&mut program.import_errors);
+    if !errs.is_empty() {
+        errs.append(&mut program.syntax_errors);
+        print_errors(&l.source_map.borrow(), errs);
+        exit(test::SETUP_FAILED)
+    }
+    program
+}
+
+/// Loads and checks the program. `build` if code is to be generated.
+fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
+    let mut l = loader(o);
+    let mut program = match (&o.test, &o.dir) {
+        (Some(path), _) => load_test(&mut l, path),
+        (None, Some(d)) => l.load_dir(&d.canonicalize().unwrap_or_else(|e| fail(e))),
+        (None, None) => l.load_files(&o.files),
     };
     if build && program.package("runtime").is_none() {
         let rt = l.load_paths(&["runtime"]);
@@ -182,10 +236,12 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     let mut c = Checker::new(Config { ignore_branch_errors: true, ..Config::default() }, map.clone());
     let mut out = vec![];
     let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
-    for p in program.packages {
+    let last = program.packages.len() - 1;
+    for (i, p) in program.packages.into_iter().enumerate() {
         c.conf.go_version = p.go_version.clone();
         c.import_map = p.imports.clone().into_iter().collect();
-        let path = if p.name == "main" || p.path == "command-line-arguments" { p.name.clone() } else { p.path.clone() };
+        // A main package under test is imported by its path.
+        let path = if (p.name == "main" || p.path == "command-line-arguments") && (o.test.is_none() || i == last) { p.name.clone() } else { p.path.clone() };
         let r = c.check_package(&path, p.files.clone());
         errs.extend(p.files.iter().flat_map(|f| f.check_errors.iter().cloned()));
         out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order });
