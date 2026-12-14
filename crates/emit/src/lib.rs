@@ -64,6 +64,8 @@ struct FuncState {
     /// variables in the frame.
     calls: HashSet<String>,
     frame_size: u64,
+    /// Temporary values of the current statement, if it has no others in it, and their sizes.
+    temps: Option<Vec<(u64, String)>>,
     /// Variables that never change and are not nil.
     not_nil: HashSet<VarId>,
     /// The number of caches for itabs.
@@ -689,6 +691,17 @@ impl Emit {
         self.f.frame_size += size;
         self.alloca_ll(&ll, a)
     }
+    /// The same for a value that nothing needs after the current statement. LLVM can then put
+    /// several into the same place.
+    fn temp(&mut self, t: Ty) -> String {
+        let a = self.alloca(t);
+        let size = self.p.types.size_align(t).0;
+        if self.f.temps.is_some() && size > 0 && !self.huge(t) {
+            self.emit(&format!("call void @llvm.lifetime.start.p0(i64 {size}, ptr {a})"));
+            self.f.temps.as_mut().unwrap().push((size, a.clone()));
+        }
+        a
+    }
     fn offset(&mut self, p: &str, off: u64) -> String {
         // Other modules do not know the size of a global.
         let inbounds = if p.starts_with('@') { "" } else { "inbounds " };
@@ -836,7 +849,7 @@ impl Emit {
     }
     fn load(&mut self, t: Ty, p: &str) -> String {
         if self.big(t) {
-            let a = self.alloca(t);
+            let a = self.temp(t);
             self.store(t, p, &a);
             return a;
         }
@@ -885,7 +898,7 @@ impl Emit {
         if self.big(t) {
             return v.to_string();
         }
-        let a = self.alloca(t);
+        let a = self.temp(t);
         self.store(t, v, &a);
         a
     }

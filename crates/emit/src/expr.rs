@@ -160,7 +160,13 @@ impl Emit {
                 let a = self.addr(e);
                 self.load(t, &a)
             }
-            ExprKind::Addr(x) => self.addr(x),
+            ExprKind::Addr(x) => {
+                // Who knows for how long the address is needed.
+                let temps = if x.is_place() { None } else { self.f.temps.take() };
+                let a = self.addr(x);
+                self.f.temps = temps.or(self.f.temps.take());
+                a
+            }
             ExprKind::Func(f) => self.static_closure(*f),
             ExprKind::Closure(f) => self.make_closure(*f, e.mem),
             ExprKind::CodePtr(x) if matches!(x.kind, ExprKind::Func(_)) => {
@@ -261,7 +267,7 @@ impl Emit {
                 p
             }
             ExprKind::Aggregate(_) => {
-                let p = self.alloca(t);
+                let p = self.temp(t);
                 let zero = self.zero(t);
                 self.store(t, &zero, &p);
                 self.fill(&p, e);

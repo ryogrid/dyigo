@@ -131,7 +131,7 @@ impl Emit {
     pub(crate) fn call_values(&mut self, results: &[Ty], code: &str, ctx: &str, args: &str, out: &[Option<String>]) -> Vec<String> {
         let place = |(i, t): (usize, &Ty)| match out.get(i) {
             Some(Some(p)) => p.clone(),
-            _ if self.is_out(*t) => self.alloca(*t),
+            _ if self.is_out(*t) => self.temp(*t),
             _ => String::new(),
         };
         let mut vals: Vec<_> = results.iter().enumerate().map(place).collect();
@@ -190,6 +190,18 @@ impl Emit {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        if matches!(s, Stmt::At(_) | Stmt::If(..) | Stmt::Loop { .. } | Stmt::Block { .. } | Stmt::Inlined { .. }) {
+            return self.stmt_at(s);
+        }
+        self.f.temps = Some(vec![]);
+        self.stmt_at(s);
+        for (size, a) in self.f.temps.take().unwrap() {
+            if !self.f.terminated {
+                self.emit(&format!("call void @llvm.lifetime.end.p0(i64 {size}, ptr {a})"));
+            }
+        }
+    }
+    fn stmt_at(&mut self, s: &Stmt) {
         match s {
             Stmt::At(pos) => {
                 self.set_pos(*pos);
