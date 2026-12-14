@@ -5,7 +5,7 @@ use crate::types::Pair;
 use crate::Code;
 use std::cell::Cell;
 use std::ptr::{addr_of, addr_of_mut, null_mut};
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering::*};
 
 const STACK_SIZE: usize = 256 << 20;
 pub const STOP_SIGNAL: i32 = libc::SIGURG;
@@ -31,6 +31,9 @@ pub struct G {
     pub stack_lo: usize,
     pub context: *mut libc::ucontext_t,
     thread: libc::pthread_t,
+    tid: i32,
+    /// Waiting for the runtime lock, or about to.
+    locking: AtomicBool,
     start: *const Code,
     wake: AtomicU32,
     /// The Go part of the state, struct g in overlay/runtime/runtime2.go.
@@ -90,8 +93,15 @@ unsafe fn lock_slow() {
             return;
         }
     }
+    let g = getg();
+    if !g.is_null() {
+        (*g).locking.store(true, SeqCst);
+    }
     while LOCK.swap(2, Acquire) != 0 {
         futex_wait(&LOCK, 2);
+    }
+    if !g.is_null() {
+        (*g).locking.store(false, SeqCst);
     }
 }
 pub unsafe fn unlock() {
@@ -139,7 +149,7 @@ pub unsafe fn first_g() -> *mut G {
 impl G {
     fn new(start: *const Code, status: Status, system: bool) -> *mut G {
         Box::into_raw(Box::new(G {
-            id: 0, next: null_mut(), prev: null_mut(), status, sp: 0, stack_hi: 0, stack_lo: 0, context: null_mut(), thread: 0, start,
+            id: 0, next: null_mut(), prev: null_mut(), status, sp: 0, stack_hi: 0, stack_lo: 0, context: null_mut(), thread: 0, tid: 0, locking: AtomicBool::new(false), start,
             wake: AtomicU32::new((status != Status::Parked) as u32), go: null_mut(), system, adopted: false, pin: 0, pins: 0, printing: 0,
             deadline: 0, frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(),
         }))
@@ -179,6 +189,7 @@ impl G {
         libc::pthread_attr_getstack(&attr, &mut lo, &mut size);
         libc::pthread_attr_destroy(&mut attr);
         self.thread = libc::pthread_self();
+        self.tid = libc::gettid();
         self.stack_lo = lo as usize;
         self.stack_hi = lo as usize + size;
     }
@@ -359,9 +370,6 @@ pub unsafe extern "C" fn rt_stack() -> Pair {
 pub unsafe extern "C" fn rt_gcount() -> usize {
     std::ptr::read_volatile(addr_of!(USER))
 }
-pub unsafe fn others_running() -> bool {
-    std::ptr::read_volatile(addr_of!(RUNNING)) > 1
-}
 #[no_mangle]
 pub unsafe extern "C" fn rt_threads() -> usize {
     std::ptr::read_volatile(addr_of!(THREADS))
@@ -421,6 +429,84 @@ pub unsafe fn ready(g: *mut G) {
     RUNNING += 1;
     (*g).wake.store(1, Release);
     futex_wake(&(*g).wake, 1);
+}
+
+// ---- before an explicit collection
+
+/// Is the thread asleep in the kernel? The lock is held, so a goroutine that was made
+/// ready is not: `ready` has woken its thread.
+unsafe fn blocked(g: *const G) -> bool {
+    let path = format!("/proc/self/task/{}/stat\0", (*g).tid);
+    let fd = libc::open(path.as_ptr().cast(), libc::O_RDONLY | libc::O_CLOEXEC);
+    let mut b = [0u8; 64];
+    let n = if fd < 0 { 0 } else { libc::read(fd, b.as_mut_ptr().cast(), b.len()).max(0) as usize };
+    if fd >= 0 {
+        libc::close(fd);
+    }
+    // "tid (name) state". Without /proc there is no telling, and no reason to wait.
+    let state = b[..n].iter().rposition(|c| *c == b')').and_then(|i| b.get(i + 2));
+    state.is_none_or(|s| *s == b'S')
+}
+
+/// Waits until each of the other goroutines has parked, ended, blocked in the kernel
+/// or computed for a while since the call.
+///
+/// Programs expect runtime.GC to find what goroutines no longer use, even those that
+/// have only just been woken, since the oracle knows which variables are live. Here
+/// stacks are scanned conservatively, and a goroutine that was made ready keeps the
+/// frames it blocked in until its thread runs. On a loaded machine that takes
+/// arbitrarily long, so what counts is the processor time of the thread and not the
+/// time that passes. Every wait ends: a thread that is not blocked gets processor
+/// time and the lock sooner or later, and goroutines in this function are asleep
+/// most of the time, so that they do not wait for each other.
+pub unsafe fn settle() {
+    const ENOUGH: i64 = 100_000;
+    let used = |g: *const G| {
+        let (mut clock, mut t): (_, libc::timespec) = (0, std::mem::zeroed());
+        // The thread exists, since goroutines leave the list before it ends.
+        libc::pthread_getcpuclockid((*g).thread, &mut clock);
+        libc::clock_gettime(clock, &mut t);
+        t.tv_sec * 1_000_000_000 + t.tv_nsec
+    };
+    // Goroutines to wait for, the youngest first like ALL, and the time they had used
+    // when first seen running.
+    let mut waiting: Option<Vec<(u64, Option<i64>)>> = None;
+    loop {
+        lock();
+        let (me, mut g, mut left) = (getg(), ALL, vec![]);
+        while !g.is_null() {
+            let id = (*g).id;
+            let before = match &waiting {
+                None => Some(None),
+                Some(w) => w.binary_search_by(|x| id.cmp(&x.0)).ok().map(|i| w[i].1),
+            };
+            if let (Some(before), true) = (before, g != me) {
+                match (*g).status {
+                    Status::Parked | Status::Foreign => {}
+                    // Gets at least to the lock.
+                    Status::Starting => left.push((id, None)),
+                    // Will get the lock; the time spent on that is no progress.
+                    Status::Running if (*g).locking.load(SeqCst) => left.push((id, None)),
+                    Status::Running => {
+                        let now = used(g);
+                        let before = before.unwrap_or(now);
+                        // Asleep for the lock by now? It sets `locking` before.
+                        if now - before < ENOUGH && (!blocked(g) || (*g).locking.load(SeqCst)) {
+                            left.push((id, Some(before)));
+                        }
+                    }
+                }
+            }
+            g = (*g).next;
+        }
+        unlock();
+        if left.is_empty() {
+            return;
+        }
+        waiting = Some(left);
+        // Leaves the processor and the lock to the others.
+        crate::os::rt_usleep(10);
+    }
 }
 
 // ---- stopping the world (with the lock held)
