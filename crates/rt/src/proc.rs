@@ -1021,6 +1021,8 @@ unsafe fn find_runnable() -> (*mut G, bool) {
         if gc::blacken_enabled() {
             let gp = (hooks().find_gc_worker)(pp, now);
             if !gp.is_null() {
+                // If about to schedule a not-normal goroutine, wake a P if there is one (tryWakeP).
+                wakep();
                 return (gp, false);
             }
         }
@@ -1352,15 +1354,11 @@ unsafe fn schedule() -> ! {
         let (gp, inherit_time) = find_runnable();
         // This thread is going to run a goroutine and is not spinning any more, so if there is
         // work, somebody else must look for it.
-        let worker = gc::blacken_enabled() && (*gp).system;
         if (*mp).spinning {
             (*mp).spinning = false;
             if sched().nmspinning.fetch_sub(1, SeqCst) <= 0 {
                 throw("resetspinning: negative nmspinning");
             }
-            wakep();
-        } else if worker {
-            // If about to schedule a not-normal goroutine (a GC worker), wake a P if there is one.
             wakep();
         }
         if sched().disable_user && !(*gp).system {
@@ -1645,12 +1643,17 @@ pub unsafe fn add_scannable(pp: *mut P, gp: *mut G, bytes: usize) {
 }
 /// The smallest stack of the oracle.
 const MIN_STACK: usize = 2048;
-/// Clears everything but what belongs to the structure for ever.
+/// Clears everything but what belongs to the structure for ever, and what others look at meanwhile: the
+/// status and `gcscandone`.
 unsafe fn reset(gp: *mut G) {
-    let keep = (Stack { ..std::ptr::read(&(*gp).stack) }, (*gp).stack_size, readgstatus(gp));
-    std::ptr::write_bytes(gp, 0, 1);
-    ((*gp).stack, (*gp).stack_size) = (keep.0, keep.1);
-    (*gp).atomicstatus.store(keep.2, SeqCst);
+    use std::mem::offset_of;
+    let stack_size = (*gp).stack_size;
+    let status = offset_of!(G, atomicstatus);
+    let scanned = offset_of!(G, gcscandone);
+    for (from, to) in [(offset_of!(G, stackguard0), status), (status + 4, scanned), (scanned + 1, size_of::<G>())] {
+        std::ptr::write_bytes(gp.cast::<u8>().add(from), 0, to - from);
+    }
+    (*gp).stack_size = stack_size;
 }
 
 /// Makes a system call on every thread. The world is stopped. `a` is the number, six arguments

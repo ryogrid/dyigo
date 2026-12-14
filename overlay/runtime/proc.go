@@ -36,6 +36,7 @@ func rtSchedinit(c int32, v **byte) int32 {
 	finishDebugVarsSetup()
 	rt_schedtrace_init(&debug.schedtrace, &debug.scheddetail)
 	gcinit()
+	gcstressinit()
 	rt_rand_ready() // from now on, Ms call rtMinit
 	if disableMemoryProfiling {
 		// If disableMemoryProfiling is set, update MemProfileRate

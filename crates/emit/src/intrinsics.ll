@@ -634,3 +634,60 @@ define void @"runtime.publicationBarrier"(ptr nest %c) {
   fence release
   ret void
 }
+
+; As for math/bits.
+define i64 @"internal/runtime/sys.TrailingZeros64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.cttz.i64(i64 %x, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros32"(ptr nest %c, i32 %x) {
+  %r = call i32 @llvm.cttz.i32(i32 %x, i1 false)
+  %z = zext i32 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.TrailingZeros8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.cttz.i8(i8 %x, i1 false)
+  %z = zext i8 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.LeadingZeros64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.LeadingZeros8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.ctlz.i8(i8 %x, i1 false)
+  %z = zext i8 %r to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.OnesCount64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctpop.i64(i64 %x)
+  ret i64 %r
+}
+
+define i64 @"internal/runtime/sys.Len64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.ctlz.i64(i64 %x, i1 false)
+  %n = sub i64 64, %r
+  ret i64 %n
+}
+
+define i64 @"internal/runtime/sys.Len8"(ptr nest %c, i8 %x) {
+  %r = call i8 @llvm.ctlz.i8(i8 %x, i1 false)
+  %n = sub i8 8, %r
+  %z = zext i8 %n to i64
+  ret i64 %z
+}
+
+define i64 @"internal/runtime/sys.Bswap64"(ptr nest %c, i64 %x) {
+  %r = call i64 @llvm.bswap.i64(i64 %x)
+  ret i64 %r
+}
+
+define i32 @"internal/runtime/sys.Bswap32"(ptr nest %c, i32 %x) {
+  %r = call i32 @llvm.bswap.i32(i32 %x)
+  ret i32 %r
+}

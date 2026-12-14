@@ -146,6 +146,7 @@ impl Emit {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        self.f.old_temps = self.f.temps.len();
         match s {
             Stmt::At(pos) => {
                 self.set_pos(*pos);

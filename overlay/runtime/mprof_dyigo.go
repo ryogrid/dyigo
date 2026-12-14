@@ -49,6 +49,9 @@ func SetCPUProfileRate(hz int) {
 	}
 }
 
+//go:linkname pprof_cyclesPerSecond runtime/pprof.runtime_cyclesPerSecond
+func pprof_cyclesPerSecond() int64 { return ticksPerSecond() }
+
 // CPUProfile panics.
 func CPUProfile() []byte { panic("CPUProfile no longer available") }
 

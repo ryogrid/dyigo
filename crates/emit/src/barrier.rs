@@ -192,7 +192,13 @@ impl Emit {
     /// Clears elements of a slice.
     pub(crate) fn clear_elements(&mut self, el: Ty, p: &str, bytes: &str) {
         if self.p.types.has_pointers(el) {
+            // If there are none, the address can be that behind the object.
+            let (some, done) = (self.new_label("clear"), self.new_label("cleared"));
+            let c = self.val(&format!("icmp ne i64 {bytes}, 0"));
+            self.cond_br(&c, &some, &done);
+            self.label(&some);
             self.emit(&format!("call void @\"runtime.memclrHasPointers\"(ptr nest null, ptr {p}, i64 {bytes})"));
+            self.label(&done);
         } else {
             self.emit(&format!("call void @llvm.memset.p0.i64(ptr {p}, i8 0, i64 {bytes}, i1 false)"));
         }

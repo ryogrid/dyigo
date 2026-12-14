@@ -160,9 +160,32 @@ func scanstack(gp *g, gcw *gcWork) int64 {
 	p.scannedStackSize += uint64(scannedSize)
 	p.scannedStacks++
 
+	if useCheckmark {
+		scanMarked(sp, scannedSize, gcw)
+		scanMarked(uintptr(unsafe.Pointer(gp)), gsize, gcw)
+		return 0
+	}
 	scanConservative(sp, scannedSize, nil, gcw, nil)
 	scanConservative(uintptr(unsafe.Pointer(gp)), gsize, nil, gcw, nil)
 	return int64(scannedSize)
+}
+
+// scanMarked is scanConservative for the check that all reachable objects are marked. It passes over
+// objects that are not marked: frames have slots that are not initialised, and after the stack has been
+// scanned, new frames can contain pointers to dead objects which earlier ones left there.
+func scanMarked(b, n uintptr, gcw *gcWork) {
+	for i := uintptr(0); i < n; i += goarch.PtrSize {
+		val := *(*uintptr)(unsafe.Pointer(b + i))
+		span := spanOfHeap(val)
+		if span == nil {
+			continue
+		}
+		idx := span.objIndex(val)
+		if span.isFreeOrNewlyAllocated(idx) || !span.markBitsForIndex(idx).isMarked() {
+			continue
+		}
+		greyobject(span.base()+idx*span.elemsize, b, i, span, gcw, idx)
+	}
 }
 
 //go:cgo_import_static rt_gsize
@@ -554,6 +577,50 @@ func open(name *byte, mode, perm int32) int32 {
 func closefd(fd int32) int32 {
 	linux.Syscall6(3, uintptr(fd), 0, 0, 0, 0, 0)
 	return 0
+}
+
+// ---- stress
+
+// gcstress starts a collection at every allocation, unless one is in progress. Set by DYIGO_GCSTRESS.
+// With GODEBUG=gccheckmark=1, each collection then checks that it has marked all reachable objects,
+// which tests write barriers. With GODEBUG=gcstoptheworld=1, the program does not run during
+// collections, which tests whether stacks and registers are scanned completely.
+var gcstress bool
+
+func gcstressinit() {
+	if s := gogetenv("DYIGO_GCSTRESS"); s != "" && s != "0" {
+		gcstress = true
+		debug.malloc = true // allocations call postMallocgcDebug
+	}
+}
+
+// postMallocgcDebug is that of malloc.go with gcstress.
+func postMallocgcDebug(x unsafe.Pointer, elemsize uintptr, typ *_type) {
+	if inittrace.active && inittrace.id == getg().goid {
+		// Init functions are executed sequentially in a single goroutine.
+		inittrace.bytes += uint64(elemsize)
+	}
+
+	if traceAllocFreeEnabled() {
+		trace := traceAcquire()
+		if trace.ok() {
+			trace.HeapObjectAlloc(uintptr(x), typ)
+			traceRelease(trace)
+		}
+	}
+
+	// N.B. elemsize == 0 indicates a tiny allocation, since no new slot was
+	// allocated to fulfill this call to mallocgc. This means checkfinalizer
+	// will only flag an error if there is actually any risk. If an allocation
+	// has the tiny block to itself, it will not get flagged, because we won't
+	// mark the block as a tiny block.
+	if debug.checkfinalizers != 0 && elemsize == 0 {
+		setTinyBlockContext(unsafe.Pointer(alignDown(uintptr(x), maxTinySize)))
+	}
+
+	if gcstress {
+		gcStart(gcTrigger{kind: gcTriggerCycle, n: work.cycles.Load() + 1})
+	}
 }
 
 // ---- functions and lines, for messages
