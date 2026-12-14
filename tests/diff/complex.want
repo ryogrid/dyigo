@@ -1,0 +1,9 @@
+exit 0
+(4-2i) (-2+6i) (11+2i) (-0.2+0.4i) (-1-2i) false false
+1 -4
+(2+4i) (2+4i) true
+(+Inf+Infi) (NaN+NaNi)
+i two
+true false
+(5+0i) true 5
+(1.5+2i)

@@ -106,8 +106,8 @@ pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: b
             return Err(take_message(msg));
         }
         let level = if opt == OptLevel::None { 0 } else { 2 };
-        // reloc 2 = PIC, code model 0 = default
-        let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), c"x86-64".as_ptr(), c"".as_ptr(), level, 2, 0);
+        // reloc 1 = static (like gc's default build mode), code model 0 = default
+        let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), c"x86-64".as_ptr(), c"".as_ptr(), level, 1, 0);
         let tm = Guard::new(tm, LLVMDisposeTargetMachine);
 
         let passes = if opt == OptLevel::None { c"default<O0>" } else { c"default<O2>" };

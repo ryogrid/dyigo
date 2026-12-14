@@ -5,8 +5,9 @@
 ```
 .go files
    | dyigo-syntax    scanner, parser                -> AST with positions
-   | dyigo-types     constants, checker, inference  -> types, objects, recorded facts
-   | dyigo-codegen   lowering                       -> textual LLVM IR
+   | dyigo-types2    checker, inference             -> types, objects, recorded facts
+   | dyigo-lower     monomorphisation, order        -> TIR
+   | dyigo-emit      code generation                -> textual LLVM IR
    | dyigo-llvm      parse, verify, optimise, emit  -> .o
    | cc + lld        with libdyigo_rt.a             -> executable
 ```
@@ -16,8 +17,11 @@
 | Crate | Responsibility | Oracle |
 |---|---|---|
 | `crates/syntax` | Tokens, AST, parser, syntax errors | `cmd/compile/internal/syntax` |
-| `crates/types` | Constants, types, universe, checker | `types2`, `go/constant` |
-| `crates/codegen` | Lowering, type descriptors, layouts | `noder`, `walk`, `escape`, `reflectdata`, `ssagen` |
+| `crates/load` | Finding and parsing packages, build constraints | `go/build`, `cmd/go/internal/load` |
+| `crates/types2` | Constants, types, universe, checker; one module per file of the oracle | `types2`, `go/constant` |
+| `crates/tir` | Concrete interned types and the typed IR | - |
+| `crates/lower` | Checked syntax to TIR | `noder`, `walk`, `rangefunc`, `staticinit` |
+| `crates/emit` | TIR to LLVM IR, type descriptors, layouts | `reflectdata`, `ssagen` |
 | `crates/llvm` | FFI to libLLVM; nothing else calls LLVM | - |
 | `crates/rt` | The runtime, built as a static library | `src/runtime`, `internal/runtime/*` |
 | `crates/driver` | `dyigo` command: package loading, build, link | `cmd/go`, `cmd/link` |
@@ -28,20 +32,21 @@ signatures, descriptor layouts) are few and covered by tests.
 
 ## Intermediate representations
 
-The prototype lowers the checked AST straight to LLVM IR, with one function
-(`store`) through which every pointer store passes, so that write barriers can
-be added in a single place.
+**TIR** (`crates/tir`) sits between the checker and code generation. It is
+monomorphic: types are concrete and interned, implicit conversions are explicit.
+Expressions only read memory, allocate or panic; calls and everything else with
+side effects are statements. The lowering hoists calls out of expressions into
+temporaries in source order, as gc's `order` pass does, so the order of
+evaluation is fixed before LLVM sees the program.
 
-At M2 a typed IR (**TIR**) goes between the checker and codegen. It is a tree of
-statements and expressions in which types are concrete, implicit conversions and
-dereferences are explicit, and evaluation order is fixed by temporaries. The
-passes that need whole-function reasoning work on TIR: escape analysis,
-range-over-func, devirtualisation, package initialisation and **static
+The lowering also does range-over-func, package initialisation and **static
 initialisation** (constant composite literals become LLVM globals instead of
 code, as in `cmd/compile/internal/staticinit`; without it `unicode`'s tables alone
-would be thousands of allocations at start-up). It is introduced
-before the language surface widens because each feature lowered directly from
-the AST would otherwise be written twice.
+would be thousands of allocations at start-up). Escape analysis (M4) and
+devirtualisation will be passes over TIR.
+
+Every store of generated code goes through one function in `emit`, where write
+barriers will be added.
 
 ## Units of compilation
 

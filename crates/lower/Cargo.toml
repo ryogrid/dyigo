@@ -1,0 +1,12 @@
+[package]
+name = "dyigo-lower"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+dyigo-syntax = { path = "../syntax" }
+dyigo-types2 = { path = "../types2" }
+dyigo-tir = { path = "../tir" }
+num-bigint = "0.4"
+num-traits = "0.2"

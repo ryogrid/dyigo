@@ -1,0 +1,480 @@
+//! Lowering of checked packages to TIR: monomorphisation, implicit
+//! conversions, order of evaluation, closures, static initialisation.
+//! Oracle: cmd/compile/internal/{noder,walk,rangefunc,staticinit}.
+
+mod builtin;
+mod call;
+mod expr;
+mod konst;
+mod rangefunc;
+mod stat;
+mod stmt;
+mod types;
+
+use dyigo_syntax::ast::{self, File, FuncDecl, FuncType};
+use dyigo_syntax::{Error, Pos};
+use dyigo_tir::*;
+use dyigo_types2 as t2;
+use dyigo_types2::{Checker, ObjId, ObjKind};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// A checked package, as input of the lowering.
+pub struct Package {
+    pub id: t2::PkgId,
+    pub files: Vec<&'static File>,
+    pub init_order: Vec<t2::Initializer>,
+}
+
+pub type TE = dyigo_tir::Expr;
+pub type Tv = t2::TypeAndValue;
+
+/// Type arguments in force: type parameter handles to concrete types.
+#[derive(Default)]
+pub(crate) struct Env {
+    /// Distinguishes environments in caches; 0 if there are no type arguments.
+    key: u32,
+    map: HashMap<t2::Ty, Ty>,
+}
+
+/// How a statement leaves the current point, see `rangefunc.rs`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Jump {
+    Break(LabelId),
+    Continue(LabelId),
+    Goto(LabelId),
+    /// Ends the range-over-func loop whose body is the function of that depth.
+    EndRange,
+    Return,
+}
+
+#[derive(Clone)]
+pub(crate) struct Target {
+    label: Option<String>,
+    brk: (Jump, usize),
+    cont: Option<(Jump, usize)>,
+}
+
+/// State of one function being lowered. Closures nest.
+pub(crate) struct FuncCtx {
+    id: FuncId,
+    /// Stack of statement lists under construction.
+    blocks: Vec<Vec<Stmt>>,
+    /// Set for the body of a range-over-func loop.
+    range: Option<rangefunc::RangeBody>,
+    /// Index in `fx` of the source-level function this is a part of: itself
+    /// except for bodies of range-over-func loops and thunks.
+    real: usize,
+    targets: Vec<Target>,
+    labels: HashMap<String, LabelId>,
+    /// File version before 1.22: loop variables are shared by all iterations.
+    old_loops: bool,
+}
+
+pub struct Lower<'a> {
+    c: &'a mut Checker,
+    p: Program,
+    errors: Vec<Error>,
+    env: Rc<Env>,
+    env_keys: HashMap<Vec<Ty>, u32>,
+
+    // types.rs
+    type_cache: HashMap<(u32, t2::Ty), Ty>,
+    named: HashMap<(t2::Ty, Vec<Ty>, u32), Ty>,
+    named_info: Vec<types::NamedInfo>,
+
+    decls: HashMap<ObjId, (&'static FuncDecl, GoFile)>,
+    instances: HashMap<(ObjId, Vec<Ty>), FuncId>,
+    queue: Vec<(FuncId, ObjId, Rc<Env>)>,
+    globals: HashMap<ObjId, GlobalId>,
+    /// Types converted to interfaces whose method tables are not built yet.
+    iface_queue: Vec<Ty>,
+
+    /// The function being lowered and the closures around the current point.
+    fx: Vec<FuncCtx>,
+    /// Variables of the outermost function and its closures.
+    vars: HashMap<ObjId, VarId>,
+    next_label: LabelId,
+}
+
+#[derive(Clone, Copy)]
+struct GoFile {
+    old_loops: bool,
+}
+
+/// Lowers a program. `packages` are in dependency order; the last one is main.
+pub fn lower(c: &mut Checker, packages: &[Package]) -> Result<Program, Vec<Error>> {
+    let mut l = Lower {
+        c, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
+        named: HashMap::new(), named_info: vec![], decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
+        globals: HashMap::new(), iface_queue: vec![], fx: vec![], vars: HashMap::new(), next_label: 0,
+    };
+    l.program(packages);
+    if l.errors.is_empty() { Ok(l.p) } else { Err(l.errors) }
+}
+
+impl Lower<'_> {
+    pub(crate) fn unsupported(&mut self, pos: Pos, what: &str) {
+        let msg = format!("unsupported: {what}");
+        if !self.errors.iter().any(|e| e.pos == pos && e.msg == msg) {
+            self.errors.push(Error { pos, msg });
+        }
+    }
+
+    fn program(&mut self, packages: &[Package]) {
+        for p in packages {
+            for f in &p.files {
+                let v = self.c.versions.get(&f.pos).copied().unwrap_or_default();
+                let gf = GoFile { old_loops: v.is_valid() && v < t2::version::GO1_22 };
+                for d in &f.decls {
+                    if let ast::Decl::Func(d) = d {
+                        if let Some(o) = self.c.info.defs.get(&d.name.pos) {
+                            self.decls.insert(*o, (d, gf));
+                        }
+                    }
+                }
+            }
+        }
+        let mut inits = vec![];
+        for p in packages {
+            inits.push(self.package_init(p));
+        }
+        // All initialisers, then main.
+        let start = self.new_func("go.start");
+        self.p.start = start;
+        self.enter(start, false);
+        for f in inits.into_iter().flatten() {
+            self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(f), args: vec![] });
+        }
+        let main = packages.last().expect("no packages");
+        let scope = self.c.package(main.id).scope;
+        let m = self.c.scope_lookup(scope, "main");
+        let m = self.func_instance(m, vec![]);
+        self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(m), args: vec![] });
+        self.leave();
+
+        // Functions reachable from there, and methods reachable through interfaces.
+        loop {
+            if let Some((id, obj, env)) = self.queue.pop() {
+                self.func_body(id, obj, env);
+            } else if let Some(t) = self.iface_queue.pop() {
+                self.method_table(t);
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// Variables and init functions of a package. `None` if there is nothing to run.
+    fn package_init(&mut self, p: &Package) -> Option<FuncId> {
+        let path = self.c.package(p.id).path.clone();
+        let f = self.new_func(&format!("{path}.init"));
+        self.enter(f, false);
+        for i in &p.init_order {
+            let lhs: Vec<_> = i.lhs.iter().map(|o| (&*self.c.name(*o) != "_").then(|| self.global(*o))).collect();
+            if let [g] = lhs[..] {
+                let t = match g {
+                    Some(g) => self.p.globals[g as usize].ty,
+                    None => {
+                        let t = self.c.obj_type(i.lhs[0]);
+                        self.to_c(t)
+                    }
+                };
+                self.begin();
+                let v = self.expr_as(i.rhs, t);
+                let pre = self.finish();
+                if let (Some(g), true) = (g, pre.is_empty()) {
+                    if let Some(d) = self.static_data(&v) {
+                        self.p.globals[g as usize].init = d;
+                        continue;
+                    }
+                }
+                for s in pre {
+                    self.push(s);
+                }
+                self.push(Stmt::Assign(g.map(|g| TE::new(t, ExprKind::Global(g))), v));
+            } else {
+                let vals = self.multi(i.rhs, lhs.len());
+                for (g, v) in lhs.into_iter().zip(vals) {
+                    if let Some(g) = g {
+                        let t = self.p.globals[g as usize].ty;
+                        let v = self.convert(v, t);
+                        self.push(Stmt::Assign(Some(TE::new(t, ExprKind::Global(g))), v));
+                    }
+                }
+            }
+        }
+        for file in &p.files {
+            for d in &file.decls {
+                if let ast::Decl::Func(d) = d {
+                    if d.recv.is_none() && d.name.name == "init" {
+                        let o = self.c.info.defs[&d.name.pos];
+                        let i = self.func_instance(o, vec![]);
+                        self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(i), args: vec![] });
+                    }
+                }
+            }
+        }
+        let empty = self.fx.last().unwrap().blocks[0].is_empty();
+        self.leave();
+        (!empty).then_some(f)
+    }
+
+    pub(crate) fn global(&mut self, o: ObjId) -> GlobalId {
+        if let Some(g) = self.globals.get(&o) {
+            return *g;
+        }
+        let t = self.c.obj_type(o);
+        let ty = self.to_c(t);
+        let obj = self.c.obj(o);
+        let symbol = format!("{}.{}", self.c.package(obj.pkg).path, obj.name);
+        let g = self.new_global(symbol, ty, Data::Zero);
+        self.globals.insert(o, g);
+        g
+    }
+    pub(crate) fn new_global(&mut self, symbol: String, ty: Ty, init: Data) -> GlobalId {
+        self.p.globals.push(Global { symbol, ty, init });
+        self.p.globals.len() as GlobalId - 1
+    }
+
+    // ---- functions
+
+    pub(crate) fn new_func(&mut self, symbol: &str) -> FuncId {
+        self.p.funcs.push(Func { symbol: symbol.into(), ..Func::default() });
+        self.p.funcs.len() as FuncId - 1
+    }
+
+    /// The function for a declared function or method and its type arguments
+    /// (those of the receiver first).
+    pub(crate) fn func_instance(&mut self, o: ObjId, targs: Vec<Ty>) -> FuncId {
+        let o = self.c.origin(o);
+        if let Some(f) = self.instances.get(&(o, targs.clone())) {
+            return *f;
+        }
+        let sig = self.c.sig(self.c.obj_type(o)).clone();
+        let mut symbol = self.symbol(o);
+        if !targs.is_empty() {
+            let names: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
+            symbol = format!("{symbol}[{}]", names.join(","));
+        }
+        // Distinct local types can have the same name.
+        if self.p.funcs.iter().any(|f| f.symbol == symbol) {
+            symbol = format!("{symbol}#{}", self.p.funcs.len());
+        }
+        let f = self.new_func(&symbol);
+        let tparams: Vec<_> = sig.rparams.iter().chain(sig.tparams.iter()).copied().collect();
+        assert_eq!(tparams.len(), targs.len(), "type arguments of {symbol}");
+        let env = self.make_env(&tparams, &targs);
+        self.instances.insert((o, targs), f);
+        self.queue.push((f, o, env));
+        f
+    }
+
+    fn symbol(&self, o: ObjId) -> String {
+        let obj = self.c.obj(o);
+        let path = &self.c.package(obj.pkg).path;
+        let sig = self.c.sig(obj.typ);
+        if sig.recv.is_some() {
+            let mut t = self.c.skip_alias(self.c.obj_type(sig.recv));
+            let mut ptr = false;
+            if let t2::Type::Pointer(e) = self.c.ty(t) {
+                t = self.c.skip_alias(*e);
+                ptr = true;
+            }
+            if let t2::Type::Named(n) = self.c.ty(t) {
+                let name = self.c.name(n.obj);
+                let unique = if &*obj.name == "_" { format!(".{}", o.0) } else { String::new() };
+                return if ptr { format!("{path}.(*{name}).{}{unique}", obj.name) } else { format!("{path}.{name}.{}{unique}", obj.name) };
+            }
+        }
+        match &*obj.name {
+            "init" | "_" => format!("{path}.{}.{}", obj.name, o.0),
+            n => format!("{path}.{n}"),
+        }
+    }
+
+    pub(crate) fn enter(&mut self, id: FuncId, old_loops: bool) {
+        self.fx.push(FuncCtx { id, blocks: vec![vec![]], range: None, real: self.fx.len(), targets: vec![], labels: HashMap::new(), old_loops });
+    }
+    pub(crate) fn leave(&mut self) {
+        let mut f = self.fx.pop().unwrap();
+        assert_eq!(f.blocks.len(), 1);
+        self.p.funcs[f.id as usize].body = f.blocks.pop().unwrap();
+    }
+    pub(crate) fn cur(&self) -> FuncId {
+        self.fx.last().unwrap().id
+    }
+
+    fn func_body(&mut self, id: FuncId, o: ObjId, env: Rc<Env>) {
+        let Some((d, gf)) = self.decls.get(&o).copied() else {
+            panic!("no declaration of {}", self.symbol(o));
+        };
+        let saved = std::mem::replace(&mut self.env, env);
+        self.vars.clear();
+        self.enter(id, gf.old_loops);
+        let sig = self.c.obj_type(o);
+        self.signature(d.recv.as_ref(), &d.sig, sig);
+        match &d.body {
+            Some(b) => self.body(b),
+            None => {
+                self.p.funcs[id as usize].external = true;
+                self.unsupported(d.name.pos, "function without body");
+            }
+        }
+        self.leave();
+        self.env = saved;
+    }
+
+    /// Creates the parameter and result variables of the current function.
+    pub(crate) fn signature(&mut self, recv: Option<&ast::Param>, ft: &FuncType, sig: t2::Ty) {
+        let s = self.c.sig(sig).clone();
+        let f = self.cur() as usize;
+        let names = recv.into_iter().chain(&ft.params).map(|p| p.name.as_ref());
+        let objs = s.recv.is_some().then_some(s.recv).into_iter().chain(s.params.iter().copied());
+        for (n, o) in names.zip(objs) {
+            let v = self.param(n, o);
+            self.p.funcs[f].params.push(v);
+        }
+        for (r, o) in ft.results.iter().zip(s.results.iter()) {
+            let v = self.param(r.name.as_ref(), *o);
+            self.p.funcs[f].results.push(v);
+        }
+    }
+    fn param(&mut self, name: Option<&ast::Ident>, o: ObjId) -> VarId {
+        let t = self.c.obj_type(o);
+        let t = self.to_c(t);
+        let v = self.new_var(name.map_or("", |n| &n.name), t);
+        // The body refers to the object recorded at the declaration.
+        let o = name.and_then(|n| self.c.info.defs.get(&n.pos)).copied().unwrap_or(o);
+        self.vars.insert(o, v);
+        v
+    }
+    /// Lowers the statements of a function and the implicit return.
+    pub(crate) fn body(&mut self, b: &'static ast::Block) {
+        self.collect_labels(&b.stmts);
+        self.stmts(&b.stmts);
+        if self.p.funcs[self.cur() as usize].results.is_empty() {
+            self.push(Stmt::Return);
+        }
+    }
+
+    // ---- statements under construction
+
+    pub(crate) fn push(&mut self, s: Stmt) {
+        self.fx.last_mut().unwrap().blocks.last_mut().unwrap().push(s);
+    }
+    /// Starts a nested statement list, ended by `finish`.
+    pub(crate) fn begin(&mut self) {
+        self.fx.last_mut().unwrap().blocks.push(vec![]);
+    }
+    pub(crate) fn finish(&mut self) -> Vec<Stmt> {
+        self.fx.last_mut().unwrap().blocks.pop().unwrap()
+    }
+    pub(crate) fn new_label(&mut self) -> LabelId {
+        self.next_label += 1;
+        self.next_label
+    }
+
+    // ---- variables
+
+    pub(crate) fn new_var(&mut self, name: &str, ty: Ty) -> VarId {
+        let owner = self.cur();
+        self.p.vars.push(Var { name: name.into(), ty, owner, addr_taken: false, captured: false, reassigned: false });
+        self.p.vars.len() as VarId - 1
+    }
+    /// A reference to a variable, capturing it if it belongs to an enclosing function.
+    pub(crate) fn var(&mut self, v: VarId) -> TE {
+        let owner = self.p.vars[v as usize].owner;
+        for f in self.fx.iter().rev().take_while(|f| f.id != owner) {
+            self.p.vars[v as usize].captured = true;
+            let caps = &mut self.p.funcs[f.id as usize].captures;
+            if !caps.contains(&v) {
+                caps.push(v);
+            }
+        }
+        TE::new(self.p.vars[v as usize].ty, ExprKind::Var(v))
+    }
+    pub(crate) fn set_var(&mut self, v: VarId, e: TE) {
+        self.p.vars[v as usize].reassigned = true;
+        let place = self.var(v);
+        self.push(Stmt::Assign(Some(place), e));
+    }
+    /// A temporary that a single statement writes as its destination.
+    pub(crate) fn dst(&mut self, ty: Ty) -> VarId {
+        self.new_var(".t", ty)
+    }
+    /// Evaluates `e` now; the result can be used any number of times later.
+    pub(crate) fn temp(&mut self, e: TE) -> TE {
+        if e.is_const() {
+            return e;
+        }
+        // A temporary that nothing changes is stable already.
+        if let ExprKind::Var(v) = e.kind {
+            let x = &self.p.vars[v as usize];
+            if x.name == ".t" && !x.reassigned {
+                return e;
+            }
+        }
+        let v = self.new_var(".t", e.ty);
+        self.push(Stmt::Declare(v, e));
+        self.var(v)
+    }
+
+    /// Records that the address of a place is taken.
+    pub(crate) fn addr_of(&mut self, place: TE) -> TE {
+        let mut p = &place;
+        loop {
+            match &p.kind {
+                ExprKind::Var(v) => {
+                    self.p.vars[*v as usize].addr_taken = true;
+                    break;
+                }
+                ExprKind::Field(x, _) => p = x,
+                ExprKind::Index(x, _) if matches!(self.p.types.ukind(x.ty), Kind::Array(..)) => p = x,
+                ExprKind::Deref(x) => {
+                    if let (ExprKind::Addr(_), true) = (&x.kind, std::ptr::eq(p, &place)) {
+                        return (**x).clone();
+                    }
+                    break;
+                }
+                _ => break,
+            }
+        }
+        let t = self.p.types.ptr(place.ty);
+        TE::new(t, ExprKind::Addr(Box::new(place)))
+    }
+
+    // ---- facts recorded by the checker
+
+    pub(crate) fn tv(&self, e: t2::E) -> &Tv {
+        self.c.info.types.get(&e.id).unwrap_or_else(|| {
+            panic!("no type recorded for {:?} at {}", e.kind, self.c.source.borrow().position(e.pos))
+        })
+    }
+    /// The concrete type of an expression. Untyped values get their default type.
+    pub(crate) fn type_of(&mut self, e: t2::E) -> Ty {
+        let t = self.tv(e).typ;
+        self.to_c(t)
+    }
+    pub(crate) fn is_nil(&self, e: t2::E) -> bool {
+        self.tv(e).mode == t2::Mode::NilValue
+    }
+    pub(crate) fn is_type(&self, e: t2::E) -> bool {
+        self.tv(e).mode == t2::Mode::TypExpr
+    }
+    /// The object an identifier or qualified identifier refers to.
+    pub(crate) fn object(&self, e: t2::E) -> Option<ObjId> {
+        match &e.kind {
+            ast::ExprKind::Paren(x) => self.object(x),
+            ast::ExprKind::Ident(_) => self.c.info.uses.get(&e.pos).copied(),
+            ast::ExprKind::Selector(_, s) if !self.c.info.selections.contains_key(&e.id) => self.c.info.uses.get(&s.pos).copied(),
+            _ => None,
+        }
+    }
+    pub(crate) fn builtin_of(&self, e: t2::E) -> Option<t2::BuiltinId> {
+        match self.c.obj(self.object(e)?).kind {
+            ObjKind::Builtin(b) => Some(b),
+            _ => None,
+        }
+    }
+}

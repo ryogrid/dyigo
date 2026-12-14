@@ -134,6 +134,16 @@ pub enum Type {
     Alias(Alias),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RecvOld {
+    #[default]
+    None,
+    /// Of a method value.
+    Recv(ObjId),
+    /// Of a method expression: the first parameter (`methodExprSentinel`).
+    FirstParam,
+}
+
 #[derive(Clone, Debug)]
 pub struct Signature {
     /// Receiver type parameters.
@@ -141,6 +151,8 @@ pub struct Signature {
     pub tparams: TyList,
     pub scope: ScopeId,
     pub recv: ObjId,
+    /// Receiver dropped by a method selection (for `record_instance`).
+    pub recvold: RecvOld,
     pub params: ObjList,
     pub results: ObjList,
     /// The last parameter has type []T (or string, for append([]byte, string...)).
@@ -149,8 +161,8 @@ pub struct Signature {
 impl Default for Signature {
     fn default() -> Signature {
         Signature {
-            rparams: no_types(), tparams: no_types(), scope: ScopeId::NIL, recv: ObjId::NIL, params: no_objs(),
-            results: no_objs(), variadic: false,
+            rparams: no_types(), tparams: no_types(), scope: ScopeId::NIL, recv: ObjId::NIL, recvold: RecvOld::None,
+            params: no_objs(), results: no_objs(), variadic: false,
         }
     }
 }

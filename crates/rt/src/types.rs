@@ -42,6 +42,8 @@ pub const UINT64: u8 = 11;
 pub const UINTPTR: u8 = 12;
 pub const FLOAT32: u8 = 13;
 pub const FLOAT64: u8 = 14;
+pub const COMPLEX64: u8 = 15;
+pub const COMPLEX128: u8 = 16;
 pub const ARRAY: u8 = 17;
 pub const INTERFACE: u8 = 20;
 pub const STRING: u8 = 24;
@@ -116,6 +118,8 @@ pub unsafe extern "C" fn rt_eq(t: *const RType, a: *const u8, b: *const u8) -> b
     match ty.kind {
         FLOAT32 => *a.cast::<f32>() == *b.cast::<f32>(),
         FLOAT64 => *a.cast::<f64>() == *b.cast::<f64>(),
+        COMPLEX64 => *a.cast::<[f32; 2]>() == *b.cast::<[f32; 2]>(),
+        COMPLEX128 => *a.cast::<[f64; 2]>() == *b.cast::<[f64; 2]>(),
         STRING => bytes(*a.cast()) == bytes(*b.cast()),
         INTERFACE => {
             let (x, y) = (iface_at(t, a), iface_at(t, b));
@@ -151,7 +155,7 @@ fn mix(h: u64, v: u64) -> u64 {
 
 pub unsafe fn hash(t: *const RType, p: *const u8, h: u64) -> u64 {
     let ty = &*t;
-    let float = |f: f64| {
+    let float = |h: u64, f: f64| {
         if f == 0.0 {
             mix(h, 0)
         } else if f.is_nan() {
@@ -170,8 +174,10 @@ pub unsafe fn hash(t: *const RType, p: *const u8, h: u64) -> u64 {
         h
     };
     match ty.kind {
-        FLOAT32 => float(*p.cast::<f32>() as f64),
-        FLOAT64 => float(*p.cast::<f64>()),
+        FLOAT32 => float(h, *p.cast::<f32>() as f64),
+        FLOAT64 => float(h, *p.cast::<f64>()),
+        COMPLEX64 => (*p.cast::<[f32; 2]>()).iter().fold(h, |h, f| float(h, *f as f64)),
+        COMPLEX128 => (*p.cast::<[f64; 2]>()).iter().fold(h, |h, f| float(h, *f)),
         STRING => raw(bytes(*p.cast())),
         INTERFACE => {
             let e = iface_at(t, p);

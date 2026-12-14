@@ -230,6 +230,8 @@ unsafe fn describe(v: Eface) -> Vec<u8> {
         UINT32 => p.cast::<u32>().read().to_string(),
         FLOAT32 => crate::print::float32(p.cast::<f32>().read()),
         FLOAT64 => crate::print::float(p.cast::<f64>().read()),
+        COMPLEX64 => crate::print::complex(crate::print::float32(p.cast::<f32>().read()), crate::print::float32(p.cast::<f32>().add(1).read())),
+        COMPLEX128 => crate::print::complex(crate::print::float(p.cast::<f64>().read()), crate::print::float(p.cast::<f64>().add(1).read())),
         STRING => {
             let s = bytes(p.cast::<Str>().read());
             if t.flags & F_NAMED == 0 {
@@ -313,7 +315,8 @@ pub unsafe extern "C" fn rt_panic_index(i: i64, n: i64, signed: bool) -> ! {
     runtime_error(format!("index out of range [{}] with length {n}", i as u64))
 }
 /// `kind`: 0 = high bound against capacity, 1 = high against length,
-/// 2 = low against high, 3 = max against capacity, 4 = high against max.
+/// 2 = low against high, 3 = max against capacity, 4 = high against max,
+/// 5 = max against length (arrays), 6 = low against high with a max.
 #[no_mangle]
 pub unsafe extern "C" fn rt_panic_slice(i: i64, n: i64, kind: i32) -> ! {
     let neg = i < 0;
@@ -326,11 +329,80 @@ pub unsafe extern "C" fn rt_panic_slice(i: i64, n: i64, kind: i32) -> ! {
         2 => format!("slice bounds out of range [{i}:{n}]"),
         3 if neg => format!("slice bounds out of range [::{i}]"),
         3 => format!("slice bounds out of range [::{i}] with capacity {n}"),
-        _ if neg => format!("slice bounds out of range [:{i}:]"),
-        _ => format!("slice bounds out of range [:{i}:{n}]"),
+        4 if neg => format!("slice bounds out of range [:{i}:]"),
+        4 => format!("slice bounds out of range [:{i}:{n}]"),
+        5 if neg => format!("slice bounds out of range [::{i}]"),
+        5 => format!("slice bounds out of range [::{i}] with length {n}"),
+        _ if neg => format!("slice bounds out of range [{i}::]"),
+        _ => format!("slice bounds out of range [{i}:{n}:]"),
     })
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_panic_to_array(have: i64, want: i64) -> ! {
     runtime_error(format!("cannot convert slice with length {have} to array or pointer to array with length {want}"))
+}
+
+/// Oracle: runtime.panicrangestate.
+#[no_mangle]
+pub unsafe extern "C" fn rt_panic_range_state(state: i64) -> ! {
+    runtime_error(
+        match state {
+            0 => "range function continued iteration after function for loop body returned false",
+            2 => "range function continued iteration after loop body panic",
+            3 => "range function continued iteration after whole loop exit",
+            _ => "range function recovered a loop body panic and did not resume panicking",
+        }
+        .into(),
+    )
+}
+
+/// Checks unsafe.Slice (element size) and unsafe.String (-1).
+#[no_mangle]
+pub unsafe extern "C" fn rt_unsafe_slice_check(p: *const u8, n: i64, size: i64) {
+    let what = if size < 0 { "unsafe.String" } else { "unsafe.Slice" };
+    let bytes = n.checked_mul(size.abs());
+    if n < 0 || bytes.is_none_or(|b| b > 1 << 47) {
+        runtime_error(format!("{what}: len out of range"));
+    }
+    if p.is_null() && n > 0 {
+        runtime_error(format!("{what}: ptr is nil and len is not zero"));
+    }
+}
+
+#[repr(C)]
+pub struct Complex {
+    re: f64,
+    im: f64,
+}
+/// Oracle: runtime/complex.go.
+#[no_mangle]
+pub extern "C" fn rt_complex_div(nr: f64, ni: f64, mr: f64, mi: f64) -> Complex {
+    let (mut e, mut f);
+    if mr.abs() >= mi.abs() {
+        let ratio = mi / mr;
+        let denom = mr + ratio * mi;
+        (e, f) = ((nr + ni * ratio) / denom, (ni - nr * ratio) / denom);
+    } else {
+        let ratio = mr / mi;
+        let denom = mi + ratio * mr;
+        (e, f) = ((nr * ratio + ni) / denom, (ni * ratio - nr) / denom);
+    }
+    if e.is_nan() && f.is_nan() {
+        // Correct final result to infinities and zeros if applicable (C99 Annex G.5.1).
+        let (mut a, mut b, mut c, mut d) = (nr, ni, mr, mi);
+        let unit = |x: f64| if x.is_infinite() { 1f64.copysign(x) } else { 0f64.copysign(x) };
+        if c == 0.0 && d == 0.0 && (!a.is_nan() || !b.is_nan()) {
+            e = f64::INFINITY.copysign(c) * a;
+            f = f64::INFINITY.copysign(c) * b;
+        } else if (a.is_infinite() || b.is_infinite()) && c.is_finite() && d.is_finite() {
+            (a, b) = (unit(a), unit(b));
+            e = f64::INFINITY * (a * c + b * d);
+            f = f64::INFINITY * (b * c - a * d);
+        } else if (c.is_infinite() || d.is_infinite()) && a.is_finite() && b.is_finite() {
+            (c, d) = (unit(c), unit(d));
+            e = 0.0 * (a * c + b * d);
+            f = 0.0 * (b * c - a * d);
+        }
+    }
+    Complex { re: e, im: f }
 }

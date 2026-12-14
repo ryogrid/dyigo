@@ -15,6 +15,7 @@ pub mod cycles;
 pub mod decl;
 pub mod errors;
 pub mod expr;
+pub mod exprstring;
 pub mod gcsizes;
 pub mod index;
 pub mod infer;

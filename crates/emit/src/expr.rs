@@ -1,0 +1,733 @@
+//! Expressions.
+
+use crate::data::hex;
+use crate::{global_name, null, Emit};
+use dyigo_tir::*;
+
+fn predicate(op: CmpOp, unsigned: bool) -> &'static str {
+    match (op, unsigned) {
+        (CmpOp::Eq, _) => "eq",
+        (CmpOp::Ne, _) => "ne",
+        (CmpOp::Lt, false) => "slt",
+        (CmpOp::Le, false) => "sle",
+        (CmpOp::Gt, false) => "sgt",
+        (CmpOp::Ge, false) => "sge",
+        (CmpOp::Lt, true) => "ult",
+        (CmpOp::Le, true) => "ule",
+        (CmpOp::Gt, true) => "ugt",
+        (CmpOp::Ge, true) => "uge",
+    }
+}
+
+const SLICE: &str = "{ptr, i64, i64}";
+
+impl Emit {
+    /// A condition as i1.
+    pub(crate) fn cond(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Bool(b) => b.to_string(),
+            ExprKind::Unary(UnOp::Not, x) => {
+                let v = self.cond(x);
+                self.val(&format!("xor i1 {v}, true"))
+            }
+            ExprKind::Compare(op, a, b) => {
+                let t = a.ty;
+                let (a, b) = (self.expr(a), self.expr(b));
+                self.compare(*op, &a, &b, t)
+            }
+            ExprKind::IsNil(x) => {
+                let v = self.expr(x);
+                let p = match self.p.types.ukind(x.ty) {
+                    _ if v == "zeroinitializer" => "null".into(),
+                    Kind::Interface(_) | Kind::Slice(_) => self.parts(x.ty, &v).0,
+                    _ => v,
+                };
+                self.val(&format!("icmp eq ptr {p}, null"))
+            }
+            ExprKind::AndAnd(a, b) | ExprKind::OrOr(a, b) => {
+                let and = matches!(e.kind, ExprKind::AndAnd(..));
+                let a = self.cond(a);
+                let from = self.f.block.clone();
+                let (rhs, done) = (self.new_label("rhs"), self.new_label("done"));
+                if and {
+                    self.cond_br(&a, &rhs, &done);
+                } else {
+                    self.cond_br(&a, &done, &rhs);
+                }
+                self.label(&rhs);
+                let b = self.cond(b);
+                let b_block = self.f.block.clone();
+                self.label(&done);
+                self.val(&format!("phi i1 [{}, %{from}], [{b}, %{b_block}]", !and))
+            }
+            ExprKind::TypeIs(x, t) => {
+                let v = self.expr(x);
+                let w = self.type_word(x.ty, &v);
+                self.type_matches(&w, *t).0
+            }
+            _ => {
+                let v = self.expr(e);
+                self.val(&format!("icmp ne i8 {v}, 0"))
+            }
+        }
+    }
+    pub(crate) fn from_i1(&mut self, v: &str) -> String {
+        self.val(&format!("zext i1 {v} to i8"))
+    }
+
+    pub(crate) fn expr(&mut self, e: &Expr) -> String {
+        let t = e.ty;
+        match &e.kind {
+            ExprKind::Zero => self.zero(t),
+            ExprKind::Bool(b) => (*b as u8).to_string(),
+            ExprKind::Int(i) => i.to_string(),
+            ExprKind::Float(f) => hex(*f),
+            ExprKind::Complex(r, i) => {
+                let p = self.part(t);
+                format!("{{{p} {}, {p} {}}}", hex(*r), hex(*i))
+            }
+            ExprKind::Str(s) => {
+                let p = self.bytes(s);
+                format!("{{ptr {p}, i64 {}}}", s.len())
+            }
+            ExprKind::Var(v) => self.load_var(*v),
+            ExprKind::Field(x, i) if !x.is_place() => {
+                let v = self.expr(x);
+                if self.big(x.ty) {
+                    let off = self.p.types.struct_layout(x.ty).0[*i];
+                    let a = self.offset(&v, off);
+                    return self.load(t, &a);
+                }
+                let ll = self.llty(x.ty);
+                self.extract(&ll, &v, *i)
+            }
+            ExprKind::Global(_) | ExprKind::Deref(_) | ExprKind::Field(..) | ExprKind::Index(..) => {
+                let a = self.addr(e);
+                self.load(t, &a)
+            }
+            ExprKind::Addr(x) => self.addr(x),
+            ExprKind::Func(f) => self.static_closure(*f),
+            ExprKind::Closure(f) => self.make_closure(*f),
+            ExprKind::Unary(UnOp::Not, _) | ExprKind::Compare(..) | ExprKind::IsNil(_) | ExprKind::AndAnd(..) | ExprKind::OrOr(..)
+            | ExprKind::TypeIs(..) => {
+                let c = self.cond(e);
+                self.from_i1(&c)
+            }
+            ExprKind::Unary(op, x) => {
+                let v = self.expr(x);
+                let ll = self.llty(t);
+                if *op == UnOp::Compl {
+                    return self.val(&format!("xor {ll} {v}, -1"));
+                }
+                if self.p.types.is_complex(t) {
+                    let (r, i) = self.parts(t, &v);
+                    let p = self.part(t);
+                    let r = self.val(&format!("fneg {p} {r}"));
+                    let i = self.val(&format!("fneg {p} {i}"));
+                    return self.aggregate(&ll, &[(p, &r), (p, &i)]);
+                }
+                if self.p.types.is_float(t) { self.val(&format!("fneg {ll} {v}")) } else { self.val(&format!("sub {ll} 0, {v}")) }
+            }
+            ExprKind::Binary(op, a, b) => {
+                let bt = b.ty;
+                let (a, b) = (self.expr(a), self.expr(b));
+                self.arith(*op, &a, t, &b, bt)
+            }
+            ExprKind::Concat(parts) => {
+                let mut vals = vec![];
+                for p in parts {
+                    let v = self.expr(p);
+                    vals.push(self.parts(t, &v));
+                }
+                if let [(p, n), (q, m)] = &vals[..] {
+                    return self.val(&format!("call {{ptr, i64}} @rt_concat(ptr {p}, i64 {n}, ptr {q}, i64 {m})"));
+                }
+                let k = vals.len();
+                let arr = self.alloca_ll(&format!("[{k} x {{ptr, i64}}]"), 8);
+                for (i, (p, n)) in vals.iter().enumerate() {
+                    let a = self.offset(&arr, 16 * i as u64);
+                    self.emit(&format!("store ptr {p}, ptr {a}"));
+                    let a = self.offset(&arr, 16 * i as u64 + 8);
+                    self.emit(&format!("store i64 {n}, ptr {a}"));
+                }
+                self.val(&format!("call {{ptr, i64}} @rt_concat_n(ptr {arr}, i64 {k})"))
+            }
+            ExprKind::Convert(x) => {
+                let v = self.expr(x);
+                self.conversion(&v, x.ty, t)
+            }
+            ExprKind::ToIface(x) => {
+                let v = self.expr(x);
+                self.to_iface(&v, x.ty, t)
+            }
+            ExprKind::Unpack(x) => {
+                let v = self.expr(x);
+                let w = self.type_word(x.ty, &v);
+                let d = self.parts(x.ty, &v).1;
+                let w = self.type_matches(&w, t).1;
+                self.unpack(&d, &w, t)
+            }
+            ExprKind::Slice(x, parts) => self.slice(x, parts, t),
+            ExprKind::Len(x) | ExprKind::Cap(x) => {
+                let len = matches!(e.kind, ExprKind::Len(_));
+                let v = self.expr(x);
+                match self.p.types.ukind(x.ty) {
+                    Kind::Slice(_) => self.extract(SLICE, &v, if len { 1 } else { 2 }),
+                    Kind::Basic(_) => self.parts(x.ty, &v).1,
+                    Kind::Chan(..) => self.val(&format!("call i64 @rt_chan{}(ptr {})", if len { "len" } else { "cap" }, null(&v))),
+                    Kind::Map(..) => self.map_len(null(&v)),
+                    k => unreachable!("len of {k:?}"),
+                }
+            }
+            ExprKind::MakeComplex(r, i) => {
+                let (r, i) = (self.expr(r), self.expr(i));
+                let (ll, p) = (self.llty(t), self.part(t));
+                self.aggregate(&ll, &[(p, &r), (p, &i)])
+            }
+            ExprKind::Real(x) | ExprKind::Imag(x) => {
+                let v = self.expr(x);
+                let p = self.parts(x.ty, &v);
+                if matches!(e.kind, ExprKind::Real(_)) { p.0 } else { p.1 }
+            }
+            ExprKind::New(x) => {
+                let p = self.new_object(x.ty);
+                self.fill(&p, x);
+                p
+            }
+            ExprKind::Aggregate(_) => {
+                let p = self.alloca(t);
+                let zero = self.zero(t);
+                self.store(t, &zero, &p);
+                self.fill(&p, e);
+                self.load(t, &p)
+            }
+            ExprKind::SliceLit(n, elems) => {
+                let et = self.p.types.elem(t);
+                let at = self.p.types.mk(Kind::Array(*n, et));
+                let p = self.new_object(at);
+                self.fill_parts(&p, at, elems);
+                let n = n.to_string();
+                self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)])
+            }
+            ExprKind::MinMax { max, args } => {
+                let ll = self.llty(t);
+                let mut acc = self.expr(&args[0]);
+                for a in &args[1..] {
+                    let v = self.expr(a);
+                    acc = if self.p.types.is_float(t) {
+                        let s = if ll == "float" { "f32" } else { "f64" };
+                        let f = if *max { "maximum" } else { "minimum" };
+                        self.val(&format!("call {ll} @llvm.{f}.{s}({ll} {acc}, {ll} {v})"))
+                    } else {
+                        let c = self.compare(if *max { CmpOp::Gt } else { CmpOp::Lt }, &v, &acc, t);
+                        self.val(&format!("select i1 {c}, {ll} {v}, {ll} {acc}"))
+                    };
+                }
+                acc
+            }
+            ExprKind::PtrAdd(p, n) => {
+                let nt = n.ty;
+                let (p, n) = (self.expr(p), self.expr(n));
+                let n = self.extend(&n, nt);
+                self.val(&format!("getelementptr i8, ptr {}, i64 {n}", null(&p)))
+            }
+            ExprKind::UnsafeSlice(p, n) | ExprKind::UnsafeString(p, n) => {
+                let slice = matches!(e.kind, ExprKind::UnsafeSlice(..));
+                let nt = n.ty;
+                let (p, n) = (self.expr(p), self.expr(n));
+                let n = self.extend(&n, nt);
+                let size = if slice { self.p.types.size_align(self.p.types.elem(t)).0 } else { 1 };
+                let kind = if slice { size as i64 } else { -1 };
+                let p = null(&p).to_string();
+                self.emit(&format!("call void @rt_unsafe_slice_check(ptr {p}, i64 {n}, i64 {kind})"));
+                if slice {
+                    return self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)]);
+                }
+                self.aggregate("{ptr, i64}", &[("ptr", &p), ("i64", &n)])
+            }
+            ExprKind::DataPtr(x) => {
+                let v = self.expr(x);
+                self.parts(x.ty, &v).0
+            }
+        }
+    }
+
+    /// The component type of a complex type.
+    fn part(&self, t: Ty) -> &'static str {
+        if self.p.types.basic(t) == Some(Basic::Complex64) { "float" } else { "double" }
+    }
+
+    fn map_len(&mut self, v: &str) -> String {
+        // The count is the first word of the map.
+        let (l, d) = (self.new_label("len"), self.new_label("done"));
+        let c = self.val(&format!("icmp eq ptr {v}, null"));
+        let from = self.f.block.clone();
+        self.cond_br(&c, &d, &l);
+        self.label(&l);
+        let n = self.val(&format!("load i64, ptr {v}"));
+        self.label(&d);
+        self.val(&format!("phi i64 [0, %{from}], [{n}, %{l}]"))
+    }
+
+    // ---- addresses
+
+    /// The address of a place. Other expressions are copied to a temporary.
+    pub(crate) fn addr(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Var(v) => {
+                // Plain reads are fine; assignments ask `is_volatile`.
+                self.var_addr(*v).0
+            }
+            // Like gc, all zero-size objects share one address.
+            ExprKind::Global(_) if self.p.types.size_align(e.ty).0 == 0 => "@rt_zerobase".into(),
+            ExprKind::Global(g) => global_name(&self.p.globals[*g as usize].symbol),
+            ExprKind::Deref(x) => {
+                let p = self.expr(x);
+                self.nil_check(&p);
+                null(&p).to_string()
+            }
+            ExprKind::Field(x, i) => {
+                let p = self.addr(x);
+                let off = self.p.types.struct_layout(x.ty).0[*i];
+                self.offset(&p, off)
+            }
+            ExprKind::Index(x, i) => {
+                let signed = !self.p.types.is_unsigned(i.ty);
+                let (p, n) = match *self.p.types.ukind(x.ty) {
+                    Kind::Array(n, _) => (self.addr(x), n.to_string()),
+                    _ => {
+                        let v = self.expr(x);
+                        self.parts(x.ty, &v)
+                    }
+                };
+                let it = i.ty;
+                let i = self.expr(i);
+                let i = self.extend(&i, it);
+                let c = self.val(&format!("icmp uge i64 {i}, {n}"));
+                self.check(&c, &format!("@rt_panic_index(i64 {i}, i64 {n}, i8 zeroext {})", signed as u8));
+                let ll = self.llty(e.ty);
+                self.val(&format!("getelementptr {ll}, ptr {p}, i64 {i}"))
+            }
+            _ => {
+                let v = self.expr(e);
+                self.spill(e.ty, &v)
+            }
+        }
+    }
+    /// Is the place part of a result variable that recovery reads?
+    pub(crate) fn is_volatile(&mut self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Var(v) => self.var_addr(*v).1,
+            ExprKind::Field(x, _) => self.is_volatile(x),
+            ExprKind::Index(x, _) => matches!(self.p.types.ukind(x.ty), Kind::Array(..)) && self.is_volatile(x),
+            _ => false,
+        }
+    }
+
+    /// Extends an integer of type `t` to 64 bits.
+    pub(crate) fn extend(&mut self, v: &str, t: Ty) -> String {
+        let ll = self.llty(t);
+        if ll == "i64" {
+            return v.to_string();
+        }
+        let op = if self.p.types.is_unsigned(t) { "zext" } else { "sext" };
+        self.val(&format!("{op} {ll} {v} to i64"))
+    }
+
+    fn slice(&mut self, x: &Expr, parts: &[Option<Box<Expr>>; 3], t: Ty) -> String {
+        let is_string = self.p.types.is_string(t);
+        // Base pointer, length and capacity; `fixed` if the two agree.
+        let v = self.expr(x);
+        let (p, len, cap, fixed) = match *self.p.types.ukind(x.ty) {
+            Kind::Pointer(a) => {
+                let Kind::Array(n, _) = *self.p.types.ukind(a) else { unreachable!() };
+                self.nil_check(&v);
+                (null(&v).to_string(), n.to_string(), n.to_string(), true)
+            }
+            Kind::Slice(_) => {
+                let (p, n) = self.parts(x.ty, &v);
+                let c = self.extract(SLICE, &v, 2);
+                (p, n, c, false)
+            }
+            _ => {
+                let (p, n) = self.parts(x.ty, &v);
+                (p, n.clone(), n, true)
+            }
+        };
+        let mut idx = vec![];
+        for p in parts {
+            idx.push(p.as_ref().map(|p| {
+                let v = self.expr(p);
+                self.extend(&v, p.ty)
+            }));
+        }
+        let check = |g: &mut Emit, i: &str, n: &str, kind: u8| {
+            let c = g.val(&format!("icmp ugt i64 {i}, {n}"));
+            g.check(&c, &format!("@rt_panic_slice(i64 {i}, i64 {n}, i32 {kind})"));
+        };
+        let mut max = cap.clone();
+        if let Some(k) = &idx[2] {
+            check(self, k, &cap, if fixed { 5 } else { 3 });
+            max = k.clone();
+        }
+        let hi = match &idx[1] {
+            Some(j) => {
+                check(self, j, &max, if idx[2].is_some() { 4 } else { fixed as u8 });
+                j.clone()
+            }
+            None => len,
+        };
+        let lo = idx[0].clone().unwrap_or("0".into());
+        if idx[0].is_some() {
+            check(self, &lo, &hi, if idx[2].is_some() { 6 } else { 2 });
+        }
+        let size = if is_string { 1 } else { self.p.types.size_align(self.p.types.elem(t)).0 };
+        let newlen = self.val(&format!("sub i64 {hi}, {lo}"));
+        let newcap = self.val(&format!("sub i64 {max}, {lo}"));
+        // An empty result keeps the base, so it never points past the object.
+        let off = self.val(&format!("mul i64 {lo}, {size}"));
+        let z = self.val(&format!("icmp eq i64 {}, 0", if is_string { &newlen } else { &newcap }));
+        let off = self.val(&format!("select i1 {z}, i64 0, i64 {off}"));
+        let q = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
+        if is_string {
+            return self.aggregate("{ptr, i64}", &[("ptr", &q), ("i64", &newlen)]);
+        }
+        self.aggregate(SLICE, &[("ptr", &q), ("i64", &newlen), ("i64", &newcap)])
+    }
+
+    /// Stores a value into zeroed memory, building aggregates in place.
+    fn fill(&mut self, p: &str, e: &Expr) {
+        match &e.kind {
+            ExprKind::Zero => {}
+            ExprKind::Aggregate(parts) => self.fill_parts(p, e.ty, parts),
+            _ => {
+                let v = self.expr(e);
+                self.store(e.ty, &v, p);
+            }
+        }
+    }
+    fn fill_parts(&mut self, p: &str, t: Ty, parts: &[(i64, Expr)]) {
+        let offs = match *self.p.types.ukind(t) {
+            Kind::Struct(_) => Some(self.p.types.struct_layout(t).0),
+            _ => None,
+        };
+        for (i, x) in parts {
+            let off = match &offs {
+                Some(o) => o[*i as usize],
+                None => *i as u64 * self.p.types.size_align(x.ty).0,
+            };
+            let a = self.offset(p, off);
+            self.fill(&a, x);
+        }
+    }
+
+    // ---- interfaces
+
+    /// The dynamic type word of an interface value.
+    pub(crate) fn type_word(&mut self, t: Ty, v: &str) -> String {
+        let (w, _) = self.parts(t, v);
+        if self.p.types.is_empty_interface(t) {
+            return w;
+        }
+        let (a, b) = (self.new_label("itab"), self.new_label("type"));
+        let c = self.val(&format!("icmp eq ptr {w}, null"));
+        let from = self.f.block.clone();
+        self.cond_br(&c, &b, &a);
+        self.label(&a);
+        let t = self.val(&format!("load ptr, ptr {w}"));
+        self.label(&b);
+        self.val(&format!("phi ptr [null, %{from}], [{t}, %{a}]"))
+    }
+
+    fn to_iface(&mut self, v: &str, from: Ty, to: Ty) -> String {
+        let empty = self.p.types.is_empty_interface(to);
+        if self.p.types.is_interface(from) {
+            let mut w = self.type_word(from, v);
+            let (_, d) = self.parts(from, v);
+            if !empty {
+                let rt = self.rtype(to);
+                w = self.val(&format!("call ptr @rt_itab(ptr {rt}, ptr {w})"));
+            }
+            return self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)]);
+        }
+        let w = if empty { self.rtype(from) } else { self.itab(to, from) };
+        let d = if self.p.types.is_direct(from) {
+            null(v).to_string()
+        } else {
+            let p = self.new_object(from);
+            self.store(from, v, &p);
+            p
+        };
+        self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)])
+    }
+
+    /// Tests whether a dynamic type word matches `t`, and the first word an
+    /// interface value of type `t` would have.
+    pub(crate) fn type_matches(&mut self, word: &str, t: Ty) -> (String, String) {
+        if self.p.types.is_empty_interface(t) {
+            return (self.val(&format!("icmp ne ptr {word}, null")), word.to_string());
+        }
+        let rt = self.rtype(t);
+        if self.p.types.is_interface(t) {
+            let i = self.val(&format!("call ptr @rt_itab(ptr {rt}, ptr {word})"));
+            return (self.val(&format!("icmp ne ptr {i}, null")), i);
+        }
+        (self.val(&format!("icmp eq ptr {word}, {rt}")), word.to_string())
+    }
+    /// The value of type `t` in an interface known to hold it.
+    pub(crate) fn unpack(&mut self, data: &str, word: &str, t: Ty) -> String {
+        if self.p.types.is_interface(t) {
+            return self.aggregate("{ptr, ptr}", &[("ptr", word), ("ptr", data)]);
+        }
+        if self.p.types.is_direct(t) { data.to_string() } else { self.load(t, data) }
+    }
+
+    // ---- operators
+
+    fn arith(&mut self, op: BinOp, a: &str, t: Ty, b: &str, bt: Ty) -> String {
+        let ll = self.llty(t);
+        let types = &self.p.types;
+        if types.is_complex(t) {
+            return self.complex(op, a, b, t);
+        }
+        if types.is_float(t) {
+            let o = match op {
+                BinOp::Add => "fadd",
+                BinOp::Sub => "fsub",
+                BinOp::Mul => "fmul",
+                _ => "fdiv",
+            };
+            return self.val(&format!("{o} {ll} {a}, {b}"));
+        }
+        let unsigned = types.is_unsigned(t);
+        let o = match op {
+            BinOp::Add => "add",
+            BinOp::Sub => "sub",
+            BinOp::Mul => "mul",
+            BinOp::And => "and",
+            BinOp::Or => "or",
+            BinOp::Xor => "xor",
+            BinOp::AndNot => {
+                let n = self.val(&format!("xor {ll} {b}, -1"));
+                return self.val(&format!("and {ll} {a}, {n}"));
+            }
+            BinOp::Div | BinOp::Rem => {
+                let z = self.val(&format!("icmp eq {ll} {b}, 0"));
+                self.check(&z, "@rt_panic_divide()");
+                let div = op == BinOp::Div;
+                if unsigned {
+                    return self.val(&format!("{} {ll} {a}, {b}", if div { "udiv" } else { "urem" }));
+                }
+                // MinInt / -1 wraps in Go and is undefined in LLVM.
+                let m = self.val(&format!("icmp eq {ll} {b}, -1"));
+                let d = self.val(&format!("select i1 {m}, {ll} 1, {ll} {b}"));
+                let r = self.val(&format!("{} {ll} {a}, {d}", if div { "sdiv" } else { "srem" }));
+                let s = if div { self.val(&format!("sub {ll} 0, {a}")) } else { "0".into() };
+                return self.val(&format!("select i1 {m}, {ll} {s}, {ll} {r}"));
+            }
+            BinOp::Shl | BinOp::Shr => {
+                let mut n = self.extend(b, bt);
+                if !self.p.types.is_unsigned(bt) {
+                    let c = self.val(&format!("icmp slt i64 {n}, 0"));
+                    self.check(&c, "@rt_panic_shift()");
+                }
+                let w = self.p.types.size_align(t).0 * 8;
+                let fits = self.val(&format!("icmp ult i64 {n}, {w}"));
+                let arithmetic = op == BinOp::Shr && !unsigned;
+                if arithmetic {
+                    n = self.val(&format!("select i1 {fits}, i64 {n}, i64 {}", w - 1));
+                }
+                if ll != "i64" {
+                    n = self.val(&format!("trunc i64 {n} to {ll}"));
+                }
+                let o = if op == BinOp::Shl { "shl" } else if unsigned { "lshr" } else { "ashr" };
+                let r = self.val(&format!("{o} {ll} {a}, {n}"));
+                return if arithmetic { r } else { self.val(&format!("select i1 {fits}, {ll} {r}, {ll} 0")) };
+            }
+        };
+        self.val(&format!("{o} {ll} {a}, {b}"))
+    }
+
+    fn complex(&mut self, op: BinOp, a: &str, b: &str, t: Ty) -> String {
+        let (ll, p) = (self.llty(t), self.part(t));
+        let ((ar, ai), (br, bi)) = (self.parts(t, a), self.parts(t, b));
+        let mut f = |o: &str, x: &str, y: &str| self.val(&format!("{o} {p} {x}, {y}"));
+        let (r, i) = match op {
+            BinOp::Add => (f("fadd", &ar, &br), f("fadd", &ai, &bi)),
+            BinOp::Sub => (f("fsub", &ar, &br), f("fsub", &ai, &bi)),
+            BinOp::Mul => {
+                let (rr, ii, ri, ir) = (f("fmul", &ar, &br), f("fmul", &ai, &bi), f("fmul", &ar, &bi), f("fmul", &ai, &br));
+                (f("fsub", &rr, &ii), f("fadd", &ri, &ir))
+            }
+            BinOp::Div => {
+                // runtime/complex.go works on complex128.
+                let mut args = vec![];
+                for x in [&ar, &ai, &br, &bi] {
+                    args.push(if p == "float" { self.val(&format!("fpext float {x} to double")) } else { x.clone() });
+                }
+                let d = self.val(&format!(
+                    "call {{double, double}} @rt_complex_div(double {}, double {}, double {}, double {})",
+                    args[0], args[1], args[2], args[3]
+                ));
+                let mut out = vec![];
+                for i in 0..2 {
+                    let x = self.extract("{double, double}", &d, i);
+                    out.push(if p == "float" { self.val(&format!("fptrunc double {x} to float")) } else { x });
+                }
+                (out[0].clone(), out[1].clone())
+            }
+            _ => unreachable!(),
+        };
+        self.aggregate(&ll, &[(p, &r), (p, &i)])
+    }
+
+    /// Compares two values of type `t`; yields i1.
+    pub(crate) fn compare(&mut self, op: CmpOp, a: &str, b: &str, t: Ty) -> String {
+        let eq = matches!(op, CmpOp::Eq | CmpOp::Ne);
+        let negate = |g: &mut Emit, v: String| if op == CmpOp::Ne { g.val(&format!("xor i1 {v}, true")) } else { v };
+        let ll = self.llty(t);
+        let types = &self.p.types;
+        if types.is_interface(t) {
+            let (w1, w2) = (self.type_word(t, a), self.type_word(t, b));
+            let (d1, d2) = (self.parts(t, a).1, self.parts(t, b).1);
+            let r = self.val(&format!("call i8 @rt_iface_eq(ptr {w1}, ptr {d1}, ptr {w2}, ptr {d2})"));
+            let c = self.val(&format!("icmp ne i8 {r}, 0"));
+            return negate(self, c);
+        }
+        if types.is_string(t) {
+            let ((p, n), (q, m)) = (self.parts(t, a), self.parts(t, b));
+            if eq {
+                let same = self.val(&format!("icmp eq i64 {n}, {m}"));
+                let (l, d) = (self.new_label("cmp"), self.new_label("done"));
+                let from = self.f.block.clone();
+                self.cond_br(&same, &l, &d);
+                self.label(&l);
+                let r = self.val(&format!("call i8 @rt_streq(ptr {p}, ptr {q}, i64 {n})"));
+                let r = self.val(&format!("icmp ne i8 {r}, 0"));
+                self.label(&d);
+                let c = self.val(&format!("phi i1 [false, %{from}], [{r}, %{l}]"));
+                return negate(self, c);
+            }
+            let r = self.val(&format!("call i32 @rt_strcmp(ptr {p}, i64 {n}, ptr {q}, i64 {m})"));
+            return self.val(&format!("icmp {} i32 {r}, 0", predicate(op, false)));
+        }
+        if types.is_complex(t) {
+            let p = self.part(t);
+            let ((ar, ai), (br, bi)) = (self.parts(t, a), self.parts(t, b));
+            let r = self.val(&format!("fcmp oeq {p} {ar}, {br}"));
+            let i = self.val(&format!("fcmp oeq {p} {ai}, {bi}"));
+            let c = self.val(&format!("and i1 {r}, {i}"));
+            return negate(self, c);
+        }
+        if types.is_float(t) {
+            let p = match op {
+                CmpOp::Eq => "oeq",
+                CmpOp::Ne => "une",
+                CmpOp::Lt => "olt",
+                CmpOp::Le => "ole",
+                CmpOp::Gt => "ogt",
+                CmpOp::Ge => "oge",
+            };
+            return self.val(&format!("fcmp {p} {ll} {a}, {b}"));
+        }
+        if matches!(types.ukind(t), Kind::Struct(_) | Kind::Array(..)) {
+            let (rt, p, q) = (self.rtype(t), self.spill(t, a), self.spill(t, b));
+            let r = self.val(&format!("call i8 @rt_eq(ptr {rt}, ptr {p}, ptr {q})"));
+            let c = self.val(&format!("icmp ne i8 {r}, 0"));
+            return negate(self, c);
+        }
+        let unsigned = types.is_unsigned(t);
+        self.val(&format!("icmp {} {ll} {a}, {b}", predicate(op, unsigned)))
+    }
+
+    // ---- explicit conversions
+
+    fn conversion(&mut self, v: &str, from: Ty, to: Ty) -> String {
+        let types = &self.p.types;
+        let numeric = |t| types.is_integer(t) || types.is_float(t);
+        if numeric(from) && numeric(to) {
+            return self.numeric(v, from, to);
+        }
+        let name = |g: &Emit, e: Ty| if g.p.types.basic(e) == Some(Basic::Uint8) { "bytes" } else { "runes" };
+        match (types.ukind(from).clone(), types.ukind(to).clone()) {
+            (Kind::Basic(Basic::Complex64), Kind::Basic(Basic::Complex128)) | (Kind::Basic(Basic::Complex128), Kind::Basic(Basic::Complex64)) => {
+                let (r, i) = self.parts(from, v);
+                let (f, t) = (self.part(from), self.part(to));
+                let op = if t == "double" { "fpext" } else { "fptrunc" };
+                let r = self.val(&format!("{op} {f} {r} to {t}"));
+                let i = self.val(&format!("{op} {f} {i} to {t}"));
+                let ll = self.llty(to);
+                self.aggregate(&ll, &[(t, &r), (t, &i)])
+            }
+            (Kind::Basic(Basic::String), Kind::Slice(e)) => {
+                let (p, n) = self.parts(from, v);
+                let (out, f) = (self.alloca(to), name(self, e));
+                self.emit(&format!("call void @rt_string_to_{f}(ptr {out}, ptr {p}, i64 {n})"));
+                self.load(to, &out)
+            }
+            (Kind::Slice(e), Kind::Basic(Basic::String)) => {
+                let (p, n) = self.parts(from, v);
+                let f = name(self, e);
+                self.val(&format!("call {{ptr, i64}} @rt_{f}_to_string(ptr {p}, i64 {n})"))
+            }
+            (Kind::Basic(b), Kind::Basic(Basic::String)) if b.int_info().is_some() => {
+                let x = self.extend(v, from);
+                self.val(&format!("call {{ptr, i64}} @rt_rune_to_string(i64 {x})"))
+            }
+            (Kind::Basic(Basic::Uintptr), Kind::Basic(Basic::UnsafePointer)) => self.val(&format!("inttoptr i64 {v} to ptr")),
+            (Kind::Basic(Basic::UnsafePointer), Kind::Basic(Basic::Uintptr)) => self.val(&format!("ptrtoint ptr {} to i64", null(v))),
+            (Kind::Slice(_), k @ (Kind::Array(..) | Kind::Pointer(_))) => {
+                let arr = if let Kind::Pointer(a) = k { a } else { to };
+                let Kind::Array(n, _) = *self.p.types.ukind(arr) else { unreachable!() };
+                let (p, len) = self.parts(from, v);
+                let c = self.val(&format!("icmp slt i64 {len}, {n}"));
+                self.check(&c, &format!("@rt_panic_to_array(i64 {len}, i64 {n})"));
+                if matches!(k, Kind::Pointer(_)) {
+                    p
+                } else if n == 0 {
+                    self.zero(to)
+                } else {
+                    self.load(to, &p)
+                }
+            }
+            // Same representation.
+            _ => v.to_string(),
+        }
+    }
+
+    fn numeric(&mut self, v: &str, from: Ty, to: Ty) -> String {
+        let (fl, tl) = (self.llty(from), self.llty(to));
+        let types = &self.p.types;
+        let (fu, tu) = (types.is_unsigned(from), types.is_unsigned(to));
+        let (fs, ts) = (types.size_align(from).0, types.size_align(to).0);
+        match (types.is_float(from), types.is_float(to)) {
+            (true, true) if fs == ts => v.to_string(),
+            (true, true) => self.val(&format!("{} {fl} {v} to {tl}", if fs < ts { "fpext" } else { "fptrunc" })),
+            (false, true) => self.val(&format!("{} {fl} {v} to {tl}", if fu { "uitofp" } else { "sitofp" })),
+            (false, false) if ts == fs => v.to_string(),
+            (false, false) if ts < fs => self.val(&format!("trunc {fl} {v} to {tl}")),
+            (false, false) => self.val(&format!("{} {fl} {v} to {tl}", if fu { "zext" } else { "sext" })),
+            (true, false) => {
+                // The same machine conversions as gc on amd64, also out of range.
+                let d = if fl == "float" { self.val(&format!("fpext float {v} to double")) } else { v.to_string() };
+                let cvt = |g: &mut Emit, d: &str, bits: u64| {
+                    let x = g.val(&format!("insertelement <2 x double> zeroinitializer, double {d}, i32 0"));
+                    let f = if bits == 64 { "cvttsd2si64" } else { "cvttsd2si" };
+                    g.val(&format!("call i{bits} @llvm.x86.sse2.{f}(<2 x double> {x})"))
+                };
+                if ts == 8 && tu {
+                    const TWO63: &str = "0x43E0000000000000";
+                    let big = self.val(&format!("fcmp oge double {d}, {TWO63}"));
+                    let lo = cvt(self, &d, 64);
+                    let s = self.val(&format!("fsub double {d}, {TWO63}"));
+                    let hi = cvt(self, &s, 64);
+                    let hi = self.val(&format!("or i64 {hi}, -9223372036854775808"));
+                    return self.val(&format!("select i1 {big}, i64 {hi}, i64 {lo}"));
+                }
+                let bits = if ts == 8 || (ts == 4 && tu) { 64 } else { 32 };
+                let r = cvt(self, &d, bits);
+                if ts * 8 == bits { r } else { self.val(&format!("trunc i{bits} {r} to {tl}")) }
+            }
+        }
+    }
+}

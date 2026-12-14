@@ -1,0 +1,367 @@
+//! Calls, function and method values, closures, go and defer.
+
+use crate::types::Found;
+use crate::{Lower, TE};
+use dyigo_syntax::ast::{self, ExprKind as A};
+use dyigo_syntax::parser::unparen;
+use dyigo_tir::*;
+use dyigo_types2 as t2;
+use dyigo_types2::{ObjKind, SelectionKind, E};
+
+impl Lower<'_> {
+    /// Is this a generic function to be instantiated by an index expression?
+    pub(crate) fn generic_func(&self, e: E) -> bool {
+        let x = unparen(e);
+        let pos = match &x.kind {
+            A::Ident(_) => x.pos,
+            A::Selector(_, s) => s.pos,
+            _ => return false,
+        };
+        self.c.info.instances.contains_key(&pos) && !self.is_type(e)
+            && !matches!(self.object(x).map(|o| &self.c.obj(o).kind), Some(ObjKind::Var { .. }))
+    }
+    /// Removes parentheses and explicit type arguments.
+    fn strip(&self, e: E) -> E {
+        let e = unparen(e);
+        match &e.kind {
+            A::Index(x, _) if self.generic_func(x) => self.strip(x),
+            _ => e,
+        }
+    }
+    /// The instance recorded for a (stripped) function or method name.
+    fn instance(&self, e: E) -> Option<(t2::TyList, t2::Ty)> {
+        let pos = match &e.kind {
+            A::Selector(_, s) => s.pos,
+            A::Ident(_) => e.pos,
+            _ => return None,
+        };
+        self.c.info.instances.get(&pos).cloned()
+    }
+    fn instance_targs(&mut self, e: E) -> Vec<Ty> {
+        let targs = self.instance(e).map_or(t2::no_types(), |i| i.0);
+        targs.iter().map(|t| self.to_c(*t)).collect()
+    }
+    fn static_func(&mut self, e: E) -> Option<FuncId> {
+        let o = self.object(e)?;
+        if !matches!(self.c.obj(o).kind, ObjKind::Func { .. }) {
+            return None;
+        }
+        let targs = self.instance_targs(e);
+        Some(self.func_instance(o, targs))
+    }
+
+    /// A function, possibly with type arguments, as a value.
+    pub(crate) fn expr_func(&mut self, e: E) -> TE {
+        let x = self.strip(e);
+        if let Some(f) = self.static_func(x) {
+            let t = self.func_type(x, e);
+            return TE::new(t, ExprKind::Func(f));
+        }
+        self.expr(x) // a generic method
+    }
+    /// The instantiated type of a function: that of the outermost expression,
+    /// or the one recorded with the instance.
+    fn func_type(&mut self, x: E, outer: E) -> Ty {
+        match self.instance(x) {
+            Some((_, t)) => self.to_c(t),
+            None => self.type_of(outer),
+        }
+    }
+
+    /// Prepares a method call: follows the embedding path from `recv`,
+    /// instantiates the method and passes the receiver.
+    pub(crate) fn method_callee(&mut self, recv: TE, path: &[usize], found: &Found, targs: Vec<Ty>, args: &mut Vec<TE>) -> Callee {
+        let recv = self.walk(recv, path);
+        match found {
+            Found::Method { named, index } => {
+                let mut all = self.targs_of(*named);
+                all.extend(targs);
+                let decl = self.method_decl(*named, *index);
+                let ptr_recv = self.p.types.as_named(*named).unwrap().methods[*index].ptr_recv;
+                let f = self.func_instance(decl, all);
+                let is_ptr = matches!(self.p.types.kind(recv.ty), Kind::Pointer(_));
+                let recv = match (ptr_recv, is_ptr) {
+                    (true, false) => {
+                        let place = if recv.is_place() {
+                            recv
+                        } else {
+                            let v = self.new_var("", recv.ty);
+                            self.push(Stmt::Declare(v, recv));
+                            self.var(v)
+                        };
+                        self.addr_of(place)
+                    }
+                    (false, true) => recv.deref(&self.p.types),
+                    _ => recv,
+                };
+                args.insert(0, recv);
+                Callee::Static(f)
+            }
+            Found::Interface { index } => Callee::Method(recv, *index),
+            Found::Field => unreachable!(),
+        }
+    }
+
+    /// What a call expression calls. Receivers are added to `args`.
+    fn callee(&mut self, fun: E, args: &mut Vec<TE>) -> Callee {
+        let x = self.strip(fun);
+        if let Some(f) = self.static_func(x) {
+            return Callee::Static(f);
+        }
+        if let A::Selector(r, _) = &x.kind {
+            if let Some(sel) = self.c.info.selections.get(&x.id).cloned() {
+                if sel.kind == SelectionKind::MethodVal {
+                    let recv = self.expr(r);
+                    let name = self.obj_name(sel.obj);
+                    let (path, found, ..) = self.find(recv.ty, &name).unwrap_or_else(|| panic!("no method {name}"));
+                    let targs = self.instance_targs(x);
+                    return self.method_callee(recv, &path, &found, targs, args);
+                }
+            }
+        }
+        Callee::Value(self.expr(x))
+    }
+
+    fn call_sig(&mut self, fun: E) -> Sig {
+        let x = self.strip(fun);
+        let t = self.func_type(x, fun);
+        match self.p.types.ukind(t) {
+            Kind::Func(s) => s.clone(),
+            k => panic!("call of {k:?}"),
+        }
+    }
+
+    /// Evaluates arguments, converts them to the parameter types and packs
+    /// variadic ones.
+    fn args(&mut self, sig: &Sig, args: &'static [ast::Expr], spread: bool) -> Vec<TE> {
+        let fixed = sig.params.len() - sig.variadic as usize;
+        let mut vals = vec![];
+        let tuple = args.len() == 1 && matches!(self.c.ty(self.tv(&args[0]).typ), t2::Type::Tuple(_));
+        if tuple {
+            vals = self.call(unparen(&args[0]));
+        } else {
+            for (i, a) in args.iter().enumerate() {
+                let t = if i < fixed || spread { sig.params[i] } else { self.p.types.elem(sig.params[fixed]) };
+                vals.push(self.expr_as(a, t));
+            }
+        }
+        let rest = if sig.variadic && !spread { vals.split_off(fixed) } else { vec![] };
+        let mut out: Vec<_> = vals.into_iter().zip(&sig.params).map(|(v, t)| self.convert(v, *t)).collect();
+        if sig.variadic && !spread {
+            let st = sig.params[fixed];
+            let et = self.p.types.elem(st);
+            if rest.is_empty() {
+                out.push(TE::zero(st));
+            } else {
+                let n = rest.len() as i64;
+                let elems = rest.into_iter().enumerate().map(|(i, v)| (i as i64, self.convert(v, et))).collect();
+                out.push(TE::new(st, ExprKind::SliceLit(n, elems)));
+            }
+        }
+        out
+    }
+
+    /// Lowers a call, conversion or builtin; returns its results.
+    pub(crate) fn call(&mut self, e: E) -> Vec<TE> {
+        let A::Call { fun, args, spread } = &e.kind else { unreachable!("call of {:?}", e.kind) };
+        if self.is_type(fun) {
+            let t = self.type_of(fun);
+            return vec![self.conversion(&args[0], t)];
+        }
+        if let Some(b) = self.builtin_of(fun) {
+            return self.builtin(e, b, args, *spread).into_iter().collect();
+        }
+        let sig = self.call_sig(fun);
+        let mut all = vec![];
+        let callee = self.callee(fun, &mut all);
+        all.extend(self.args(&sig, args, *spread));
+        let dsts: Vec<_> = sig.results.iter().map(|t| self.dst(*t)).collect();
+        self.push(Stmt::Call { dsts: dsts.iter().copied().map(Some).collect(), callee, args: all });
+        dsts.into_iter().map(|v| self.var(v)).collect()
+    }
+
+    // ---- closures
+
+    pub(crate) fn closure_name(&self, what: &str) -> String {
+        format!("{}.{what}{}", self.p.funcs[self.cur() as usize].symbol, self.p.funcs.len())
+    }
+
+    /// Builds a closure of type `t` from the statements `body` generates.
+    pub(crate) fn closure(&mut self, t: Ty, what: &str, body: impl FnOnce(&mut Self, Vec<TE>)) -> TE {
+        let Kind::Func(sig) = self.p.types.ukind(t).clone() else { unreachable!() };
+        let f = self.new_func(&self.closure_name(what));
+        let (real, old) = (self.fx.last().unwrap().real, self.fx.last().unwrap().old_loops);
+        self.enter(f, old);
+        self.fx.last_mut().unwrap().real = real;
+        let args = self.synthetic_signature(&sig);
+        body(self, args);
+        self.leave();
+        self.closure_value(f, t)
+    }
+    pub(crate) fn closure_value(&self, f: FuncId, t: Ty) -> TE {
+        let kind = if self.p.funcs[f as usize].captures.is_empty() { ExprKind::Func(f) } else { ExprKind::Closure(f) };
+        TE::new(t, kind)
+    }
+
+    pub(crate) fn func_lit(&mut self, e: E, sig: &'static ast::FuncType, body: &'static ast::Block) -> TE {
+        let t2t = self.tv(e).typ;
+        let t = self.to_c(t2t);
+        let f = self.new_func(&self.closure_name("func"));
+        let old = self.fx.last().unwrap().old_loops;
+        self.enter(f, old);
+        let s = self.c.underlying(t2t);
+        self.signature(None, sig, s);
+        self.body(body);
+        self.leave();
+        self.closure_value(f, t)
+    }
+
+    /// Evaluates a callee and its first arguments so that they can be used later.
+    fn freeze(&mut self, callee: Callee, args: Vec<TE>) -> (Callee, Vec<TE>) {
+        let callee = match callee {
+            Callee::Static(f) => Callee::Static(f),
+            Callee::Value(e) => Callee::Value(self.temp(e)),
+            Callee::Method(e, i) => Callee::Method(self.temp(e), i),
+        };
+        (callee, args.into_iter().map(|a| self.temp(a)).collect())
+    }
+
+    /// `x.M` as a value.
+    pub(crate) fn method_value(&mut self, e: E, x: E, sel: &t2::Selection) -> TE {
+        let t = self.func_type(e, e);
+        let recv = self.expr(x);
+        let name = self.obj_name(sel.obj);
+        let (path, found, ..) = self.find(recv.ty, &name).unwrap_or_else(|| panic!("no method {name}"));
+        let targs = self.instance_targs(e);
+        let mut args = vec![];
+        let callee = self.method_callee(recv, &path, &found, targs, &mut args);
+        if let Callee::Method(x, _) = &callee {
+            // A nil interface panics here, not at the call.
+            let x = self.temp(x.clone());
+            let Callee::Method(_, i) = callee else { unreachable!() };
+            self.check_iface(&x);
+            return self.closure(t, "bound", |l, p| {
+                let x = l.reuse(x);
+                l.call_and_return(Callee::Method(x, i), p)
+            });
+        }
+        let (callee, bound) = self.freeze(callee, args);
+        self.closure(t, "bound", |l, p| {
+            let args = bound.into_iter().map(|a| l.reuse(a)).chain(p).collect();
+            l.call_and_return(callee, args)
+        })
+    }
+    /// Panics with a nil dereference if the interface value is nil.
+    fn check_iface(&mut self, x: &TE) {
+        let p = self.p.types.ptr(Basic::Bool.ty());
+        let fault = Stmt::Assign(None, TE::zero(p).deref(&self.p.types));
+        let nil = TE::new(Basic::Bool.ty(), ExprKind::IsNil(Box::new(x.clone())));
+        self.push(Stmt::If(nil, vec![fault], vec![]));
+    }
+
+    /// Refers to a frozen value from inside a closure, capturing its variable.
+    pub(crate) fn reuse(&mut self, e: TE) -> TE {
+        match e.kind {
+            ExprKind::Var(v) => {
+                let x = self.var(v);
+                TE::new(e.ty, x.kind)
+            }
+            _ => e,
+        }
+    }
+    fn reuse_callee(&mut self, c: Callee) -> Callee {
+        match c {
+            Callee::Static(f) => Callee::Static(f),
+            Callee::Value(e) => Callee::Value(self.reuse(e)),
+            Callee::Method(e, i) => Callee::Method(self.reuse(e), i),
+        }
+    }
+
+    /// `T.M`: a function taking the receiver first.
+    pub(crate) fn method_expr(&mut self, e: E, x: E, sel: &t2::Selection) -> TE {
+        let t = self.func_type(e, e);
+        let recv = self.type_of(x);
+        let name = self.obj_name(sel.obj);
+        let targs = self.instance_targs(e);
+        self.closure(t, "mexpr", |l, mut p| {
+            let r = p.remove(0);
+            let r = TE::new(recv, r.kind);
+            let (path, found, ..) = l.find(recv, &name).unwrap_or_else(|| panic!("no method {name}"));
+            let callee = l.method_callee(r, &path, &found, targs, &mut p);
+            l.call_and_return(callee, p)
+        })
+    }
+
+    // ---- go and defer
+
+    fn thunk_type(&mut self) -> Ty {
+        self.p.types.mk(Kind::Func(Sig { params: vec![], results: vec![], variadic: false }))
+    }
+
+    /// The closure run by `go f(x)` or `defer f(x)`: operands are evaluated
+    /// now. Returns whether it is the called function itself.
+    pub(crate) fn thunk(&mut self, e: E, defer: bool) -> (TE, bool) {
+        let e = unparen(e);
+        let A::Call { fun, args, spread } = &e.kind else { unreachable!() };
+        let tt = self.thunk_type();
+        if let Some(b) = self.builtin_of(fun) {
+            let vals = self.builtin_args(b, args);
+            let vals: Vec<_> = vals.into_iter().map(|v| self.temp(v)).collect();
+            let c = self.closure(tt, "thunk", |l, _| {
+                let vals = vals.into_iter().map(|v| l.reuse(v)).collect();
+                l.builtin_apply(b, vals, None);
+                l.push(Stmt::Return);
+            });
+            return (c, false);
+        }
+        let sig = self.call_sig(fun);
+        if matches!(unparen(fun).kind, A::FuncLit { .. }) && sig.params.is_empty() && sig.results.is_empty() {
+            let f = self.expr(fun);
+            return (f, true);
+        }
+        let mut all = vec![];
+        let callee = self.callee(fun, &mut all);
+        all.extend(self.args(&sig, args, *spread));
+        let (callee, vals) = self.freeze(callee, all);
+        if let Callee::Method(x, _) = &callee {
+            self.check_iface(x); // the method is looked up now
+        }
+        let c = self.closure(tt, "thunk", |l, _| {
+            let args = vals.into_iter().map(|v| l.reuse(v)).collect();
+            let callee = l.reuse_callee(callee);
+            if defer {
+                l.push(Stmt::DeferCallee(callee.clone()));
+            }
+            let dsts = sig.results.iter().map(|_| None).collect();
+            l.push(Stmt::Call { dsts, callee, args });
+            l.push(Stmt::Return);
+        });
+        (c, false)
+    }
+
+    /// The variable holding the defer frame of the source-level function.
+    pub(crate) fn frame(&mut self) -> VarId {
+        let f = self.fx[self.fx.last().unwrap().real].id;
+        if let Some(v) = self.p.funcs[f as usize].frame {
+            return v;
+        }
+        let v = self.real_var(f);
+        self.p.funcs[f as usize].frame = Some(v);
+        v
+    }
+    pub(crate) fn token(&mut self) -> VarId {
+        let f = self.fx[self.fx.last().unwrap().real].id;
+        if let Some(v) = self.p.funcs[f as usize].token {
+            return v;
+        }
+        let v = self.real_var(f);
+        self.p.funcs[f as usize].token = Some(v);
+        v
+    }
+    /// A hidden pointer variable of function `f`, set by its prologue.
+    fn real_var(&mut self, f: FuncId) -> VarId {
+        let v = self.new_var(".hidden", Basic::UnsafePointer.ty());
+        self.p.vars[v as usize].owner = f;
+        v
+    }
+}

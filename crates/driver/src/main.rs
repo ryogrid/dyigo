@@ -1,8 +1,11 @@
 //! The `dyigo` command.
 
-use dyigo_syntax::{parser::parse_file, Error, SourceMap};
+use dyigo_syntax::{parser::parse_file, SourceMap};
+use dyigo_types2::{Checker, Config};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
+use std::rc::Rc;
 
 const USAGE: &str = "usage: dyigo <command> [flags] files.go
 
@@ -45,10 +48,10 @@ fn main() {
     }
     match cmd.as_str() {
         "check" => {
-            front_end(&o);
+            check(&o);
         }
         "emit-llvm" => {
-            let ir = dyigo_codegen::generate(front_end(&o));
+            let ir = front_end(&o);
             match dyigo_llvm::compile("main", &ir, o.opt, None, true) {
                 Ok(t) => print!("{}", t.unwrap()),
                 Err(e) => fail(format!("internal compiler error: {e}\n{ir}")),
@@ -77,21 +80,41 @@ fn main() {
     }
 }
 
-fn front_end(o: &Options) -> dyigo_types::Info {
-    let (mut map, mut files, mut id) = (SourceMap::default(), vec![], 0);
-    let report = |map: &SourceMap, e: Error| -> ! {
-        eprintln!("{}: {}", map.position(e.pos), e.msg);
-        exit(1)
-    };
+fn report(map: &SourceMap, mut errs: Vec<(u32, String)>) -> ! {
+    errs.sort();
+    errs.dedup();
+    for (p, m) in errs {
+        eprintln!("{}: {m}", map.position(p));
+    }
+    exit(1)
+}
+
+fn check(o: &Options) -> (Checker, Vec<dyigo_lower::Package>) {
+    let map = Rc::new(RefCell::new(SourceMap::default()));
+    let (mut files, mut id) = (vec![], 0);
     for f in &o.files {
         let src = std::fs::read(f).unwrap_or_else(|e| fail(format!("{}: {e}", f.display())));
-        let base = map.add(&f.display().to_string(), &src);
+        let base = map.borrow_mut().add(&f.display().to_string(), &src);
         match parse_file(&src, base, &mut id) {
-            Ok(f) => files.push(f),
-            Err(e) => report(&map, e),
+            Ok(f) => files.push(&*Box::leak(Box::new(f))),
+            Err(e) => report(&map.borrow(), vec![(e.pos, e.msg)]),
         }
     }
-    dyigo_types::check_package(&files).unwrap_or_else(|e| report(&map, e))
+    let mut c = Checker::new(Config { go_version: "go1.27".into(), ..Config::default() }, map.clone());
+    let r = c.check_package(&files[0].package.name.clone(), files.clone());
+    if !c.errors.is_empty() {
+        let errs = c.errors.iter().map(|e| (e.pos, e.msg.clone())).collect();
+        report(&map.borrow(), errs);
+    }
+    (c, vec![dyigo_lower::Package { id: r.pkg, files, init_order: r.init_order }])
+}
+
+fn front_end(o: &Options) -> String {
+    let (mut c, pkgs) = check(o);
+    match dyigo_lower::lower(&mut c, &pkgs) {
+        Ok(p) => dyigo_emit::emit(p),
+        Err(e) => report(&c.source.borrow(), e.into_iter().map(|e| (e.pos, e.msg)).collect()),
+    }
 }
 
 struct TempDir(PathBuf);
@@ -110,7 +133,7 @@ impl Drop for TempDir {
 }
 
 fn build(o: &Options, out: &Path) {
-    let ir = dyigo_codegen::generate(front_end(o));
+    let ir = front_end(o);
     let dir = TempDir::new();
     let obj = dir.0.join("main.o");
     if let Err(e) = dyigo_llvm::compile("main", &ir, o.opt, Some(&obj), false) {
@@ -126,7 +149,7 @@ fn build(o: &Options, out: &Path) {
         fail(format!("runtime library {} not found; build the whole workspace first", rt.display()));
     }
     let r = Command::new("cc")
-        .args(["-fuse-ld=lld", "-Wl,-z,now", "-Wl,--gc-sections", "-o"])
+        .args(["-fuse-ld=lld", "-no-pie", "-Wl,-z,now", "-Wl,--gc-sections", "-o"])
         .arg(out)
         .arg(&obj)
         .arg(&rt)

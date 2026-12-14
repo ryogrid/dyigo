@@ -12,23 +12,34 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "dyigo"
 version = "0.1.0"
 dependencies = [
- "dyigo-codegen",
+ "dyigo-emit",
  "dyigo-llvm",
+ "dyigo-lower",
  "dyigo-syntax",
- "dyigo-types",
+ "dyigo-types2",
 ]
 
 [[package]]
-name = "dyigo-codegen"
+name = "dyigo-emit"
 version = "0.1.0"
 dependencies = [
- "dyigo-syntax",
- "dyigo-types",
+ "dyigo-tir",
 ]
 
 [[package]]
 name = "dyigo-llvm"
 version = "0.1.0"
+
+[[package]]
+name = "dyigo-lower"
+version = "0.1.0"
+dependencies = [
+ "dyigo-syntax",
+ "dyigo-tir",
+ "dyigo-types2",
+ "num-bigint",
+ "num-traits",
+]
 
 [[package]]
 name = "dyigo-rt"
@@ -46,14 +57,10 @@ name = "dyigo-testdir"
 version = "0.1.0"
 
 [[package]]
-name = "dyigo-types"
+name = "dyigo-tir"
 version = "0.1.0"
 dependencies = [
- "dyigo-syntax",
  "num-bigint",
- "num-integer",
- "num-rational",
- "num-traits",
 ]
 
 [[package]]

@@ -35,7 +35,9 @@ impl Checker {
     pub fn report(&mut self, err: ErrorDesc) {
         let first = err.desc.first().expect("no error");
         // Follow-on errors are only reported if nothing else was.
-        if self.had_error && (first.1.contains("invalid operand") || first.1.contains("invalid type")) {
+        // (As in the oracle, a phrase at the very start does not count.)
+        let later = |s: &str| first.1.find(s).is_some_and(|i| i > 0);
+        if self.had_error && (later("invalid operand") || later("invalid type")) {
             return;
         }
         // Constants with inherited initializers report at the constant.

@@ -1,0 +1,21 @@
+exit 0
+iterator done 5
+iterator done 2
+found! none!
+iterator done 5
+iterator done 5
+iterator done 5
+iterator done 5
+25
+iterator done 3
+jumped
+iterator done 3
+loop over
+deferred 2
+deferred 1
+deferred 0
+runtime error: range function continued iteration after function for loop body returned false
+runtime error: range function recovered a loop body panic and did not resume panicking
+3 4
+5 6
+no values

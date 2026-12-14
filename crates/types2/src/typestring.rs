@@ -15,6 +15,8 @@ pub enum Qualifier {
     Check,
     /// The full import path of every package.
     Full,
+    /// Relative to the package being checked, otherwise the import path (`RelativeTo`).
+    Relative,
 }
 
 pub struct TypeWriter<'a> {
@@ -25,7 +27,9 @@ pub struct TypeWriter<'a> {
     /// If set, writes an unambiguous hash instead of readable text.
     ctxt: Option<&'a Context>,
     tparams: TyList,
-    param_names: bool,
+    pub param_names: bool,
+    /// Tag the first unexported struct field with its package.
+    pub pkg_info: bool,
     tp_subscripts: bool,
 }
 
@@ -53,7 +57,7 @@ pub fn quote(s: &str) -> String {
 
 impl<'a> TypeWriter<'a> {
     pub fn new(c: &'a Checker, qf: Qualifier) -> TypeWriter<'a> {
-        TypeWriter { c, buf: String::new(), seen: HashSet::new(), qf, ctxt: None, tparams: no_types(), param_names: true, tp_subscripts: false }
+        TypeWriter { c, buf: String::new(), seen: HashSet::new(), qf, ctxt: None, tparams: no_types(), param_names: true, pkg_info: false, tp_subscripts: false }
     }
     /// Interfaces in hashed types must have their type sets computed.
     pub fn hasher(c: &'a Checker, ctxt: &'a Context) -> TypeWriter<'a> {
@@ -77,6 +81,9 @@ impl<'a> TypeWriter<'a> {
 
     pub fn typ(&mut self, t: Ty) {
         if !self.seen.insert(t) {
+            if self.ctxt.is_some() {
+                return self.buf.push('@'); // a hash may collide
+            }
             return self.error("cycle");
         }
         self.typ1(t);
@@ -110,11 +117,18 @@ impl<'a> TypeWriter<'a> {
                         self.byte(';');
                     }
                     let f = c.obj(*f);
+                    let annotate = self.qf == Qualifier::Full && self.pkg_info && !is_exported(&f.name);
+                    if annotate {
+                        self.pkg_info = false; // only tag once
+                    }
                     if !matches!(f.kind, ObjKind::Var { embedded: true, .. }) {
                         self.buf.push_str(&f.name);
                         self.byte(' ');
                     }
                     self.typ(f.typ);
+                    if annotate {
+                        write!(self.buf, " /* package {} */ ", c.package(f.pkg).path).unwrap();
+                    }
                     if let Some(tag) = tags.get(i).filter(|t| !t.is_empty()) {
                         self.byte(' ');
                         self.buf.push_str(&quote(tag));
@@ -205,8 +219,11 @@ impl<'a> TypeWriter<'a> {
                     self.tparam_list(&a.tparams);
                 }
                 if self.ctxt.is_some() {
-                    assert!(a.actual.is_some(), "incomplete alias in type hash");
-                    self.typ(a.actual);
+                    // An alias still being declared hashes differently later, which
+                    // only costs a duplicate instance (go.dev/issue/78296).
+                    if a.actual.is_some() {
+                        self.typ(a.actual);
+                    }
                 }
             }
         }
@@ -226,8 +243,10 @@ impl<'a> TypeWriter<'a> {
         }
         self.buf.push_str("interface{");
         if self.ctxt.is_some() {
-            let s = it.tset.clone().expect("type set of hashed interface is computed");
-            self.type_set(&s);
+            // An interface that is not set up yet has no type set; it counts as `any`.
+            if let Some(s) = it.tset.clone() {
+                self.type_set(&s);
+            }
         } else {
             let mut first = true;
             for m in &it.methods {
@@ -382,7 +401,8 @@ impl Checker {
         let pkg = self.package(p);
         match qf {
             Qualifier::Full => format!("{}.", pkg.path),
-            Qualifier::Check if p == self.pkg => String::new(),
+            Qualifier::Check | Qualifier::Relative if p == self.pkg => String::new(),
+            Qualifier::Relative => format!("{}.", pkg.path),
             Qualifier::Check => {
                 // The path disambiguates packages of the same name (check.qualifier).
                 let ambiguous = self.pkgs.iter().any(|q| q.name == pkg.name && q.path != pkg.path && !q.path.is_empty());

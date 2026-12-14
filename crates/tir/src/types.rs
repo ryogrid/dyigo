@@ -1,6 +1,5 @@
-//! Interned types: identity is index equality (named types are nominal).
+//! Concrete interned types: identity is index equality (named types are nominal).
 
-use dyigo_syntax::ast::ChanDir;
 use std::collections::HashMap;
 
 pub type Ty = u32;
@@ -9,19 +8,19 @@ pub type Ty = u32;
 #[repr(u8)]
 pub enum Basic {
     Bool, Int, Int8, Int16, Int32, Int64, Uint, Uint8, Uint16, Uint32, Uint64, Uintptr,
-    Float32, Float64, String, UnsafePointer,
-    UntypedBool, UntypedInt, UntypedRune, UntypedFloat, UntypedString, UntypedNil,
+    Float32, Float64, Complex64, Complex128, String, UnsafePointer,
 }
 
-const BASICS: [(Basic, &str); 22] = {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChanDir { Both, Send, Recv }
+
+const BASICS: [(Basic, &str); 18] = {
     use Basic::*;
     [
         (Bool, "bool"), (Int, "int"), (Int8, "int8"), (Int16, "int16"), (Int32, "int32"), (Int64, "int64"),
         (Uint, "uint"), (Uint8, "uint8"), (Uint16, "uint16"), (Uint32, "uint32"), (Uint64, "uint64"),
-        (Uintptr, "uintptr"), (Float32, "float32"), (Float64, "float64"), (String, "string"),
-        (UnsafePointer, "unsafe.Pointer"), (UntypedBool, "untyped bool"), (UntypedInt, "untyped int"),
-        (UntypedRune, "untyped rune"), (UntypedFloat, "untyped float"), (UntypedString, "untyped string"),
-        (UntypedNil, "untyped nil"),
+        (Uintptr, "uintptr"), (Float32, "float32"), (Float64, "float64"), (Complex64, "complex64"),
+        (Complex128, "complex128"), (String, "string"), (UnsafePointer, "unsafe.Pointer"),
     ]
 };
 
@@ -47,17 +46,18 @@ impl Basic {
 }
 
 pub const INVALID: Ty = 0;
-/// The empty tuple: the type of a call without results.
-pub const VOID: Ty = 23;
-pub const ANY: Ty = 24;
-pub const ERROR: Ty = 25;
+/// The empty interface.
+pub const ANY: Ty = 19;
+/// The state of a map iteration: an array of words.
+pub const MAP_ITER: Ty = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct FieldT {
+pub struct Field {
+    /// Unexported names are qualified by the package path for identity.
     pub name: String,
     pub ty: Ty,
     pub embedded: bool,
-    pub tag: Vec<u8>,
+    pub tag: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -78,25 +78,28 @@ pub enum Kind {
     Array(i64, Ty),
     Map(Ty, Ty),
     Chan(ChanDir, Ty),
-    Struct(Vec<FieldT>),
+    Struct(Vec<Field>),
     Func(Sig),
     /// Methods sorted by name; each type is a `Func`.
     Interface(Vec<(String, Ty)>),
-    Tuple(Vec<Ty>),
 }
 
 #[derive(Clone, Debug)]
 pub struct MethodDecl {
+    /// Qualified like field names.
     pub name: String,
     pub ptr_recv: bool,
+    /// The lowering's handle of the declaration.
+    pub decl: u32,
+    /// Filled in on first use; INVALID before.
     pub sig: Ty,
-    /// Index into the checker's object table.
-    pub obj: u32,
+    /// Has type parameters of its own (Go 1.27), so it is in no method set.
+    pub generic: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct Named {
-    /// Includes the package qualifier except for predeclared types.
+    /// As reflect prints it: package name, type name, type arguments.
     pub name: String,
     pub underlying: Ty,
     pub methods: Vec<MethodDecl>,
@@ -121,11 +124,8 @@ impl Types {
         for (b, _) in BASICS {
             assert_eq!(t.mk(Kind::Basic(b)), b.ty());
         }
-        assert_eq!(t.mk(Kind::Tuple(vec![])), VOID);
         assert_eq!(t.mk(Kind::Interface(vec![])), ANY);
-        assert_eq!(t.new_named("error".into()), ERROR);
-        let sig = t.mk(Kind::Func(Sig { params: vec![], results: vec![Basic::String.ty()], variadic: false }));
-        t.named[0].underlying = t.mk(Kind::Interface(vec![("Error".into(), sig)]));
+        assert_eq!(t.mk(Kind::Array(8, Basic::UnsafePointer.ty())), MAP_ITER);
         t
     }
 
@@ -148,11 +148,6 @@ impl Types {
     pub fn slice(&mut self, t: Ty) -> Ty {
         self.mk(Kind::Slice(t))
     }
-    /// The type of a result list: the type itself if there is one.
-    pub fn tuple(&mut self, v: &[Ty]) -> Ty {
-        if v.len() == 1 { v[0] } else { self.mk(Kind::Tuple(v.to_vec())) }
-    }
-
     pub fn kind(&self, t: Ty) -> &Kind {
         &self.kinds[t as usize]
     }
@@ -177,42 +172,39 @@ impl Types {
             _ => None,
         }
     }
+    /// The element of a pointer, slice, array, channel or map type.
+    pub fn elem(&self, t: Ty) -> Ty {
+        match self.ukind(t) {
+            Kind::Pointer(e) | Kind::Slice(e) | Kind::Array(_, e) | Kind::Map(_, e) | Kind::Chan(_, e) => *e,
+            k => panic!("no element type: {k:?}"),
+        }
+    }
     pub fn elem_of_ptr(&self, t: Ty) -> Option<Ty> {
         match self.ukind(t) {
             Kind::Pointer(e) => Some(*e),
             _ => None,
         }
     }
-    pub fn is_untyped(&self, t: Ty) -> bool {
-        (Basic::UntypedBool.ty()..=Basic::UntypedNil.ty()).contains(&t)
-    }
     pub fn is_interface(&self, t: Ty) -> bool {
         matches!(self.ukind(t), Kind::Interface(_))
     }
+    pub fn is_empty_interface(&self, t: Ty) -> bool {
+        matches!(self.ukind(t), Kind::Interface(m) if m.is_empty())
+    }
     pub fn is_integer(&self, t: Ty) -> bool {
-        self.basic(t).is_some_and(|b| b.int_info().is_some() || matches!(b, Basic::UntypedInt | Basic::UntypedRune))
+        self.basic(t).is_some_and(|b| b.int_info().is_some())
     }
     pub fn is_unsigned(&self, t: Ty) -> bool {
         self.basic(t).and_then(|b| b.int_info()).is_some_and(|i| !i.1)
     }
     pub fn is_float(&self, t: Ty) -> bool {
-        matches!(self.basic(t), Some(Basic::Float32 | Basic::Float64 | Basic::UntypedFloat))
+        matches!(self.basic(t), Some(Basic::Float32 | Basic::Float64))
     }
-    pub fn is_numeric(&self, t: Ty) -> bool {
-        self.is_integer(t) || self.is_float(t)
+    pub fn is_complex(&self, t: Ty) -> bool {
+        matches!(self.basic(t), Some(Basic::Complex64 | Basic::Complex128))
     }
     pub fn is_string(&self, t: Ty) -> bool {
-        matches!(self.basic(t), Some(Basic::String | Basic::UntypedString))
-    }
-    pub fn is_bool(&self, t: Ty) -> bool {
-        matches!(self.basic(t), Some(Basic::Bool | Basic::UntypedBool))
-    }
-    pub fn has_nil(&self, t: Ty) -> bool {
-        matches!(
-            self.ukind(t),
-            Kind::Pointer(_) | Kind::Slice(_) | Kind::Map(..) | Kind::Chan(..) | Kind::Func(_) | Kind::Interface(_)
-                | Kind::Basic(Basic::UnsafePointer | Basic::UntypedNil)
-        )
+        self.basic(t) == Some(Basic::String)
     }
     pub fn comparable(&self, t: Ty) -> bool {
         match self.ukind(t) {
@@ -222,28 +214,20 @@ impl Types {
             _ => true,
         }
     }
-    pub fn default_type(&self, t: Ty) -> Ty {
-        match self.kind(t) {
-            Kind::Basic(b) => match b {
-                Basic::UntypedBool => Basic::Bool.ty(),
-                Basic::UntypedInt => Basic::Int.ty(),
-                Basic::UntypedRune => Basic::Int32.ty(),
-                Basic::UntypedFloat => Basic::Float64.ty(),
-                Basic::UntypedString => Basic::String.ty(),
-                _ => t,
-            },
-            _ => t,
-        }
+    /// Is the interface data word of this type the value itself?
+    pub fn is_direct(&self, t: Ty) -> bool {
+        matches!(self.ukind(t), Kind::Pointer(_) | Kind::Map(..) | Kind::Chan(..) | Kind::Func(_) | Kind::Basic(Basic::UnsafePointer))
     }
 
     /// Size and alignment on 64-bit targets. Oracle: types2/gcsizes.go.
     pub fn size_align(&self, t: Ty) -> (u64, u64) {
         match self.ukind(t) {
             Kind::Basic(b) => match b {
-                Basic::Bool | Basic::Int8 | Basic::Uint8 | Basic::UntypedBool => (1, 1),
+                Basic::Bool | Basic::Int8 | Basic::Uint8 => (1, 1),
                 Basic::Int16 | Basic::Uint16 => (2, 2),
                 Basic::Int32 | Basic::Uint32 | Basic::Float32 => (4, 4),
-                Basic::String | Basic::UntypedString => (16, 8),
+                Basic::Complex64 => (8, 4),
+                Basic::String | Basic::Complex128 => (16, 8),
                 _ => (8, 8),
             },
             Kind::Slice(_) => (24, 8),
@@ -256,7 +240,7 @@ impl Types {
                 let (_, size, align) = self.struct_layout(t);
                 (size, align)
             }
-            Kind::Invalid | Kind::Tuple(_) => (0, 1),
+            Kind::Invalid => (0, 1),
             _ => (8, 8),
         }
     }
@@ -288,7 +272,6 @@ impl Types {
     }
 
     pub fn name(&self, t: Ty) -> String {
-        let list = |v: &[Ty]| v.iter().map(|t| self.name(*t)).collect::<Vec<_>>().join(", ");
         match self.kind(t) {
             Kind::Invalid => "invalid type".into(),
             Kind::Basic(b) => BASICS[*b as usize].1.into(),
@@ -308,8 +291,8 @@ impl Types {
                 let f: Vec<_> = f
                     .iter()
                     .map(|f| {
-                        let tag = if f.tag.is_empty() { String::new() } else { format!(" {:?}", String::from_utf8_lossy(&f.tag)) };
-                        let name = if f.embedded { String::new() } else { format!("{} ", f.name) };
+                        let tag = if f.tag.is_empty() { String::new() } else { format!(" {:?}", f.tag) };
+                        let name = if f.embedded { String::new() } else { format!("{} ", unqualified(&f.name)) };
                         format!("{name}{}{tag}", self.name(f.ty))
                     })
                     .collect();
@@ -318,10 +301,9 @@ impl Types {
             Kind::Func(_) => format!("func{}", self.sig_name(t)),
             Kind::Interface(m) if m.is_empty() => "interface {}".into(),
             Kind::Interface(m) => {
-                let m: Vec<_> = m.iter().map(|(n, t)| format!("{n}{}", self.sig_name(*t))).collect();
+                let m: Vec<_> = m.iter().map(|(n, t)| format!("{}{}", unqualified(n), self.sig_name(*t))).collect();
                 format!("interface {{ {} }}", m.join("; "))
             }
-            Kind::Tuple(v) => format!("({})", list(v)),
         }
     }
     fn sig_name(&self, t: Ty) -> String {
@@ -338,4 +320,9 @@ impl Types {
             _ => format!("({}) ({})", p.join(", "), r.join(", ")),
         }
     }
+}
+
+/// A field or method name without its package path.
+pub fn unqualified(name: &str) -> &str {
+    name.rsplit('.').next().unwrap()
 }

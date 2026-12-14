@@ -35,6 +35,12 @@ pub fn float32(v: f32) -> String {
     shortest(v as f64, format!("{v:e}"))
 }
 
+/// The imaginary part always has a sign.
+pub fn complex(r: String, i: String) -> String {
+    let sign = if i.starts_with(['+', '-']) { "" } else { "+" };
+    format!("({r}{sign}{i}i)")
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn rt_print_int(v: i64) {
     write_stderr(v.to_string().as_bytes())
@@ -50,6 +56,14 @@ pub unsafe extern "C" fn rt_print_float(v: f64) {
 #[no_mangle]
 pub unsafe extern "C" fn rt_print_float32(v: f32) {
     write_stderr(float32(v).as_bytes())
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_print_complex(r: f64, i: f64) {
+    write_stderr(complex(float(r), float(i)).as_bytes())
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_print_complex64(r: f32, i: f32) {
+    write_stderr(complex(float32(r), float32(i)).as_bytes())
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_print_bool(v: bool) {

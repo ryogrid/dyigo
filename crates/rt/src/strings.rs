@@ -29,6 +29,24 @@ pub unsafe extern "C" fn rt_concat(a: *const u8, an: i64, b: *const u8, bn: i64)
     Str { ptr: p, len: an + bn }
 }
 #[no_mangle]
+pub unsafe extern "C" fn rt_concat_n(parts: *const Str, n: i64) -> Str {
+    let parts = std::slice::from_raw_parts(parts, n as usize);
+    let total = parts.iter().map(|p| p.len).sum::<i64>();
+    let mut nonempty = parts.iter().filter(|p| p.len > 0);
+    match (nonempty.next(), nonempty.next()) {
+        (None, _) => return Str { ptr: null(), len: 0 },
+        (Some(p), None) => return *p,
+        _ => {}
+    }
+    let p = alloc_raw(total as usize, true);
+    let mut at = p;
+    for s in parts {
+        copy_nonoverlapping(bytes(*s).as_ptr(), at, s.len as usize);
+        at = at.add(s.len as usize);
+    }
+    Str { ptr: p, len: total }
+}
+#[no_mangle]
 pub unsafe extern "C" fn rt_strcmp(a: *const u8, an: i64, b: *const u8, bn: i64) -> i32 {
     bytes(Str { ptr: a, len: an }).cmp(bytes(Str { ptr: b, len: bn })) as i32
 }

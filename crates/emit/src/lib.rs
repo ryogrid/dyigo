@@ -1,0 +1,580 @@
+//! Generates textual LLVM IR from TIR (design/03-codegen.md).
+//!
+//! Values of "big" types are represented by a pointer to memory that is never
+//! modified afterwards; all other values are SSA operands.
+
+mod data;
+mod expr;
+mod rtype;
+mod runtime;
+mod stmt;
+
+use dyigo_tir::*;
+use runtime::{ATTRS, RUNTIME};
+use std::collections::HashMap;
+use std::fmt::Write;
+
+#[derive(Clone)]
+enum Loc {
+    /// An alloca holding the variable. Volatile if recovery from a panic reads it.
+    Stack { ptr: String, volatile: bool },
+    /// An alloca holding a pointer to the variable on the heap.
+    Boxed(String),
+}
+
+#[derive(Default)]
+struct FuncState {
+    id: FuncId,
+    allocas: String,
+    body: String,
+    tmp: u32,
+    block: String,
+    terminated: bool,
+    vars: HashMap<VarId, Loc>,
+    has_frame: bool,
+}
+
+pub struct Emit {
+    p: Program,
+    out: String,
+    f: FuncState,
+    strings: HashMap<Vec<u8>, String>,
+    /// Names of static closures already emitted.
+    closures: std::collections::HashSet<FuncId>,
+    next: u32,
+    rtypes: HashMap<Ty, String>,
+    rtype_queue: Vec<Ty>,
+    itabs: HashMap<(Ty, Ty), String>,
+    zero_size: u64,
+    /// Result types of all functions.
+    results: Vec<Vec<Ty>>,
+}
+
+/// Generates the module of a whole program, including the C `main`.
+pub fn emit(p: Program) -> String {
+    let mut g = Emit {
+        p, out: String::new(), f: FuncState::default(), strings: HashMap::new(), closures: Default::default(), next: 0,
+        rtypes: HashMap::new(), rtype_queue: vec![], itabs: HashMap::new(), zero_size: 8, results: vec![],
+    };
+    g.program();
+    format!(
+        "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\n\
+         target triple = \"x86_64-unknown-linux-gnu\"\n{RUNTIME}\n@zero = private constant [{} x i8] zeroinitializer, align 16\n{}",
+        g.zero_size, g.out
+    )
+}
+
+impl Emit {
+    fn program(&mut self) {
+        let globals = std::mem::take(&mut self.p.globals);
+        let mut roots = vec![];
+        for g in &globals {
+            let (size, align) = self.p.types.size_align(g.ty);
+            let name = global_name(&g.symbol);
+            let (ll, init) = self.global_init(&globals, g.ty, &g.init);
+            writeln!(self.out, "{name} = internal global {ll} {init}, align {}", align.max(1)).unwrap();
+            if self.p.types.has_pointers(g.ty) && size > 0 {
+                roots.push(format!("{{ptr, i64}} {{ptr {name}, i64 {size}}}"));
+            }
+        }
+        self.p.globals = globals;
+        let funcs = std::mem::take(&mut self.p.funcs);
+        self.results = funcs.iter().map(|f| f.results.iter().map(|v| self.p.vars[*v as usize].ty).collect()).collect();
+        // Symbols and captures are needed while bodies are emitted.
+        self.p.funcs = funcs
+            .iter()
+            .map(|f| Func { symbol: f.symbol.clone(), captures: f.captures.clone(), token: f.token, ..Func::default() })
+            .collect();
+        for (i, f) in funcs.iter().enumerate() {
+            self.func(i as FuncId, f);
+        }
+        let sig = Sig { params: vec![], results: vec![Basic::String.ty()], variadic: false };
+        let error_sig = self.p.types.mk(Kind::Func(sig));
+        let error_sig = self.rtype(error_sig);
+        let string = self.rtype(Basic::String.ty());
+        self.flush_rtypes();
+        let n = roots.len();
+        let start = self.symbol(self.p.start);
+        writeln!(self.out, "@go.roots = internal constant [{n} x {{ptr, i64}}] [{}]", roots.join(", ")).unwrap();
+        writeln!(
+            self.out,
+            "@go.program = internal constant {{ptr, ptr, i64, ptr, ptr}} {{ptr {start}, ptr @go.roots, i64 {n}, ptr {error_sig}, ptr {string}}}\n\
+             define i32 @main() {{\n  call void @rt_start(ptr @go.program)\n  unreachable\n}}"
+        )
+        .unwrap();
+    }
+
+    fn symbol(&self, f: FuncId) -> String {
+        quoted(&self.p.funcs[f as usize].symbol)
+    }
+
+    // ---- functions
+
+    fn func(&mut self, id: FuncId, f: &Func) {
+        self.f = FuncState { id, block: "entry".into(), has_frame: f.frame.is_some(), ..FuncState::default() };
+        let tys = |v: &[VarId]| -> Vec<Ty> { v.iter().map(|v| self.p.vars[*v as usize].ty).collect() };
+        let (params, results) = (tys(&f.params), tys(&f.results));
+        let symbol = self.symbol(id);
+
+        self.load_captures(&f.captures);
+        for (i, v) in f.params.iter().enumerate() {
+            self.declare(*v, &format!("%p{i}"));
+        }
+        for v in &f.results {
+            let x = &self.p.vars[*v as usize];
+            if f.frame.is_some() && !x.boxed() {
+                // Recovery reads results along an edge LLVM does not know.
+                let ptr = self.alloca(x.ty);
+                self.f.vars.insert(*v, Loc::Stack { ptr, volatile: true });
+            }
+            let zero = self.zero(self.p.vars[*v as usize].ty);
+            self.declare(*v, &zero);
+        }
+        if let Some(t) = f.token {
+            let x = self.val(&format!("call ptr @rt_recover_token(ptr {symbol})"));
+            self.declare(t, &x);
+        }
+        if let Some(m) = f.wrapper_of {
+            if self.p.funcs[m as usize].token.is_some() {
+                let m = self.symbol(m);
+                self.emit(&format!("call void @rt_defer_forward(ptr {symbol}, ptr {m})"));
+            }
+        }
+        if let Some(v) = f.frame {
+            let frame = self.alloca_ll("[10 x i64]", 16);
+            self.declare(v, &frame);
+            self.emit(&format!("call void @rt_frame_push(ptr {frame})"));
+            let r = self.val(&format!("call i32 @rt_checkpoint(ptr {frame}) returns_twice"));
+            let c = self.val(&format!("icmp ne i32 {r}, 0"));
+            self.cond_br(&c, "deferreturn", "start");
+            self.label("start");
+            self.stmts(&f.body);
+            self.label("deferreturn");
+            self.emit(&format!("call void @rt_defer_return(ptr {frame})"));
+            self.ret(&f.results, &results);
+        } else {
+            self.stmts(&f.body);
+            self.label("return");
+            self.ret(&f.results, &results);
+        }
+        let s = std::mem::take(&mut self.f);
+        let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
+        writeln!(
+            self.out,
+            "define internal {} {symbol}(ptr nest %ctx{}) {ATTRS} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}",
+            self.llty_results(&results), p.concat(), s.allocas, s.body
+        )
+        .unwrap();
+    }
+
+    /// Returns the current contents of the result variables.
+    fn ret(&mut self, vars: &[VarId], tys: &[Ty]) {
+        let vals: Vec<_> = vars.iter().zip(tys).map(|(v, t)| { let x = self.load_var(*v); self.to_first_class(*t, &x) }).collect();
+        match vals.len() {
+            0 => self.term("ret void"),
+            1 => {
+                let t = self.llty(tys[0]);
+                self.term(&format!("ret {t} {}", vals[0]));
+            }
+            _ => {
+                let agg = self.llty_results(tys);
+                let mut acc = "poison".to_string();
+                for (i, (v, t)) in vals.iter().zip(tys).enumerate() {
+                    let t = self.llty(*t);
+                    acc = self.val(&format!("insertvalue {agg} {acc}, {t} {v}, {i}"));
+                }
+                self.term(&format!("ret {agg} {acc}"));
+            }
+        }
+    }
+
+    // ---- closures: {code, captured values or addresses...}
+
+    fn closure_layout(&self, captures: &[VarId]) -> (Vec<u64>, u64) {
+        let (mut off, mut offs) = (8u64, vec![]);
+        for v in captures {
+            let x = &self.p.vars[*v as usize];
+            let (s, a) = if x.boxed() { (8, 8) } else { self.p.types.size_align(x.ty) };
+            off = off.next_multiple_of(a.max(1));
+            offs.push(off);
+            off += s;
+        }
+        (offs, off)
+    }
+    fn load_captures(&mut self, captures: &[VarId]) {
+        let (offs, _) = self.closure_layout(captures);
+        for (v, off) in captures.iter().zip(offs) {
+            let a = self.offset("%ctx", off);
+            let x = self.p.vars[*v as usize].clone();
+            let loc = if x.boxed() {
+                let slot = self.alloca_ll("ptr", 8);
+                let p = self.val(&format!("load ptr, ptr {a}"));
+                self.emit(&format!("store ptr {p}, ptr {slot}"));
+                Loc::Boxed(slot)
+            } else {
+                // The closure object is immutable.
+                Loc::Stack { ptr: a, volatile: false }
+            };
+            self.f.vars.insert(*v, loc);
+        }
+    }
+    fn make_closure(&mut self, f: FuncId) -> String {
+        let captures = self.p.funcs[f as usize].captures.clone();
+        if captures.is_empty() {
+            return self.static_closure(f);
+        }
+        let (offs, size) = self.closure_layout(&captures);
+        let p = self.val(&format!("call ptr @rt_alloc(i64 {size}, i8 zeroext 0)"));
+        let code = self.symbol(f);
+        self.emit(&format!("store ptr {code}, ptr {p}"));
+        for (v, off) in captures.iter().zip(offs) {
+            let a = self.offset(&p, off);
+            let x = self.p.vars[*v as usize].clone();
+            if x.boxed() {
+                let Some(Loc::Boxed(slot)) = self.f.vars.get(v).cloned() else { panic!("captured variable {} has no box", x.name) };
+                let b = self.val(&format!("load ptr, ptr {slot}"));
+                self.emit(&format!("store ptr {b}, ptr {a}"));
+            } else {
+                let x1 = self.load_var(*v);
+                self.store(x.ty, &x1, &a);
+            }
+        }
+        p
+    }
+    /// The func value of a function without captures: a constant closure object.
+    fn static_closure(&mut self, f: FuncId) -> String {
+        let code = self.symbol(f);
+        let name = quoted(&format!("{}$f", self.p.funcs[f as usize].symbol));
+        if self.closures.insert(f) {
+            writeln!(self.out, "{name} = internal constant ptr {code}").unwrap();
+        }
+        name
+    }
+
+    // ---- variables
+
+    /// The location of a variable, created on first use.
+    fn loc(&mut self, v: VarId) -> Loc {
+        if let Some(l) = self.f.vars.get(&v) {
+            return l.clone();
+        }
+        let x = self.p.vars[v as usize].clone();
+        assert_eq!(x.owner, self.f.id, "variable {} of {} is not captured", x.name, self.symbol(x.owner));
+        let l = if x.boxed() || self.huge(x.ty) {
+            Loc::Boxed(self.alloca_ll("ptr", 8))
+        } else {
+            Loc::Stack { ptr: self.alloca(x.ty), volatile: false }
+        };
+        self.f.vars.insert(v, l.clone());
+        l
+    }
+    /// Too large for a stack frame.
+    fn huge(&self, t: Ty) -> bool {
+        self.p.types.size_align(t).0 > 1 << 20
+    }
+    /// Creates a new instance of variable `v`.
+    fn declare(&mut self, v: VarId, val: &str) {
+        let t = self.p.vars[v as usize].ty;
+        match self.loc(v) {
+            Loc::Boxed(slot) => {
+                let p = self.new_object(t);
+                self.store(t, val, &p);
+                self.emit(&format!("store ptr {p}, ptr {slot}"));
+            }
+            Loc::Stack { ptr, volatile } => self.store_volatile(t, val, &ptr, volatile),
+        }
+    }
+    /// Assigns the result of a statement to a temporary.
+    fn set_dst(&mut self, v: Option<VarId>, val: &str) {
+        let Some(v) = v else { return };
+        let t = self.p.vars[v as usize].ty;
+        match self.loc(v) {
+            // Temporaries are only boxed for their size, and then not allocated yet.
+            Loc::Boxed(_) if self.p.vars[v as usize].name == ".t" => self.declare(v, val),
+            _ => {
+                let (p, volatile) = self.var_addr(v);
+                self.store_volatile(t, val, &p, volatile);
+            }
+        }
+    }
+    /// Memory a runtime call can write the temporary `v` to.
+    fn dst_addr(&mut self, v: VarId) -> String {
+        if let Loc::Boxed(slot) = self.loc(v) {
+            let t = self.p.vars[v as usize].ty;
+            let p = self.new_object(t);
+            self.emit(&format!("store ptr {p}, ptr {slot}"));
+            return p;
+        }
+        self.var_addr(v).0
+    }
+    fn var_addr(&mut self, v: VarId) -> (String, bool) {
+        match self.loc(v) {
+            Loc::Boxed(slot) => (self.val(&format!("load ptr, ptr {slot}")), false),
+            Loc::Stack { ptr, volatile } => (ptr, volatile),
+        }
+    }
+    fn load_var(&mut self, v: VarId) -> String {
+        let t = self.p.vars[v as usize].ty;
+        let (p, volatile) = self.var_addr(v);
+        if !volatile {
+            return self.load(t, &p);
+        }
+        if self.big(t) {
+            let a = self.alloca(t);
+            let size = self.p.types.size_align(t).0;
+            self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {a}, ptr {p}, i64 {size}, i1 true)"));
+            return a;
+        }
+        let ll = self.llty(t);
+        self.val(&format!("load volatile {ll}, ptr {p}"))
+    }
+
+    // ---- emission helpers
+
+    fn fresh(&mut self, prefix: &str) -> String {
+        self.next += 1;
+        format!("@{prefix}.{}", self.next)
+    }
+    fn emit(&mut self, s: &str) {
+        if self.f.terminated {
+            // Unreachable code still has to be well formed.
+            let l = self.new_label("dead");
+            self.label(&l);
+        }
+        self.f.body.push_str("  ");
+        self.f.body.push_str(s);
+        self.f.body.push('\n');
+    }
+    fn val(&mut self, s: &str) -> String {
+        self.f.tmp += 1;
+        let t = format!("%t{}", self.f.tmp);
+        self.emit(&format!("{t} = {s}"));
+        t
+    }
+    fn term(&mut self, s: &str) {
+        self.emit(s);
+        self.f.terminated = true;
+    }
+    fn new_label(&mut self, p: &str) -> String {
+        self.f.tmp += 1;
+        format!("{p}{}", self.f.tmp)
+    }
+    /// Starts block `l`, falling through from the current one.
+    fn label(&mut self, l: &str) {
+        if !self.f.terminated {
+            writeln!(self.f.body, "  br label %{l}").unwrap();
+        }
+        self.f.terminated = false;
+        writeln!(self.f.body, "{l}:").unwrap();
+        self.f.block = l.to_string();
+    }
+    fn br(&mut self, l: &str) {
+        self.term(&format!("br label %{l}"));
+    }
+    fn cond_br(&mut self, c: &str, a: &str, b: &str) {
+        self.term(&format!("br i1 {c}, label %{a}, label %{b}"));
+    }
+    /// Calls the noreturn function `call` if `c` holds.
+    fn check(&mut self, c: &str, call: &str) {
+        let (bad, ok) = (self.new_label("bad"), self.new_label("ok"));
+        self.cond_br(c, &bad, &ok);
+        self.label(&bad);
+        self.emit(&format!("call void {call}"));
+        self.term("unreachable");
+        self.label(&ok);
+    }
+    fn alloca_ll(&mut self, ll: &str, align: u64) -> String {
+        self.f.tmp += 1;
+        let t = format!("%a{}", self.f.tmp);
+        writeln!(self.f.allocas, "  {t} = alloca {ll}, align {}", align.max(1)).unwrap();
+        t
+    }
+    /// Memory for a temporary value of type `t`.
+    fn alloca(&mut self, t: Ty) -> String {
+        if self.huge(t) {
+            return self.new_object(t);
+        }
+        let (ll, a) = (self.llty(t), self.p.types.size_align(t).1);
+        self.alloca_ll(&ll, a)
+    }
+    fn offset(&mut self, p: &str, off: u64) -> String {
+        if off == 0 { p.to_string() } else { self.val(&format!("getelementptr i8, ptr {p}, i64 {off}")) }
+    }
+    fn nil_check(&mut self, p: &str) {
+        if p.starts_with('@') {
+            return;
+        }
+        let p = null(p);
+        let c = self.val(&format!("icmp eq ptr {p}, null"));
+        self.check(&c, "@rt_panic_nil()");
+    }
+    /// Allocates a zeroed object of type `t` on the heap.
+    fn new_object(&mut self, t: Ty) -> String {
+        let (size, noscan) = (self.p.types.size_align(t).0, !self.p.types.has_pointers(t));
+        self.val(&format!("call ptr @rt_alloc(i64 {size}, i8 zeroext {})", noscan as u8))
+    }
+
+    // ---- types and memory
+
+    /// Values of these types are passed around by address.
+    fn big(&self, t: Ty) -> bool {
+        matches!(self.p.types.ukind(t), Kind::Array(..) | Kind::Struct(_)) && self.p.types.size_align(t).0 > 128
+    }
+    fn llparam(&self, t: Ty) -> String {
+        if self.big(t) { "ptr".into() } else { self.llty(t) }
+    }
+    fn llty(&self, t: Ty) -> String {
+        let ty = &self.p.types;
+        match ty.ukind(t) {
+            Kind::Basic(b) => match b {
+                Basic::Bool => "i8".into(),
+                Basic::Float32 => "float".into(),
+                Basic::Float64 => "double".into(),
+                Basic::Complex64 => "{float, float}".into(),
+                Basic::Complex128 => "{double, double}".into(),
+                Basic::String => "{ptr, i64}".into(),
+                Basic::UnsafePointer => "ptr".into(),
+                _ => format!("i{}", b.int_info().unwrap().0),
+            },
+            Kind::Slice(_) => "{ptr, i64, i64}".into(),
+            Kind::Interface(_) => "{ptr, ptr}".into(),
+            Kind::Array(n, e) => format!("[{n} x {}]", self.llty(*e)),
+            Kind::Struct(f) => {
+                let mut v: Vec<_> = f.iter().map(|f| self.llty(f.ty)).collect();
+                let size = ty.size_align(t).0;
+                if size > 0 && f.last().is_some_and(|f| ty.size_align(f.ty).0 == 0) {
+                    v.push("i8".into());
+                }
+                format!("{{{}}}", v.join(", "))
+            }
+            Kind::Invalid => panic!("value of invalid type"),
+            _ => "ptr".into(),
+        }
+    }
+    fn llty_results(&self, v: &[Ty]) -> String {
+        match v {
+            [] => "void".into(),
+            [t] => self.llty(*t),
+            _ => format!("{{{}}}", v.iter().map(|t| self.llty(*t)).collect::<Vec<_>>().join(", ")),
+        }
+    }
+    fn zero(&mut self, t: Ty) -> String {
+        if self.big(t) {
+            self.zero_size = self.zero_size.max(self.p.types.size_align(t).0);
+            return "@zero".into();
+        }
+        "zeroinitializer".into()
+    }
+    fn load(&mut self, t: Ty, p: &str) -> String {
+        if self.big(t) {
+            let a = self.alloca(t);
+            self.store(t, p, &a);
+            return a;
+        }
+        let ll = self.llty(t);
+        let align = self.p.types.size_align(t).1;
+        self.val(&format!("load {ll}, ptr {p}, align {align}"))
+    }
+    /// Every pointer store of generated code goes through here (write barriers, M6).
+    fn store(&mut self, t: Ty, v: &str, p: &str) {
+        self.store_volatile(t, v, p, false)
+    }
+    fn store_volatile(&mut self, t: Ty, v: &str, p: &str, volatile: bool) {
+        let (size, align) = self.p.types.size_align(t);
+        if size == 0 {
+            return;
+        }
+        if self.big(t) {
+            self.emit(&format!(
+                "call void @llvm.memmove.p0.p0.i64(ptr align {align} {p}, ptr {v}, i64 {size}, i1 {volatile})"
+            ));
+            return;
+        }
+        let ll = self.llty(t);
+        self.emit(&format!("store {}{ll} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }));
+    }
+    fn to_first_class(&mut self, t: Ty, v: &str) -> String {
+        if self.big(t) {
+            let ll = self.llty(t);
+            return self.val(&format!("load {ll}, ptr {v}"));
+        }
+        v.to_string()
+    }
+    /// Inverse of `to_first_class`.
+    fn from_first_class(&mut self, t: Ty, v: &str) -> String {
+        if self.big(t) {
+            let a = self.alloca(t);
+            let ll = self.llty(t);
+            self.emit(&format!("store {ll} {v}, ptr {a}"));
+            return a;
+        }
+        v.to_string()
+    }
+    /// Puts a value in memory and returns its address.
+    fn spill(&mut self, t: Ty, v: &str) -> String {
+        if self.big(t) {
+            return v.to_string();
+        }
+        let a = self.alloca(t);
+        self.store(t, v, &a);
+        a
+    }
+    fn extract(&mut self, ll: &str, v: &str, i: usize) -> String {
+        self.val(&format!("extractvalue {ll} {v}, {i}"))
+    }
+    /// The first two words: pointer and length of a string or slice, type word
+    /// and data of an interface, parts of a complex number.
+    fn parts(&mut self, t: Ty, v: &str) -> (String, String) {
+        let ll = self.llty(t);
+        (self.extract(&ll, v, 0), self.extract(&ll, v, 1))
+    }
+    fn aggregate(&mut self, ll: &str, parts: &[(&str, &str)]) -> String {
+        let mut acc = "poison".to_string();
+        for (i, (t, v)) in parts.iter().enumerate() {
+            acc = self.val(&format!("insertvalue {ll} {acc}, {t} {v}, {i}"));
+        }
+        acc
+    }
+
+    /// A pointer to constant bytes.
+    fn bytes(&mut self, b: &[u8]) -> String {
+        if b.is_empty() {
+            return "null".into();
+        }
+        if let Some(s) = self.strings.get(b) {
+            return s.clone();
+        }
+        let name = self.fresh("str");
+        let mut text = String::new();
+        for c in b {
+            if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\') {
+                text.push(*c as char);
+            } else {
+                write!(text, "\\{c:02X}").unwrap();
+            }
+        }
+        writeln!(self.out, "{name} = private unnamed_addr constant [{} x i8] c\"{text}\"", b.len()).unwrap();
+        self.strings.insert(b.to_vec(), name.clone());
+        name
+    }
+}
+
+/// An LLVM global name. Anything but plain characters is escaped.
+fn quoted(s: &str) -> String {
+    let mut out = String::from("@\"");
+    for b in s.bytes() {
+        if (b.is_ascii_graphic() || b == b' ') && b != b'"' && b != b'\\' {
+            out.push(b as char);
+        } else {
+            write!(out, "\\{b:02X}").unwrap();
+        }
+    }
+    out.push('"');
+    out
+}
+fn global_name(s: &str) -> String {
+    quoted(&format!("var.{s}"))
+}
+fn null(p: &str) -> &str {
+    if p == "zeroinitializer" { "null" } else { p }
+}
