@@ -206,6 +206,10 @@ Known deviations from gc:
 
 - `move2heap` is not ported: an appended slice that escapes in the end is on the heap from the start.
 - `s := string(b); m[s]` copies; `m[string(b)]` does not.
+- A function with slow statements (appends, map operations, calls) that another one calls from more than
+  16 places is not inlined there, unless a result can point to what it allocates (`is_bulky` in
+  `crates/inline`). gc has no such limit, but for LLVM each copy is many blocks: `test/rangegen.go`
+  took three times as long. In goopg about 600 of 10000 such calls are beyond the 8th copy.
 - The inliner's costs are those of gc only approximately: of 926 functions in 17 packages that gc
   inlines, 106 were too expensive here, and 31 others are inlined only here. Closures are not inlined
   into their callers by us, only by LLVM. There are no heuristics by call site (`inlheur`).
