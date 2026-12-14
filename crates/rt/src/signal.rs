@@ -1,11 +1,14 @@
 //! Signal handlers. Oracle: runtime/signal_unix.go, sigqueue.go.
 
-use crate::sched::{self, getg};
+use crate::asm::getg;
+use crate::lock::{futexsleep, futexwakeup};
+use crate::proc::readgstatus;
+use crate::runtime2::*;
 use crate::symtab::fatal_signal;
 use crate::write_stderr;
 use std::fmt::Write;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
 
 type Handler = extern "C" fn(i32, *mut libc::siginfo_t, *mut libc::c_void);
 
@@ -18,7 +21,6 @@ unsafe fn handle(sig: i32, f: Handler, flags: i32) {
 }
 
 pub unsafe fn init() {
-    handle(sched::STOP_SIGNAL, sched::stop_handler, libc::SA_RESTART);
     // Not blocked while handled: a fault in Go code does not return from here.
     for s in [libc::SIGSEGV, libc::SIGBUS] {
         handle(s, fault, libc::SA_NODEFER);
@@ -28,6 +30,85 @@ pub unsafe fn init() {
     for s in 1..65 {
         set_default(s);
     }
+}
+
+const ALT_STACK: usize = 1 << 20;
+
+/// Signals are handled on a stack of their own, unless C code has given the thread one.
+pub unsafe fn minit(mp: *mut M) {
+    let mut ss: libc::stack_t = std::mem::zeroed();
+    libc::sigaltstack(std::ptr::null(), &mut ss);
+    (*mp).own_altstack = ss.ss_flags & libc::SS_DISABLE != 0;
+    if (*mp).own_altstack {
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE;
+        let p = libc::mmap(null_mut(), ALT_STACK, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0);
+        ss = libc::stack_t { ss_sp: p, ss_flags: 0, ss_size: ALT_STACK };
+        libc::sigaltstack(&ss, null_mut());
+    }
+}
+pub unsafe fn unminit(mp: *mut M) {
+    if (*mp).own_altstack {
+        let mut old: libc::stack_t = std::mem::zeroed();
+        let off = libc::stack_t { ss_sp: null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
+        libc::sigaltstack(&off, &mut old);
+        libc::munmap(old.ss_sp, old.ss_size);
+    }
+}
+
+// ---- system calls on every thread
+
+/// Arguments and result of a system call that each thread makes in the handler of SIGURG.
+static THREAD_SYSCALL: AtomicPtr<[usize; 8]> = AtomicPtr::new(null_mut());
+
+/// Result and errno.
+unsafe fn raw_syscall(a: &[usize; 8]) -> (usize, usize) {
+    match libc::syscall(a[0] as i64, a[1], a[2], a[3], a[4], a[5], a[6]) {
+        -1 => (usize::MAX, *libc::__errno_location() as usize),
+        r => (r as usize, 0),
+    }
+}
+extern "C" fn perthread_syscall(_: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {
+    unsafe {
+        let (g, call) = (getg(), THREAD_SYSCALL.load(Acquire));
+        if g.is_null() || call.is_null() || !(*(*g).m).need_perthread_syscall.swap(false, SeqCst) {
+            return; // an ordinary SIGURG, which nobody minds
+        }
+        let errno = *libc::__errno_location();
+        if raw_syscall(&*call) != ((*call)[7], 0) {
+            // The state of the process is inconsistent.
+            write_stderr(b"AllThreadsSyscall results differ between threads\n");
+            crate::fatal("AllThreadsSyscall6 results differ between threads; runtime corrupted");
+        }
+        *libc::__errno_location() = errno;
+        DONE.fetch_add(1, SeqCst);
+    }
+}
+/// Threads that have made the system call.
+static DONE: AtomicU32 = AtomicU32::new(0);
+
+/// See proc::rt_all_threads_syscall.
+pub unsafe fn all_threads_syscall(a: *mut [usize; 8], others: impl Iterator<Item = *mut M>) -> usize {
+    let (r, errno) = raw_syscall(&*a);
+    if errno == 0 {
+        (*a)[7] = r;
+        let mut old = std::mem::zeroed();
+        libc::sigaction(libc::SIGURG, std::ptr::null(), &mut old);
+        THREAD_SYSCALL.store(a, SeqCst);
+        DONE.store(0, SeqCst);
+        handle(libc::SIGURG, perthread_syscall, libc::SA_RESTART);
+        let mut n = 0;
+        for mp in others {
+            (*mp).need_perthread_syscall.store(true, SeqCst);
+            libc::pthread_kill((*mp).thread, libc::SIGURG);
+            n += 1;
+        }
+        while DONE.load(SeqCst) != n {
+            libc::sched_yield();
+        }
+        THREAD_SYSCALL.store(null_mut(), SeqCst);
+        libc::sigaction(libc::SIGURG, &old, null_mut());
+    }
+    errno
 }
 
 /// What sigtable (sigtab_linux_generic.go) says about signals that the program has not asked for.
@@ -68,6 +149,8 @@ extern "C" fn throw(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         libc::SIGSTKFLT => "SIGSTKFLT: stack fault",
         libc::SIGSYS => "SIGSYS: bad system call",
         libc::SIGILL => "SIGILL: illegal instruction",
+        libc::SIGSEGV => "SIGSEGV: segmentation violation",
+        libc::SIGBUS => "SIGBUS: bus error",
         _ => "SIGFPE: floating-point exception",
     };
     unsafe {
@@ -80,7 +163,7 @@ extern "C" fn throw(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
 
 /// Signals of the runtime and of libc, and those that cannot be handled.
 fn reserved(sig: i32) -> bool {
-    [0, libc::SIGKILL, libc::SIGSTOP, libc::SIGSEGV, libc::SIGBUS, sched::STOP_SIGNAL, 32, 33].contains(&sig)
+    [0, libc::SIGKILL, libc::SIGSTOP, libc::SIGSEGV, libc::SIGBUS, 32, 33].contains(&sig)
 }
 
 /// For signals that mean a fault in C code. Go code does not cause them.
@@ -99,6 +182,15 @@ impl std::fmt::Write for Stderr {
     }
 }
 
+/// Is the thread executing C code called by Go?
+unsafe fn in_c(g: *const G) -> bool {
+    !g.is_null() && g == (*(*g).m).g0 && (*(*g).m).incgo
+}
+/// Is it a thread of C code outside of calls to Go?
+unsafe fn only_c(g: *const G) -> bool {
+    g.is_null() || g == (*(*g).m).g0 && (*(*g).m).isextra && (*(*g).m).ncgo == 0
+}
+
 /// Ends the program as sighandler and fatalsignal of the oracle do.
 extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
     let name = match sig {
@@ -110,8 +202,7 @@ extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_
     };
     unsafe {
         let g = getg();
-        // The first thread only waits, and gets signals sent to the process.
-        if g.is_null() && libc::gettid() != libc::getpid() {
+        if only_c(g) {
             // raisebadsignal: the matter of C code alone.
             libc::signal(sig, libc::SIG_DFL);
             let mut set = std::mem::zeroed();
@@ -125,8 +216,12 @@ extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_
         if sig == libc::SIGSEGV || sig == libc::SIGBUS {
             let _ = write!(Stderr, " addr={:#x}", (*info).si_addr() as usize);
         }
-        if !g.is_null() && (*g).status == sched::Status::Foreign {
-            let _ = write!(Stderr, "\nsignal arrived during cgo execution\n\ngoroutine {} [syscall]:", (*g).id);
+        if in_c(g) {
+            write_stderr(b"\nsignal arrived during cgo execution\n\n");
+            // The C code may hold the lock of malloc, which the traceback needs.
+            libc::signal(libc::SIGALRM, libc::SIG_DFL);
+            libc::alarm(3);
+            crate::symtab::trace_syscall((*(*g).m).curg);
         }
         write_stderr(b"\n");
         libc::_exit(2)
@@ -148,21 +243,20 @@ extern "C" fn sigpanic(sig: u32, code: usize, addr: usize, pc: usize) -> ! {
 
 extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
     unsafe {
+        if matches!((*info).si_code, libc::SI_USER | libc::SI_TKILL) {
+            return throw(sig, info, uc); // no fault, but sent by somebody
+        }
         let g = getg();
-        if g.is_null() && crate::cgo::enabled() || !g.is_null() && (*g).status == sched::Status::Foreign {
+        if crate::cgo::enabled() && (only_c(g) || in_c(g)) {
             fatal_in_c(sig, info, uc);
         }
         let addr = (*info).si_addr() as usize;
-        if !g.is_null() && addr < (*g).stack_lo + 65536 && addr + (1 << 20) > (*g).stack_lo {
-            let (sp, lo, hi) = ((*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RSP as usize], (*g).stack_lo, (*g).stack_hi);
-            let text = format!("runtime: goroutine stack exceeds 1000000000-byte limit\nruntime: sp={sp:#x} stack=[{lo:#x}, {hi:#x}]\n");
-            write_stderr(text.as_bytes());
-            fatal_signal("stack overflow", uc.cast());
-        }
         let regs = &mut (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs;
         let sp = regs[libc::REG_RSP as usize] as usize;
         let pc = regs[libc::REG_RIP as usize];
-        if g.is_null() || sp < (*g).stack_lo || sp >= (*g).stack_hi || sched::lock_held() {
+        // Oracle: canpanic.
+        let sane = |mp: *const M| g == (*mp).curg && (*mp).locks == 0 && (*mp).mallocing == 0 && (*mp).preemptoff.len == 0 && (*mp).dying == 0;
+        if g.is_null() || !sane((*g).m) || sp < (*g).stack.lo || sp >= (*g).stack.hi || readgstatus(g) != Grunning {
             write_stderr(format!("unexpected fault address {addr:#x} at pc={pc:#x}\n").as_bytes());
             fatal_signal(&format!("fault (signal {sig})"), uc.cast());
         }
@@ -199,7 +293,7 @@ extern "C" fn notify(sig: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {
         if WANTED.load(SeqCst) & 1 << (sig - 1) != 0 {
             PENDING.fetch_or(1 << (sig - 1), SeqCst);
             ARRIVALS.fetch_add(1, SeqCst);
-            sched::futex_wake(&ARRIVALS, 1);
+            futexwakeup(&ARRIVALS, 1);
         } else {
             // It arrived just before signal.Stop: as if it had been after.
             libc::raise(sig);
@@ -209,22 +303,28 @@ extern "C" fn notify(sig: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {
     }
 }
 
-/// Waits for a signal. The goroutine counts as running, so a program that
-/// handles signals is never deadlocked.
+/// The number of signals received so far, for `rt_signal_wait`.
 #[no_mangle]
-pub unsafe extern "C" fn rt_signal_recv() -> u32 {
-    loop {
-        let seen = ARRIVALS.load(SeqCst);
-        let p = PENDING.load(SeqCst);
-        if p != 0 {
-            let s = p.trailing_zeros();
-            PENDING.fetch_and(!(1 << s), SeqCst);
-            return s + 1;
-        }
-        RECEIVING.store(1, SeqCst);
-        sched::futex_wait(&ARRIVALS, seen);
-        RECEIVING.store(0, SeqCst);
+pub extern "C" fn rt_signal_arrivals() -> u32 {
+    ARRIVALS.load(SeqCst)
+}
+/// A signal that has arrived, or 0.
+#[no_mangle]
+pub extern "C" fn rt_signal_poll() -> u32 {
+    let p = PENDING.load(SeqCst);
+    if p == 0 {
+        return 0;
     }
+    PENDING.fetch_and(!(p & p.wrapping_neg()), SeqCst);
+    p.trailing_zeros() + 1
+}
+/// Sleeps until there are more arrivals than `seen`. In a system call for the scheduler, so a
+/// program that handles signals is never deadlocked.
+#[no_mangle]
+pub unsafe extern "C" fn rt_signal_wait(seen: u32) {
+    RECEIVING.store(1, SeqCst);
+    futexsleep(&ARRIVALS, seen, -1);
+    RECEIVING.store(0, SeqCst);
 }
 /// Have all signals that arrived been received?
 #[no_mangle]
@@ -263,7 +363,7 @@ pub unsafe extern "C" fn rt_sigpipe() {
 }
 
 /// Around fork: 0 blocks all signals, 1 unblocks them in the parent. 2 does so in
-/// the child, without the handlers of this program.
+/// the child, without the handlers of this program. Neither must be interrupted in between.
 #[no_mangle]
 pub unsafe extern "C" fn rt_signals_block(how: i64) {
     let mut set = std::mem::zeroed();
@@ -276,12 +376,17 @@ pub unsafe extern "C" fn rt_signals_block(how: i64) {
             }
         }
     }
-    // Only threads that collect garbage send STOP_SIGNAL, and wait for an answer.
+    static mut OLD: libc::sigset_t = unsafe { std::mem::zeroed() };
     if how == 0 {
-        sched::lock();
+        // The caller holds syscall.ForkLock.
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, &raw mut OLD);
+    } else {
+        libc::pthread_sigmask(libc::SIG_SETMASK, &raw const OLD, null_mut());
     }
-    libc::pthread_sigmask(if how == 0 { libc::SIG_BLOCK } else { libc::SIG_UNBLOCK }, &set, null_mut());
-    if how == 1 {
-        sched::unlock();
-    }
+}
+
+/// The signal that led to the current panic, for overlay/runtime/panic.go.
+#[no_mangle]
+pub unsafe extern "C" fn rt_signal_info() -> *mut usize {
+    (&raw mut (*getg()).signal).cast()
 }

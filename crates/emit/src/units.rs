@@ -245,6 +245,8 @@ impl Emit {
                 if own.contains(&s) || !done.insert(s.clone()) {
                     continue;
                 }
+                // Functions of the runtime library do not look at the stack guard.
+                let leaf = if s.starts_with("rt_") { " \"gc-leaf-function\"" } else { "" };
                 if let Some(d) = self.defs.get(&s) {
                     ir += &d.decl;
                 } else if let Some(d) = self.intrinsics.get(&s) {
@@ -252,15 +254,15 @@ impl Emit {
                     ir += d;
                     ir.push('\n');
                 } else if let Some(d) = runtime.get(&s) {
-                    ir += d;
-                    ir.push('\n');
+                    write!(ir, "{d}{}\n", if d.starts_with("declare") { leaf } else { "" }).unwrap();
                 } else if let Some(d) = self.externals.get(&s) {
-                    ir += d;
+                    write!(ir, "{}{}\n", d.trim_end(), if d.starts_with("declare") { leaf } else { "" }).unwrap();
                 } else {
                     panic!("undefined symbol {s:?} in module {name}");
                 }
             }
             if !meta.is_empty() {
+                ir += crate::runtime::POLL;
                 let f = files.values().min().unwrap();
                 write!(
                     ir,

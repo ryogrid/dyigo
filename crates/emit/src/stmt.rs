@@ -244,40 +244,22 @@ impl Emit {
                 let x = self.expr(v);
                 let p = self.spill(v.ty, &x);
                 let c = self.expr(c);
-                self.emit(&format!("call void @rt_send(ptr {}, ptr {p})", null(&c)));
+                self.emit(&format!("call void @\"runtime.chansend1\"(ptr nest null, ptr {}, ptr {p})", null(&c)));
             }
             Stmt::Recv { dst, ok, chan } => {
                 let c = self.expr(chan);
                 let p = dst.map_or("null".into(), |d| self.dst_addr(d));
-                let r = self.val(&format!("call i8 @rt_recv(ptr {}, ptr {p})", null(&c)));
-                self.set_dst(*ok, &r);
-            }
-            Stmt::Select { cases, default, chosen, ok } => {
-                let n = cases.len();
-                let arr = self.alloca_ll(&format!("[{n} x {{ptr, ptr, i64}}]"), 8);
-                for (i, c) in cases.iter().enumerate() {
-                    let ch = self.expr(&c.chan);
-                    let elem = match (&c.send, c.dst) {
-                        (Some(v), _) => {
-                            let x = self.expr(v);
-                            self.spill(v.ty, &x)
-                        }
-                        (None, Some(d)) => self.dst_addr(d),
-                        _ => "null".into(),
-                    };
-                    let send = c.send.is_some() as u8;
-                    for (o, v) in [(0, format!("ptr {}", null(&ch))), (8, format!("ptr {elem}")), (16, format!("i64 {send}"))] {
-                        let a = self.offset(&arr, 24 * i as u64 + o);
-                        self.emit(&format!("store {v}, ptr {a}"));
-                    }
+                if ok.is_some() {
+                    let r = self.val(&format!("call i8 @\"runtime.chanrecv2\"(ptr nest null, ptr {}, ptr {p})", null(&c)));
+                    self.set_dst(*ok, &r);
+                } else {
+                    self.emit(&format!("call void @\"runtime.chanrecv1\"(ptr nest null, ptr {}, ptr {p})", null(&c)));
                 }
-                let okp = self.dst_addr(*ok);
-                let r = self.val(&format!("call i64 @rt_select(ptr {arr}, i64 {n}, i8 zeroext {}, ptr {okp})", !*default as u8));
-                self.set_dst(Some(*chosen), &r);
             }
+            Stmt::Select { cases, default, chosen, ok } => self.select(cases, *default, *chosen, *ok),
             Stmt::Close(c) => {
                 let c = self.expr(c);
-                self.emit(&format!("call void @rt_close(ptr {})", null(&c)));
+                self.emit(&format!("call void @\"runtime.closechan\"(ptr nest null, ptr {})", null(&c)));
             }
             Stmt::TypeAssert { dst, ok, x } => self.type_assert(*dst, *ok, x),
             Stmt::MakeSlice { dst, len, cap, mem } => {
@@ -290,9 +272,9 @@ impl Emit {
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MakeChan { dst, size } => {
-                let rt = self.rtype(self.p.types.elem(self.p.vars[*dst as usize].ty));
+                let rt = self.rtype(self.p.vars[*dst as usize].ty);
                 let n = size.as_ref().map_or("0".into(), |n| self.int(n));
-                let v = self.val(&format!("call ptr @rt_makechan(ptr {rt}, i64 {n})"));
+                let v = self.val(&format!("call ptr @\"runtime.makechan\"(ptr nest null, ptr {rt}, i64 {n})"));
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MapGet { dst, ok, map, key } => {
@@ -604,6 +586,76 @@ impl Emit {
         let cap = self.val(&format!("load i64, ptr {cap_slot}"));
         let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
         self.set_dst(Some(dst), &v);
+    }
+
+    /// Oracle: walkSelectCases in cmd/compile/internal/walk/select.go.
+    fn select(&mut self, cases: &[SelectCase], default: bool, chosen: VarId, ok: VarId) {
+        let n = cases.len();
+        let mut list = vec![];
+        for c in cases {
+            let ch = self.expr(&c.chan);
+            let elem = match (&c.send, c.dst) {
+                (Some(v), _) => {
+                    let x = self.expr(v);
+                    self.spill(v.ty, &x)
+                }
+                (None, Some(d)) => self.dst_addr(d),
+                _ => "null".into(),
+            };
+            list.push((null(&ch).to_string(), elem));
+        }
+        let (index, received) = match (&list[..], default) {
+            ([], false) => {
+                self.emit("call void @\"runtime.block\"(ptr nest null)");
+                ("-1".into(), None)
+            }
+            ([], true) => ("-1".into(), None),
+            ([(c, v)], false) if cases[0].send.is_some() => {
+                self.emit(&format!("call void @\"runtime.chansend1\"(ptr nest null, ptr {c}, ptr {v})"));
+                ("0".into(), None)
+            }
+            ([(c, v)], false) => ("0".into(), Some(self.val(&format!("call i8 @\"runtime.chanrecv2\"(ptr nest null, ptr {c}, ptr {v})")))),
+            ([(c, v)], true) => {
+                let (done, received) = if cases[0].send.is_some() {
+                    (self.val(&format!("call i8 @\"runtime.selectnbsend\"(ptr nest null, ptr {c}, ptr {v})")), None)
+                } else {
+                    let r = self.val(&format!("call {{i8, i8}} @\"runtime.selectnbrecv\"(ptr nest null, ptr {v}, ptr {c})"));
+                    (self.extract("{i8, i8}", &r, 0), Some(self.extract("{i8, i8}", &r, 1)))
+                };
+                let done = self.val(&format!("zext i8 {done} to i64"));
+                (self.val(&format!("sub i64 {done}, 1")), received)
+            }
+            _ => {
+                // Sends come first.
+                let (sends, recvs): (Vec<_>, Vec<_>) = (0..n).partition(|i| cases[*i].send.is_some());
+                let order = [&sends[..], &recvs[..]].concat();
+                let array = self.alloca_ll(&format!("[{n} x {{ptr, ptr}}]"), 8);
+                let scratch = self.alloca_ll(&format!("[{} x i16]", 2 * n), 2);
+                for (at, i) in order.iter().enumerate() {
+                    for (o, v) in [(0, &list[*i].0), (8, &list[*i].1)] {
+                        let a = self.offset(&array, 16 * at as u64 + o);
+                        self.emit(&format!("store ptr {v}, ptr {a}"));
+                    }
+                }
+                let r = self.val(&format!(
+                    "call {{i64, i8}} @\"runtime.selectgo\"(ptr nest null, ptr {array}, ptr {scratch}, ptr null, i64 {}, i64 {}, i8 {})",
+                    sends.len(), recvs.len(), !default as u8
+                ));
+                let mut index = self.extract("{i64, i8}", &r, 0);
+                if order.iter().enumerate().any(|(at, i)| at != *i) {
+                    // Back to the order of the source.
+                    let at = index.clone();
+                    index = "-1".into();
+                    for (j, i) in order.iter().enumerate() {
+                        let c = self.val(&format!("icmp eq i64 {at}, {j}"));
+                        index = self.val(&format!("select i1 {c}, i64 {i}, i64 {index}"));
+                    }
+                }
+                (index, Some(self.extract("{i64, i8}", &r, 1)))
+            }
+        };
+        self.set_dst(Some(ok), &received.unwrap_or("0".into()));
+        self.set_dst(Some(chosen), &index);
     }
 
     fn extend_slice(&mut self, dst: VarId, slice: &Expr, by: &Expr) {

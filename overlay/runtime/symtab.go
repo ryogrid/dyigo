@@ -262,13 +262,19 @@ const (
 type tracebackSettings struct {
 	level        *uint32
 	labels       *int32
-	labelsOffset uintptr
+	reasons      *string
+	idle         *bool
+	bubbleID     uintptr
+	maxstacksize *uintptr
 }
 
 var settings = tracebackSettings{
 	level:        &traceback_cache,
 	labels:       (*int32)(unsafe.Pointer(&debug.tracebacklabels)),
-	labelsOffset: unsafe.Offsetof(g{}.labels),
+	reasons:      &waitReasonStrings[0],
+	idle:         &isIdleInSynctest[0],
+	bubbleID:     unsafe.Offsetof(synctestBubble{}.id),
+	maxstacksize: &maxstacksize,
 }
 
 // Stack formats a stack trace of the calling goroutine into buf
@@ -288,11 +294,13 @@ func Stack(buf []byte, all bool) int {
 
 // GoroutineProfile returns n, the number of records in the active goroutine stack profile.
 func GoroutineProfile(p []StackRecord) (n int, ok bool) {
-	n = NumGoroutine()
+	stacks, _, n := goroutineStacks(len(p), len(StackRecord{}.Stack0))
 	if n > len(p) {
 		return n, false
 	}
-	clear(p[:n])
+	for i, s := range stacks {
+		clear(p[i].Stack0[copy(p[i].Stack0[:], s):])
+	}
 	return n, true
 }
 

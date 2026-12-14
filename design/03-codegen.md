@@ -179,9 +179,7 @@ would be derived from the same DWARF.
   that do nothing). They get *virtual addresses* from 2^62 on, which `FuncForPC` and
   `CallersFrames` understand. So do return addresses behind which the code of
   another function begins, after calls that do not return.
-- The memory is that of Rust and holds no pointers to Go objects. Nothing is looked up
-  while the world is stopped, because a stopped thread may hold the lock of `malloc`:
-  for tracebacks of all goroutines only the return addresses are collected then.
+- The memory is that of Rust and holds no pointers to Go objects.
 - A stripped executable has no tracebacks; names are then empty.
 
 Each function has a `DISubprogram` with gc's name for it (`Func::name` in TIR), which

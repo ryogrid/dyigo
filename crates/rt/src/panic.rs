@@ -1,10 +1,12 @@
 //! defer, panic and recover (design/03-codegen.md). The values of runtime errors
 //! and the messages of fatal panics are made by overlay/runtime/panic.go.
 
-use crate::sched::{self, getg};
+use crate::asm::getg;
+use crate::proc;
 use crate::types::{Eface, Type};
 use crate::{gc, nil_dereference, program, Code};
 use std::ptr::{addr_of, addr_of_mut, null, null_mut};
+use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 
 type Closure = *const Code;
 
@@ -144,8 +146,19 @@ pub unsafe extern "C" fn rt_goexit() -> ! {
     unwind(Panic { value: Eface { ty: null(), data: null_mut() }, recovered: false, goexit: true, repanicked: false, prev: null_mut() })
 }
 
+/// runningPanicDefers of overlay/runtime.
+pub static mut RUNNING_PANIC_DEFERS: *const AtomicU32 = null();
+unsafe fn running_defers(n: u32) {
+    if !RUNNING_PANIC_DEFERS.is_null() {
+        (*RUNNING_PANIC_DEFERS).fetch_add(n, SeqCst);
+    }
+}
+
 unsafe fn unwind(mut p: Panic) -> ! {
     let g = getg();
+    if !p.goexit {
+        running_defers(1);
+    }
     p.prev = (*g).panics;
     let me = addr_of_mut!(p);
     (*g).panics = me;
@@ -160,6 +173,10 @@ unsafe fn unwind(mut p: Panic) -> ! {
             continue;
         }
         (*f).defers = (*d).next;
+        // Calls from C that are younger than `f` are over.
+        while !(*g).callback.is_null() && ((*g).callback as usize) < f as usize {
+            (*(*g).callback).unwind();
+        }
         (*g).armed = !(*d).direct;
         (*g).callee = null();
         if (*d).thunk.is_null() {
@@ -177,24 +194,32 @@ unsafe fn unwind(mut p: Panic) -> ! {
             let mut goexit = false;
             while !q.is_null() && (q as usize) < f as usize {
                 goexit |= (*q).goexit;
+                running_defers(if (*q).goexit { 0 } else { u32::MAX });
                 q = (*q).prev;
             }
             (*g).panics = q;
             (*g).signal = [0; 4];
+            if !(*me).goexit {
+                running_defers(u32::MAX);
+            }
             if goexit {
                 rt_goexit();
-            }
-            while !(*g).callback.is_null() && ((*g).callback as usize) < f as usize {
-                (*g).callback = (*(*g).callback).outer;
             }
             rt_resume(f);
         }
     }
     if (*me).goexit {
         (*g).panics = null_mut();
-        sched::finish();
+        proc::goexit1();
+        std::process::abort()
     }
+    // The hook changes the count when it has made known that the program is ending.
     (program().hooks.fatal_panic)(me)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_current_panic() -> *mut Panic {
+    (*getg()).panics
 }
 
 #[repr(C)]

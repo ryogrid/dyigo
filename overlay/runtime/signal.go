@@ -25,7 +25,17 @@ const (
 )
 
 //go:linkname signal_recv os/signal.signal_recv
-func signal_recv() uint32 { return rt_signal_recv() }
+func signal_recv() uint32 {
+	for {
+		seen := rt_signal_arrivals()
+		if s := rt_signal_poll(); s != 0 {
+			return s
+		}
+		entersyscallblock()
+		rt_signal_wait(seen)
+		exitsyscall()
+	}
+}
 
 //go:linkname signalWaitUntilIdle os/signal.signalWaitUntilIdle
 func signalWaitUntilIdle() {

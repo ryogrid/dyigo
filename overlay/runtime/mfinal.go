@@ -30,12 +30,11 @@ var fingStarted atomic.Uint32
 
 func createfing() {
 	if fingStarted.Load() == 0 && fingStarted.CompareAndSwap(0, 1) {
-		f := runfinqs
-		rt_go_system(*(*unsafe.Pointer)(unsafe.Pointer(&f)))
+		goSystem(runfinqs)
 	}
 }
 
-func gcenable() {}
+func gcenable() { goSystem(forcegchelper) }
 
 // runfinqs is the goroutine that runs all finalizers and cleanups.
 func runfinqs() {
@@ -44,18 +43,36 @@ func runfinqs() {
 		for f != nil {
 			next := f.next
 			f.next = nil
-			runfinalizer(f)
+			running = f
+			rt_run_user(true)
+			if f.arg == nil {
+				runCleanups()
+			} else {
+				runFinalizers()
+			}
+			rt_run_user(false)
 			*f = finalizer{}
 			f = next
 		}
 	}
 }
 
-func runfinalizer(f *finalizer) {
-	if f.arg == nil {
-		f.fn()
-		return
-	}
+// running is for the function that runfinqs calls next.
+var running *finalizer
+
+// The names of these show in tracebacks and profiles what the goroutine is doing.
+
+//go:noinline
+func runCleanups() {
+	fn := running.fn
+	running = nil
+	fn()
+}
+
+//go:noinline
+func runFinalizers() {
+	f := running
+	running = nil
 	if resultsInMemory(f.ret) {
 		// The address of the results is a hidden first parameter.
 		size := uintptr(0)

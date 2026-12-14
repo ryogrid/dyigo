@@ -5,13 +5,13 @@ a Rust port of the Go runtime. It is derived from the official Go distribution,
 which is included as the submodule `reference/go` and serves as the reference
 for all behaviour. The only target is x86-64 Linux.
 
-**Status: programs using the standard library work; the runtime is still a
+**Status: programs using the standard library work; the collector is still a
 prototype.** The complete Go 1.27 language compiles, and the official standard
 library is compiled from its sources: `fmt`, `os`, `reflect`, `encoding/json`, `net` and
 others pass nearly all of their own tests. cgo works in both directions. Inlining and
-escape analysis follow gc, so programs allocate as much as there. Still missing is the
-real runtime: at present each goroutine is a kernel thread, and collections stop the
-world. Numbers and plans are in [TODO.md](TODO.md), the
+escape analysis follow gc, so programs allocate as much as there. The scheduler is a port of
+the official one. Still missing is the real collector: at present collections stop the world.
+Numbers and plans are in [TODO.md](TODO.md), the
 design is in [design/](design/README.md).
 
 ## Building

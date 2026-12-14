@@ -1,88 +1,38 @@
 package runtime
 
-import "unsafe"
+import (
+	"internal/runtime/atomic"
+	"unsafe"
+)
 
-// What netpoll.go and netpoll_epoll.go need from the scheduler. Goroutines are threads, so
-// a thread of the runtime waits in epoll_wait for all others.
+// netpoll itself is in crates/rt/src/netpoll.rs, because threads run it that have no P, and so
+// must not allocate. This is the rest of netpoll_epoll.go.
 
 func netpollGenericInit() {
-	if netpollInited.Load() != 0 {
-		return
-	}
-	lock(&netpollInitLock)
 	if netpollInited.Load() == 0 {
-		netpollinit()
-		f := netpollLoop
-		rt_go_system(*(*unsafe.Pointer)(unsafe.Pointer(&f)))
-		netpollInited.Store(1)
-	}
-	unlock(&netpollInitLock)
-}
-
-func netpollLoop() {
-	rt_background()
-	for {
-		list, delta := netpoll(-1)
-		for list.head != nil {
-			gp := list.head
-			list.head = gp.schedlink
-			goready(gp, 0)
+		lockInit(&netpollInitLock, lockRankNetpollInit)
+		lock(&netpollInitLock)
+		if netpollInited.Load() == 0 {
+			netpollinit()
+			rt_netpoll_init(epfd, netpollEventFd, &netpollWaiters, unsafe.Offsetof(pollDesc{}.fdseq))
+			netpollInited.Store(1)
 		}
-		netpollAdjustWaiters(delta)
+		unlock(&netpollInitLock)
 	}
 }
 
-type gList struct {
-	head *g
+//go:linkname rt_netpoll_init rt_netpoll_init
+func rt_netpoll_init(epfd int32, eventfd uintptr, waiters *atomic.Uint32, fdseq uintptr)
+
+//go:linkname rt_netpoll_break rt_netpoll_break
+func rt_netpoll_break()
+
+func netpollBreak() { rt_netpoll_break() }
+
+func netpoll(delay int64) (gList, int32) {
+	throw("netpoll is in crates/rt")
+	return gList{}, 0
 }
-
-func (l *gList) push(gp *g) {
-	gp.schedlink = l.head
-	l.head = gp
-}
-
-type waitReason uint8
-type traceBlockReason uint8
-
-const (
-	waitReasonIOWait waitReason       = 2
-	traceBlockNet    traceBlockReason = 3
-)
-
-// gopark blocks the goroutine until goready, unless unlockf returns false. It is for waiting
-// for events from outside of the program, so it never counts as a deadlock.
-func gopark(unlockf func(*g, unsafe.Pointer) bool, lock unsafe.Pointer, reason waitReason, traceReason traceBlockReason, traceskip int) {
-	gp := getg()
-	if unlockf(gp, lock) {
-		rt_semacquire_external(&gp.wakeups)
-	}
-}
-
-// goready wakes a goroutine, also if it is only about to block.
-func goready(gp *g, traceskip int) { rt_semrelease(&gp.wakeups) }
-
-func (t *timer) init(f func(arg any, seq uintptr, delta int64), arg any) {
-	t.f = f
-	t.arg = arg
-}
-
-func (t *timer) modify(when, period int64, f func(arg any, seq uintptr, delta int64), arg any, seq uintptr) {
-	t.f = f
-	t.arg = arg
-	rt_timer_modify(t, when, period, seq)
-}
-
-func (t *timer) stop() bool { return t.reset(0, 0) }
-
-type lockRank int
-
-const (
-	lockRankNetpollInit lockRank = iota
-	lockRankPollCache
-	lockRankPollDesc
-)
-
-func lockInit(l *mutex, rank lockRank) {}
 
 const (
 	_EINTR  = 4

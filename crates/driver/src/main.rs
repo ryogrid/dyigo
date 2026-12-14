@@ -482,8 +482,8 @@ fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path)
         compile(&out)?;
         return Ok(out);
     };
-    // FNV-1a with 128 bits; the version stands for the code generator of LLVM.
-    let head = format!("{} {:?}\n", env!("CARGO_PKG_VERSION"), o.opt);
+    // FNV-1a with 128 bits; the version and the number behind it stand for the code generator.
+    let head = format!("{} 2 {:?}\n", env!("CARGO_PKG_VERSION"), o.opt);
     let hash = head.bytes().chain(m.ir.bytes()).fold(0x6c62272e07bb014262b821756295c58du128, |h, b| {
         (h ^ b as u128).wrapping_mul(0x0000000001000000000000000000013b)
     });

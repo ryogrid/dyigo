@@ -4,6 +4,37 @@ import _ "unsafe" // for go:linkname
 
 // The execution tracer is not implemented. Oracle: trace.go, traceruntime.go.
 
+type traceLocker struct{}
+
+func traceAcquire() traceLocker { return traceLocker{} }
+func traceRelease(traceLocker)  {}
+
+func (traceLocker) ok() bool           { return false }
+func (traceLocker) GoSwitch(*g, bool) {}
+
+type traceBlockReason uint8
+
+// For gopark, which does not use them.
+const (
+	traceBlockGeneric traceBlockReason = iota
+	traceBlockForever
+	traceBlockNet
+	traceBlockSelect
+	traceBlockCondWait
+	traceBlockSync
+	traceBlockChanSend
+	traceBlockChanRecv
+	traceBlockGCMarkAssist
+	traceBlockGCSweep
+	traceBlockSystemGoroutine
+	traceBlockPreempted
+	traceBlockDebugCall
+	traceBlockUntilGCEnds
+	traceBlockSleep
+	traceBlockGCWeakToStrongWait
+	traceBlockSynctest
+)
+
 // StartTrace enables tracing for the current process.
 func StartTrace() error { return errorString("the execution tracer is not implemented") }
 

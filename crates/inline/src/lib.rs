@@ -138,7 +138,7 @@ impl Inliner<'_> {
     /// The cost of a function, unless it cannot be inlined.
     fn inlinable(&self, f: FuncId) -> Option<i32> {
         let x = &self.funcs[f as usize];
-        if x.external || x.noinline || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
+        if x.external || x.noinline || x.nosplit || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
             return None;
         }
         let mut c = Cost { i: self, params: x.params.clone(), total: 0, possible: true };
@@ -344,7 +344,7 @@ impl Inliner<'_> {
         let symbol = if *n == 1 { base } else { format!("{base}~{n}") };
         let copy = Func {
             symbol, name, wrapper: x.wrapper, package: to.package.clone(), pos: x.pos, end: x.end, params: vec![], results: vec![], captures: vec![],
-            body: vec![], frame: None, token: None, external: false, unused: false, noinline: x.noinline, c_frame: false, outer: Some(outer), noescape: false,
+            body: vec![], frame: None, token: None, external: false, unused: false, noinline: x.noinline, nosplit: x.nosplit, c_frame: false, outer: Some(outer), noescape: false,
             uintptr_escapes: false, wrapper_of: x.wrapper_of,
         };
         self.funcs.push(copy);
@@ -418,7 +418,8 @@ impl Cost<'_> {
             Stmt::Call { callee, .. } => match callee {
                 Callee::Static(f) => {
                     let symbol = &*self.i.funcs[*f as usize].symbol;
-                    self.possible &= !matches!(symbol, "internal/runtime/sys.GetCallerPC" | "internal/runtime/sys.GetCallerSP" | "runtime.GC");
+                    self.possible &= !matches!(symbol, "internal/runtime/sys.GetCallerPC" | "internal/runtime/sys.GetCallerSP" | "runtime.GC"
+                        | "runtime.entersyscall" | "runtime.entersyscallblock");
                     2 + self.i.calls[*f as usize]
                 }
                 Callee::Value(Expr { kind: ExprKind::Var(v), .. }) if self.params.contains(v) => 1 + PARAM_CALL,

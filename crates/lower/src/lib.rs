@@ -461,6 +461,7 @@ impl Lower<'_> {
         self.p.funcs[id as usize].pos = d.pos;
         self.p.funcs[id as usize].c_frame = self.links.c_frames.contains(&d.pos);
         self.p.funcs[id as usize].noinline |= self.links.noinline.contains(&d.pos);
+        self.p.funcs[id as usize].nosplit = self.links.nosplit.contains(&d.pos);
         self.p.funcs[id as usize].noescape = self.links.noescape.contains(&d.pos);
         self.p.funcs[id as usize].uintptr_escapes = self.links.uintptr_escapes.contains(&d.pos);
         self.p.funcs[id as usize].end = d.body.as_ref().map_or(d.pos, |b| b.end);

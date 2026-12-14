@@ -8,13 +8,13 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2417 | 7 | 10 | 300 |
-| of these `run` (1053) | 1025 | 7 | 1 | 20 |
+| `test/**` all recipes (2734) | 2418 | 6 | 10 | 300 |
+| of these `run` (1053) | 1026 | 6 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
-With other work on the machine, `stack.go` can time out. `chan/goroutines.go` needs 10000 threads.
+With other work on the machine, `stack.go` can time out.
 
 
 ### Tests of the standard library
@@ -33,17 +33,19 @@ are not counted; `tests/expected-std.txt` lists those that pass.
 | `encoding/...`, `hash/...`, `compress/...`, `archive/...`, `image/...`, `mime/...`, `database/sql` | 34 | 999 | 0 |
 | `reflect` | 1 | 220 | 0 |
 | `go/...` | 16 | 375 | 0 |
-| `internal/...` without `coverage` and `fuzz` | 37 | 282 | 0 |
-| Total | 152 | 4985 | 2 |
+| `internal/...` without `coverage` and `fuzz` | 37 | 283 | 0 |
+| `runtime`, the test files listed in `overlay/MANIFEST` | 1 | 153 | 19 |
+| Total | 153 | 5139 | 21 |
 
 Causes of the failures:
 
 - `unique.TestNestedHandle`: temporaries on the stack keep objects alive, since stacks are scanned
   conservatively.
 - `os/signal.TestSignalTrace`: there is no execution tracer.
+- `runtime`: 11 need profiles or the tracer, 4 the rest of the cgo contract (M7), and
+  `TestCgoCallbackX15`, `TestFakeTime`, `TestRuntimePanic` and `TestBadTraceback` are about gc's own means.
 
-Not run: `internal/synctest.TestWaitGroupManyBubbles` has 10000 goroutines at a time, each a
-thread (M5). The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
+The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
 
 ### Speed
 
@@ -218,22 +220,43 @@ Known deviations from gc:
 How it was validated beyond the tests: a temporary check in `Heap::drain` that no object on the heap
 holds an address of a stack, with a collection at every allocation for 1143 tests of `test/`, and with
 `GOGC=1` for the library. It found only wait queues, defer records and padding. It is worth repeating
-after changes of `crates/escape`.
+after changes of `crates/escape`. It was repeated after the merge with the scheduler, whose channels keep
+addresses of elements on stacks in sudogs: 1169 run tests with a collection at every allocation, and goopg with
+`GOGC=10`. It found sudogs, defer records, strings of the arguments of the program and padding only.
 
 ## M5 Scheduler port
 
-Replaces the one kernel thread per goroutine of the prototype by M:N scheduling:
-many goroutines on few threads, switched in user space. Runs in parallel with M4.
+Many goroutines on few threads, switched in user space (see [design/04](design/04-runtime.md)).
 
-- [ ] Stop-the-world and root enumeration interface
-- [ ] Opaque `getg`, context switch, system stack thunks, disassembly test
-- [ ] Reserved stacks with entry checks
-- [ ] G, M, P, run queues, work stealing, sysmon, syscalls
-- [ ] Cooperative preemption
-- [ ] Channels, select, semaphores, timers with per-object locks
-- [ ] netpoll with epoll
-- [ ] Prototype collector on the new scheduler
-- [ ] Runtime scheduler and channel tests
+- [x] Stop-the-world and root enumeration interface
+- [x] `getg` without addresses in TLS, context switch, system stack, disassembly test
+- [x] Reserved stacks with entry checks
+- [x] G, M, P, run queues, work stealing, sysmon, syscalls
+- [x] Cooperative preemption
+- [x] Channels, select, semaphores, timers with per-object locks: the official files
+- [x] netpoll with epoll
+- [x] Prototype collector on the new scheduler
+- [x] Runtime scheduler and channel tests
+
+M5 was closed in a working state; what is left is below. How things work and what was tried is in
+design/04, "State at the end of M5".
+
+Checks of commit 7767ef7: all ratchets, `cargo test --workspace`, and the tests of cgo as before.
+Measured with `tests/bench/mix.go` on a shared machine with 16 processors whose load varied, dyigo / gc:
+chan 40 to 72 / 36 to 65 ms, spawn 77 to 146 / 13 to 20 ms, fib 361 to 542 / 378 to 612 ms, matmul 41 to 57 /
+44 to 77 ms. A million parked goroutines: 4.3 GiB
+resident and 3.9 GiB of page tables (gc: 2.6 GiB), 9.7 s to start them (gc: 1.7 s).
+
+- [ ] Memory of parked goroutines: 8.2 GiB with the page tables, the target was 8 (`rt/src/stack.rs`)
+- [ ] First use of a stack: 20000 goroutines that block take 60 to 110 ms the first time, 15 to 40 ms later
+      (gc: 9 to 14 ms) (`stack.rs`, `free_stacks` in `proc.rs`)
+- [ ] Data races on plain LLVM accesses, R4 (`Emit::load` and `Emit::store` in `crates/emit/src/lib.rs`)
+- [ ] CPU, memory, block and mutex profiles; execution tracer; `faketime` (`overlay/runtime/mprof.go`,
+      `trace.go`). The setters of the block and mutex profiles are accepted without effect
+- [ ] `systemstack` and `mcall` have no `//go:noescape` yet, so closures for them are allocated
+      (`overlay/runtime/rt.go`)
+- [ ] A conservative scan can keep garbage: see the list of causes in design/04
+- [ ] Marking uses one thread (M6)
 
 ## G1 goopg compiles and runs
 
@@ -242,8 +265,9 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 - [x] Modules: `require`, `replace` and `vendor` of `go.mod`, module cache
 - [x] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
 - [x] `cmd/goopg` builds (1:56 min cold; gc 0:42)
-- [ ] `initdb`, start, simple queries; its tests against the binary
 - [ ] Benchmark against gc with profiles: the 22 queries of TPC-H at SF=1 (pgbench is I/O bound)
+- [x] `initdb`, start, queries, recovery after a kill; pgbench
+- [ ] Its tests against the binary
 
 ## M6 GC port
 
@@ -263,7 +287,7 @@ allowed where conservative stacks or LLVM force them, and are listed in design/0
 
 - [ ] Export data, so that packages can be checked and lowered separately (needed by
       the `compile` tool protocol)
-- [ ] Complete cgo contract: `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
+- [ ] Complete cgo contract (the failing tests of `crash_cgo_test.go`): `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
 - [ ] cgo in the standard library (`net`, `os/user`), SWIG
 - [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`
 - [ ] `c-archive`, `c-shared`

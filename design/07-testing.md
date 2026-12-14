@@ -48,6 +48,11 @@ that run the command `go` need that of the oracle: it is taken from `bin` in
 
 Tests in `overlay/` replace original test functions of the same name.
 
+Of package `runtime`, only the test files listed in `overlay/MANIFEST` are used, with the exports in
+`overlay/runtime/export_dyigo_test.go`. `crash_test.go` and others run programs of
+`testdata/testprog*`, which `buildTestProg` in `overlay/runtime/crash_dyigo_test.go` builds with dyigo.
+Tests of the queues of the scheduler are in `crates/rt/src/proc.rs`.
+
 ## Ratchet
 
 `tests/expected-pass.txt` lists tests that must pass. A test in the list that

@@ -219,6 +219,8 @@ impl Test {
             c.args(["-test.v=test2json"]);
         }
         c.current_dir(dir).env("PWD", dir).stdin(Stdio::null());
+        // For tests of the runtime that build programs, see overlay/runtime/crash_dyigo_test.go.
+        c.env("DYIGO", std::env::current_exe().unwrap_or_default());
         // Tests that run the command go expect that of the distribution.
         let bin = crate::goroot().join("bin");
         if bin.is_dir() {

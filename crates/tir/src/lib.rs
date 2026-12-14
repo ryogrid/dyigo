@@ -134,6 +134,8 @@ pub struct Func {
     /// `//go:noinline`, and the outermost functions of the main goroutine, which tracebacks show
     /// as such.
     pub noinline: bool,
+    /// In the runtime: it is no point where the goroutine can be preempted, and does not check the stack.
+    pub nosplit: bool,
     /// Parameters and results form one C struct: the function passes the address of the first
     /// one to C (`//go:cgo_unsafe_args`).
     pub c_frame: bool,

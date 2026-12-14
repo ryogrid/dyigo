@@ -1,11 +1,14 @@
 //! Calls between Go and C (design/05-cgo-abi.md). Oracle: runtime/cgocall.go, the assembly
-//! functions asmcgocall and cgocallback, runtime/cgo/gcc_*.c.
+//! functions asmcgocall and cgocallback, runtime/cgo/gcc_*.c, and needm and dropm of proc.go.
 //!
-//! C functions run on the stack of the goroutine. While they do, its stack pointer and
-//! registers are published, as for a parked goroutine: the collector scans the Go part of the
-//! stack and does not interrupt system calls of C code with signals.
+//! C functions run on the stack of the thread, and their goroutine is in a system call: the
+//! scheduler may take its processor away, and a collection looks at the Go part of its stack.
 
-use crate::sched::{self, getg, Status};
+use crate::asm::*;
+use crate::lock::{futexsleep, futexwakeup, lock, unlock};
+use crate::proc;
+use crate::runtime2::*;
+use std::ptr::{addr_of, addr_of_mut, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering::*};
 
 pub type CFunc = unsafe extern "C" fn(*mut libc::c_void) -> i32;
@@ -18,67 +21,160 @@ pub fn enabled() -> bool {
 }
 /// Called before the initialisation of packages.
 #[no_mangle]
-pub unsafe extern "C" fn rt_cgo_init() {
+pub unsafe extern "C" fn rt_cgo_init(extra_m_in_use: *const AtomicU32) {
+    EXTRA_IN_USE = extra_m_in_use;
     crate::signal::init_cgo();
+    libc::pthread_key_create(addr_of_mut!(KEY), Some(thread_exit));
     READY.store(1, Release);
-    sched::futex_wake(&READY, i32::MAX);
+    futexwakeup(&READY, i32::MAX);
 }
 
-// The collector must see the registers that functions of C save only in their own frames.
-std::arch::global_asm!(
-    ".globl rt_cgocall", ".type rt_cgocall,@function",
-    "rt_cgocall:",
-    "push rbp", "mov rbp, rsp", "push rbx", "push r12", "push r13", "push r14", "push r15", "sub rsp, 8",
-    "mov rdx, rsp", "call {f}",
-    "add rsp, 8", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
-    f = sym cgocall,
-);
-unsafe extern "C" fn cgocall(f: CFunc, arg: *mut libc::c_void, sp: usize) -> i32 {
-    let g = getg();
-    set_status(g, Status::Foreign, sp);
-    let r = f(arg);
-    // Waits for the end of a collection.
-    set_status(g, Status::Running, 0);
+/// Behind rt_cgocall, which has pushed `saved` and noted the registers in the G.
+pub unsafe extern "C" fn cgocall(f: CFunc, arg: *mut libc::c_void, saved: *const Saved) -> i32 {
+    let mp = (*getg()).m;
+    (*mp).ncgo += 1;
+    proc::reentersyscall((*saved).pc, saved as usize, (*saved).rbp);
+    // Not taken before: whoever looks at it must also see that there is a system call.
+    (*mp).incgo = true;
+    let r = rt_asmcgocall(f, arg);
+    (*mp).incgo = false;
+    (*mp).ncgo -= 1;
+    proc::rt_exitsyscall();
     r
 }
-unsafe fn set_status(g: *mut sched::G, s: Status, sp: usize) {
-    sched::lock();
-    (*g).status = s;
-    (*g).sp = sp;
-    sched::unlock();
-}
 
-/// A call from C to Go, for the walk over its stack: C code need not keep frame
-/// pointers. On the stack of `crosscall2`.
+/// A call from C to Go, on the stack of the goroutine, in case a panic leaves it for good.
+#[repr(C)]
 pub struct Callback {
-    /// Published by the call to C that it is part of, or 0.
-    pub sp: usize,
     pub outer: *mut Callback,
+    /// The stack pointer of g0 before the call to C, see rt_cgocallback.
+    g0_sp: usize,
+    ncgo: i32,
+}
+impl Callback {
+    /// Oracle: unwindm.
+    pub unsafe fn unwind(&self) {
+        let mp = (*getg()).m;
+        (*(*mp).g0).sched.sp = self.g0_sp;
+        (*mp).ncgo = self.ncgo - 1;
+        Callback::unlock_thread(mp);
+        (*getg()).callback = self.outer;
+    }
+    unsafe fn unlock_thread(mp: *mut M) {
+        (*mp).locked_int -= 1;
+        if (*mp).locked_int == 0 && (*mp).locked_ext == 0 {
+            proc::rt_lock_thread(false);
+        }
+    }
 }
 
 /// Calls the Go function `f`, which was made by cgo for an exported function.
 #[no_mangle]
 pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i32, _context: usize) {
-    let callback = crate::program().hooks.cgocallback;
-    let g = getg();
-    if g.is_null() {
-        let state = sched::adopt();
-        let mut c = Callback { sp: 0, outer: std::ptr::null_mut() };
-        (*state.0).callback = &raw mut c;
-        callback(f, frame, true);
-        return sched::abandon(state);
+    let foreign = getg().is_null();
+    if foreign {
+        needm();
     }
-    if (*g).status != Status::Foreign {
+    let mp = (*getg()).m;
+    if getg() != (*mp).g0 || !(*mp).isextra && !(*mp).incgo {
         crate::fatal("runtime: call from C to Go outside of a call from Go to C");
     }
-    let sp = (*g).sp;
-    set_status(g, Status::Running, 0);
-    let mut c = Callback { sp, outer: (*g).callback };
-    (*g).callback = &raw mut c;
-    // A panic may leave this frame for good.
-    callback(f, frame, false);
-    (*g).callback = c.outer;
-    set_status(g, Status::Foreign, sp);
+    let (g0, here) = ((*mp).g0, &raw const foreign as usize);
+    if here < (*g0).stack.lo || here >= (*g0).stack.hi {
+        // C code has switched to a stack of its own, whose size is not known.
+        (*g0).stackguard0 = 0;
+    }
+    rt_cgocallback(f, frame, (*mp).isextra && (*mp).ncgo == 0);
+    if foreign {
+        bindm();
+    }
+}
+
+/// The part of cgocallback on the stack of the goroutine. Oracle: cgocallbackg.
+pub unsafe extern "C" fn callbackg(f: CFunc, frame: *mut libc::c_void, foreign: bool) {
+    let gp = getg();
+    let mp = (*gp).m;
+    let saved = ((*gp).syscallpc, (*gp).syscallsp, (*gp).syscallbp, (*gp).syscallregs);
+    // rt_cgocallback has pushed the old one.
+    let g0_sp = *((*(*mp).g0).sched.sp as *const usize);
+    let mut c = Callback { outer: (*gp).callback, g0_sp, ncgo: (*mp).ncgo };
+    (*gp).callback = &raw mut c;
+    let was_in_c = std::mem::replace(&mut (*mp).incgo, false);
+    // The goroutine must not leave the thread, where C code expects the callback to return.
+    (*mp).locked_int += 1;
+    proc::rt_lock_thread(true);
+    proc::rt_exitsyscall();
+    proc::init_random(mp);
+
+    (crate::program().hooks.cgocallback)(f, frame, foreign);
+
+    Callback::unlock_thread(mp);
+    (*gp).callback = c.outer;
+    (*gp).syscallregs = saved.3;
+    proc::reentersyscall(saved.0, saved.1, saved.2);
+    (*mp).incgo = was_in_c;
+}
+
+// ---- threads created by C
+
+/// Ms that are not in use, with their goroutines, linked by `schedlink`.
+static mut EXTRA: *mut M = null_mut();
+static EXTRA_LOCK: Mutex = Mutex::new();
+/// extraMInUse of overlay/runtime.
+static mut EXTRA_IN_USE: *const AtomicU32 = std::ptr::null();
+/// Its value is the M that is bound to a thread.
+static mut KEY: libc::pthread_key_t = 0;
+
+/// Gives the current thread, which the runtime does not know, an M with a goroutine that looks as if
+/// it had called C.
+unsafe fn needm() {
+    let mut mask = std::mem::zeroed();
+    let mut all = std::mem::zeroed();
+    libc::sigfillset(&mut all);
+    libc::pthread_sigmask(libc::SIG_SETMASK, &all, &mut mask);
+    lock(&EXTRA_LOCK);
+    let mut mp = EXTRA;
+    if !mp.is_null() {
+        EXTRA = (*mp).schedlink;
+    }
+    unlock(&EXTRA_LOCK);
+    if mp.is_null() {
+        mp = proc::new_extra_m();
+    }
+    (*mp).schedlink = null_mut();
+    (*mp).sigmask = mask;
+    proc::set_g0_stack(mp);
+    // What is above belongs to C.
+    (*(*mp).g0).sched.sp = 0;
+    setg((*mp).g0);
+    proc::minit(mp);
+    proc::casgstatus((*mp).curg, Gdeadextra, Gsyscall);
+    proc::sched().ngsys.fetch_sub(1, SeqCst);
+    (*EXTRA_IN_USE).fetch_add(1, SeqCst);
+}
+/// Keeps the M for the next callback, until the thread ends. Oracle: cgoBindM.
+unsafe fn bindm() {
+    if libc::pthread_getspecific(*addr_of!(KEY)).is_null() {
+        libc::pthread_setspecific(*addr_of!(KEY), (*getg()).m.cast());
+    }
+}
+/// Oracle: dropm.
+unsafe extern "C" fn thread_exit(mp: *mut libc::c_void) {
+    let mp: *mut M = mp.cast();
+    proc::casgstatus((*mp).curg, Gsyscall, Gdeadextra);
+    proc::sched().ngsys.fetch_add(1, SeqCst);
+    (*EXTRA_IN_USE).fetch_sub(1, SeqCst);
+    let mut mask = std::mem::zeroed();
+    let mut all = std::mem::zeroed();
+    libc::sigfillset(&mut all);
+    libc::pthread_sigmask(libc::SIG_SETMASK, &all, &mut mask);
+    proc::unminit(mp);
+    setg(null_mut());
+    lock(&EXTRA_LOCK);
+    (*mp).schedlink = EXTRA;
+    EXTRA = mp;
+    unlock(&EXTRA_LOCK);
+    libc::pthread_sigmask(libc::SIG_SETMASK, &mask, null_mut());
 }
 
 /// Called first by exported functions, possibly by a constructor of a library. The result is
@@ -86,7 +182,7 @@ pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i
 #[no_mangle]
 pub unsafe extern "C" fn _cgo_wait_runtime_init_done() -> usize {
     while READY.load(Acquire) == 0 {
-        sched::futex_wait(&READY, 0);
+        futexsleep(&READY, 0, -1);
     }
     0
 }

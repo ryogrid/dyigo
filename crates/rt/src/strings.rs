@@ -3,7 +3,7 @@
 use crate::gc::{alloc_raw, round_up_size};
 use crate::iface::rt_small_ints;
 use crate::types::*;
-use crate::{bytes, runtime_error, sched};
+use crate::{bytes, runtime_error, stack};
 use std::ptr::{copy, copy_nonoverlapping, null, null_mut};
 
 /// The size of the buffers in stack frames that generated code passes as `buf`, or null.
@@ -28,8 +28,7 @@ unsafe fn new_string_in(buf: *mut u8, b: &[u8]) -> Str {
 /// The only operand of a concatenation that is not empty: it is the result, unless it is on the
 /// stack and the result, for which there is no buffer, may live longer.
 unsafe fn single(buf: *mut u8, s: Str) -> Str {
-    let g = sched::getg();
-    if buf.is_null() && ((*g).stack_lo..(*g).stack_hi).contains(&(s.ptr as usize)) { new_string(bytes(s)) } else { s }
+    if buf.is_null() && stack::contains(s.ptr as usize) { new_string(bytes(s)) } else { s }
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_concat(buf: *mut u8, a: *const u8, an: i64, b: *const u8, bn: i64) -> Str {

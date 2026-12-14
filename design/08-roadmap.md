@@ -21,8 +21,8 @@ and in what escape analysis puts on stacks, which the collector scans
 conservatively in any case.
 
 A **minimal cgo path** (calling a C function, no callbacks) is
-tried at the end of M3, because it validates D9 early; its cost is small once
-`cgocall` can simply call C on the thread's own stack.
+tried at the end of M3, because it validates D9 early; its cost was small while
+`cgocall` could simply call C on the thread's own stack.
 
 **Priority** (decided after M3): M4 and M5 are merged when they work, even where targets are not
 reached; `TODO.md` says how to resume. Then goopg has to compile and run (modules, crypto,

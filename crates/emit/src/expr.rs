@@ -218,7 +218,7 @@ impl Emit {
                 match self.p.types.ukind(x.ty) {
                     Kind::Slice(_) => self.extract(SLICE, &v, if len { 1 } else { 2 }),
                     Kind::Basic(_) => self.parts(x.ty, &v).1,
-                    Kind::Chan(..) => self.val(&format!("call i64 @rt_chan{}(ptr {})", if len { "len" } else { "cap" }, null(&v))),
+                    Kind::Chan(..) => self.val(&format!("call i64 @\"runtime.chan{}\"(ptr nest null, ptr {})", if len { "len" } else { "cap" }, null(&v))),
                     Kind::Map(..) => self.map_len(null(&v)),
                     k => unreachable!("len of {k:?}"),
                 }

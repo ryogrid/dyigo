@@ -1,6 +1,9 @@
 package runtime
 
-import "unsafe"
+import (
+	"internal/runtime/atomic"
+	"unsafe"
+)
 
 // The interface to crates/rt. These functions follow the C calling convention.
 
@@ -33,6 +36,9 @@ func rt_exit(code int32)
 //go:linkname rt_abort rt_abort
 func rt_abort()
 
+//go:linkname rt_breakpoint rt_breakpoint
+func rt_breakpoint()
+
 //go:linkname rt_write rt_write
 //go:noescape
 func rt_write(fd uintptr, p unsafe.Pointer, n int32) int32
@@ -60,28 +66,68 @@ func rt_itabs() (p unsafe.Pointer, n int)
 //go:linkname rt_typelinks rt_typelinks
 func rt_typelinks() (p unsafe.Pointer, n int)
 
-// Goroutines.
+// The scheduler.
 
-//go:linkname rt_getg rt_getg
-func rt_getg() unsafe.Pointer
+//go:linkname rt_check_layout rt_check_layout
+func rt_check_layout(offsets *uintptr, n int)
 
-//go:linkname rt_setg rt_setg
-func rt_setg(gp unsafe.Pointer)
+//go:linkname rt_rand_ready rt_rand_ready
+func rt_rand_ready()
 
-//go:linkname rt_goid rt_goid
-func rt_goid() uint64
+//go:linkname mcall rt_mcall
+func mcall(fn func(*g))
 
-//go:linkname rt_stack rt_stack
-func rt_stack() (lo, hi uintptr)
+//go:linkname systemstack rt_systemstack
+func systemstack(fn func())
 
-//go:linkname rt_go_system rt_go_system
-func rt_go_system(fn unsafe.Pointer)
+//go:linkname rt_gogo rt_gogo
+func rt_gogo(gp unsafe.Pointer)
 
-// rt_background says that the current goroutine does not keep the program from being
-// deadlocked.
+//go:linkname rt_gopark rt_gopark
+func rt_gopark(unlockf func(*g, unsafe.Pointer) bool, lock unsafe.Pointer, reason waitReason)
+
+//go:linkname rt_goready rt_goready
+func rt_goready(gp *g)
+
+//go:linkname rt_gosched rt_gosched
+func rt_gosched()
+
+//go:linkname rt_run_user rt_run_user
+func rt_run_user(on bool)
+
+//go:linkname rt_schedtrace_init rt_schedtrace_init
+func rt_schedtrace_init(schedtrace, scheddetail *int32)
+
+//go:linkname rt_goroutine_profile rt_goroutine_profile
+func rt_goroutine_profile(pcs *uintptr, depth int, labels *unsafe.Pointer, max int) int
+
+//go:linkname rt_goyield rt_goyield
+func rt_goyield()
+
+//go:linkname rt_casgstatus rt_casgstatus
+func rt_casgstatus(gp *g, oldval, newval uint32)
+
+//go:linkname rt_newproc1 rt_newproc1
+func rt_newproc1(fn *funcval, callergp *g, callerpc uintptr, parked bool, waitreason waitReason) *g
+
+//go:linkname rt_runqput rt_runqput
+func rt_runqput(gp *g, next bool)
+
+//go:linkname rt_wakep rt_wakep
+func rt_wakep()
+
+//go:linkname rt_gdestroy rt_gdestroy
+func rt_gdestroy(gp *g)
+
+// rt_go_system starts a goroutine that does not count as one of the program.
 //
-//go:linkname rt_background rt_background
-func rt_background()
+//go:linkname rt_go_system rt_go_system
+func rt_go_system(fn func())
+
+// rt_helper_park waits until sysmon has something to do for this kind of goroutine.
+//
+//go:linkname rt_helper_park rt_helper_park
+func rt_helper_park(which int, reason waitReason)
 
 //go:linkname rt_goexit rt_goexit
 func rt_goexit()
@@ -95,118 +141,68 @@ func rt_gcount() int
 //go:linkname rt_threads rt_threads
 func rt_threads() int
 
+//go:linkname rt_set_max_threads rt_set_max_threads
+func rt_set_max_threads(n int) int
+
 //go:linkname rt_spin rt_spin
 func rt_spin(n uint32)
 
 //go:linkname rt_usleep rt_usleep
 func rt_usleep(usec uint32)
 
-//go:linkname rt_sleep rt_sleep
-func rt_sleep(ns int64)
+//go:linkname rt_lock_thread rt_lock_thread
+func rt_lock_thread(on bool)
 
-//go:linkname rt_park_forever rt_park_forever
-func rt_park_forever()
-
-//go:linkname rt_proc_pin rt_proc_pin
-func rt_proc_pin() int
-
-//go:linkname rt_proc_unpin rt_proc_unpin
-func rt_proc_unpin()
+//go:linkname rt_start_template_thread rt_start_template_thread
+func rt_start_template_thread()
 
 //go:linkname rt_gomaxprocs rt_gomaxprocs
-func rt_gomaxprocs(n int) int
+func rt_gomaxprocs() int
 
-//go:linkname rt_coro_new rt_coro_new
-func rt_coro_new(c, fn unsafe.Pointer, pc uintptr)
-
-//go:linkname rt_coro_switch rt_coro_switch
-func rt_coro_switch(c unsafe.Pointer) bool
-
-//go:linkname rt_coro_exit rt_coro_exit
-func rt_coro_exit(c unsafe.Pointer)
-
-// Synchronisation.
-
-//go:linkname rt_mutex_lock rt_mutex_lock
-func rt_mutex_lock(key *uint32)
-
-//go:linkname rt_mutex_unlock rt_mutex_unlock
-func rt_mutex_unlock(key *uint32)
-
-//go:linkname rt_semacquire rt_semacquire
-func rt_semacquire(addr *uint32, lifo bool, reason uint32)
-
-// rt_semacquire_external is for events from outside of the program.
+// rt_procresize changes GOMAXPROCS. custom says that the program or its user wants that.
 //
-//go:linkname rt_semacquire_external rt_semacquire_external
-func rt_semacquire_external(addr *uint32)
+//go:linkname rt_procresize rt_procresize
+func rt_procresize(n int, custom bool)
 
-// rt_semacquire_idle is for semaphores that only the current bubble uses.
-//
-//go:linkname rt_semacquire_idle rt_semacquire_idle
-func rt_semacquire_idle(addr *uint32)
+//go:linkname rt_custom_gomaxprocs rt_custom_gomaxprocs
+func rt_custom_gomaxprocs() bool
 
-//go:linkname rt_semrelease rt_semrelease
-func rt_semrelease(addr *uint32)
+//go:linkname rt_can_spin rt_can_spin
+func rt_can_spin() bool
 
-//go:linkname rt_notify_wait rt_notify_wait
-func rt_notify_wait(l unsafe.Pointer, t uint32)
+//go:linkname rt_exitsyscall rt_exitsyscall
+func rt_exitsyscall()
 
-//go:linkname rt_notify_all rt_notify_all
-func rt_notify_all(l unsafe.Pointer)
+//go:linkname rt_before_exec rt_before_exec
+func rt_before_exec()
 
-//go:linkname rt_notify_one rt_notify_one
-func rt_notify_one(l unsafe.Pointer)
+//go:linkname rt_after_exec rt_after_exec
+func rt_after_exec()
 
-// Channels.
+//go:linkname rt_lock rt_lock
+func rt_lock(l *mutex)
 
-//go:linkname rt_makechan rt_makechan
-func rt_makechan(elem *_type, n int) unsafe.Pointer
+//go:linkname rt_unlock rt_unlock
+func rt_unlock(l *mutex)
 
-//go:linkname rt_send rt_send
-//go:noescape
-func rt_send(c, elem unsafe.Pointer)
+//go:linkname rt_preempt_again rt_preempt_again
+func rt_preempt_again()
 
-//go:linkname rt_recv rt_recv
-//go:noescape
-func rt_recv(c, elem unsafe.Pointer) bool
+//go:linkname rt_wake_net_poller rt_wake_net_poller
+func rt_wake_net_poller(when int64)
 
-//go:linkname rt_close rt_close
-func rt_close(c unsafe.Pointer)
-
-//go:linkname rt_chanlen rt_chanlen
-func rt_chanlen(c unsafe.Pointer) int
-
-//go:linkname rt_chancap rt_chancap
-func rt_chancap(c unsafe.Pointer) int
-
-//go:linkname rt_select rt_select
-//go:noescape
-func rt_select(cases unsafe.Pointer, n int, block bool, ok *bool) int
-
-// Timers.
-
-//go:linkname rt_timer_init rt_timer_init
-func rt_timer_init(t *timer, c unsafe.Pointer)
-
-//go:linkname rt_timer_set rt_timer_set
-func rt_timer_set(t *timer, when, period int64) bool
-
-//go:linkname rt_timer_modify rt_timer_modify
-func rt_timer_modify(t *timer, when, period int64, seq uintptr)
-
-//go:linkname rt_timer_due rt_timer_due
-//go:noescape
-func rt_timer_due(t *timer, seq *uintptr, delta *int64) bool
-
-//go:linkname rt_timer_next rt_timer_next
-//go:noescape
-func rt_timer_next(seq *uintptr, delta *int64) *timer
+//go:linkname rt_time_sleep_until rt_time_sleep_until
+func rt_time_sleep_until() int64
 
 // Garbage collection.
 
 //go:linkname rt_gc rt_gc
 func rt_gc()
+
+// rt_gc_force collects if there has been no collection for a long time.
+//
+//go:linkname rt_gc_force rt_gc_force
+func rt_gc_force()
 
 //go:linkname rt_gc_percent rt_gc_percent
 func rt_gc_percent(percent int32) int32
@@ -238,8 +234,14 @@ func rt_finalizers_idle() bool
 
 // Signals.
 
-//go:linkname rt_signal_recv rt_signal_recv
-func rt_signal_recv() uint32
+//go:linkname rt_signal_arrivals rt_signal_arrivals
+func rt_signal_arrivals() uint32
+
+//go:linkname rt_signal_poll rt_signal_poll
+func rt_signal_poll() uint32
+
+//go:linkname rt_signal_wait rt_signal_wait
+func rt_signal_wait(seen uint32)
 
 //go:linkname rt_signal_set rt_signal_set
 func rt_signal_set(sig uint32, action int)
@@ -259,7 +261,7 @@ func rt_signals_block(how int)
 func rt_cgocall(fn, arg unsafe.Pointer) int32
 
 //go:linkname rt_cgo_init rt_cgo_init
-func rt_cgo_init()
+func rt_cgo_init(extraMInUse *atomic.Uint32)
 
 //go:linkname rt_setenv rt_setenv
 func rt_setenv(k, v unsafe.Pointer)
@@ -277,11 +279,11 @@ func rt_object_noscan(p unsafe.Pointer) bool
 //go:linkname rt_panic rt_panic
 func rt_panic(typ, data unsafe.Pointer)
 
+//go:linkname rt_current_panic rt_current_panic
+func rt_current_panic() *_panic
+
 //go:linkname rt_signal_info rt_signal_info
 func rt_signal_info() *signalInfo
-
-//go:linkname rt_lock_thread rt_lock_thread
-func rt_lock_thread(n int32)
 
 //go:linkname rt_callers rt_callers
 //go:noescape
@@ -292,7 +294,7 @@ func rt_pc_frames(pc uintptr) (p *frameInfo, n int)
 
 //go:linkname rt_traceback_init rt_traceback_init
 //go:noescape
-func rt_traceback_init(s *tracebackSettings)
+func rt_traceback_init(s *tracebackSettings, runningPanicDefers *atomic.Uint32)
 
 //go:linkname rt_traceback rt_traceback
 //go:noescape

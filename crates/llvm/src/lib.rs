@@ -9,6 +9,7 @@ use std::sync::Once;
 type Ref = *mut c_void;
 
 extern "C" {
+    fn LLVMParseCommandLineOptions(argc: c_int, argv: *const *const c_char, overview: *const c_char);
     fn LLVMContextCreate() -> Ref;
     fn LLVMContextDispose(c: Ref);
     fn LLVMContextSetDiscardValueNames(c: Ref, discard: c_int);
@@ -53,6 +54,9 @@ fn init() {
         LLVMInitializeX86TargetMC();
         LLVMInitializeX86AsmPrinter();
         LLVMInitializeX86AsmParser();
+        // place-safepoints is for loops only: functions begin with a check of the stack.
+        let options = [c"dyigo".as_ptr(), c"-spp-no-entry".as_ptr()];
+        LLVMParseCommandLineOptions(2, options.as_ptr(), std::ptr::null());
     });
 }
 
@@ -114,7 +118,7 @@ pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: b
         let tm = LLVMCreateTargetMachine(target, triple.as_ptr(), c"x86-64".as_ptr(), c"".as_ptr(), level, 1, 0);
         let tm = Guard::new(tm, LLVMDisposeTargetMachine);
 
-        let passes = if opt == OptLevel::None { c"default<O0>" } else { c"default<O2>" };
+        let passes = if opt == OptLevel::None { c"default<O0>,function(place-safepoints)" } else { c"default<O2>,function(place-safepoints)" };
         let opts = Guard::new(LLVMCreatePassBuilderOptions(), LLVMDisposePassBuilderOptions);
         let err = LLVMRunPasses(module.get(), passes.as_ptr(), tm.get(), opts.get());
         if !err.is_null() {
@@ -129,9 +133,21 @@ pub fn compile(name: &str, ir: &str, opt: OptLevel, out: Option<&Path>, print: b
             if LLVMTargetMachineEmitToFile(tm.get(), module.get(), file.as_ptr(), 1, &mut msg) != 0 {
                 return Err(take_message(msg));
             }
+            hide_split_stack(out).map_err(|e| e.to_string())?;
         }
         Ok(printed)
     }
+}
+
+/// Renames the section that tells linkers about the checks of the stack. They would change the checks
+/// in functions that call C code, which in our case has room enough below the guard.
+fn hide_split_stack(object: &Path) -> std::io::Result<()> {
+    const NAME: &[u8] = b".note.GNU-split-stack\0";
+    let mut data = std::fs::read(object)?;
+    // Names of sections are near the end.
+    let Some(i) = data.windows(NAME.len()).rposition(|w| w == NAME) else { return Ok(()) };
+    data[i + 10] = b'x';
+    std::fs::write(object, data)
 }
 
 #[cfg(test)]

@@ -405,12 +405,15 @@ impl Loader {
                     }
                     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
                     let src = if ext == "syso" { vec![] } else { std::fs::read(&path).map_err(|e| err(&e))? };
-                    if !tags.match_name(&name) || !tags.match_header(&src).map_err(|e| err(&e))? {
+                    // Those of package runtime with the tag cgo run programs that use it.
+                    let wanted = test && rule.only.as_ref().is_some_and(|o| o.contains(&name));
+                    if !tags.match_name(&name) || !wanted && !tags.match_header(&src).map_err(|e| err(&e))? {
                         excluded |= go;
                         continue;
                     }
                     let ours = self.overlay.as_ref().is_some_and(|o| path.starts_with(o));
-                    if !ours && !test && rule.only.as_ref().is_some_and(|o| !o.contains(&name)) {
+                    let listed = |o: &Vec<String>| o.contains(&name) || test && !o.iter().any(|f| f.ends_with("_test.go"));
+                    if !ours && rule.only.as_ref().is_some_and(|o| !listed(o)) {
                         continue;
                     }
                     // An installed distribution has the generated file.

@@ -474,6 +474,11 @@ impl Lower<'_> {
         if let Callee::Method(x, _) = &callee {
             self.check_iface(x); // the method is looked up now
         }
+        if let (Callee::Value(f), false) = (&callee, defer) {
+            // The runtime reports this one as an error of the go statement.
+            let nil = TE::new(Basic::Bool.ty(), ExprKind::IsNil(Box::new(f.clone())));
+            self.push(Stmt::If(nil, vec![Stmt::Go(TE::zero(tt))], vec![]));
+        }
         let c = self.closure(tt, if defer { "deferwrap" } else { "gowrap" }, |l, _| {
             let args = vals.into_iter().map(|v| l.reuse(v)).collect();
             let callee = l.reuse_callee(callee);

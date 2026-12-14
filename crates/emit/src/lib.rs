@@ -16,7 +16,7 @@ pub use units::intrinsic_names;
 
 use dyigo_syntax::{Position, SourceMap};
 use dyigo_tir::*;
-use runtime::ATTRS;
+use runtime::{ATTRS, GC};
 use std::cell::RefCell;
 use dyigo_syntax::hash::{HashMap, HashSet};
 use std::collections::BTreeMap;
@@ -244,10 +244,13 @@ impl Emit {
         // The optimiser takes more than linear time on huge functions, which are
         // initialisers of tables in practice. About half of the text are positions.
         let huge = s.body.len() > 2 << 20;
-        let attrs = if huge { " optnone noinline" } else if f.noinline { " noinline" } else { "" };
+        // The frame of a function that enters a system call is looked at during that.
+        let noinline = f.noinline || s.body.contains("@\"runtime.entersyscall");
+        let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
+        let (attributes, gc) = if f.nosplit { (ATTRS.replace(" \"split-stack\"", ""), "") } else { (ATTRS.to_string(), GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{attrs} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {} {symbol}(ptr nest %ctx{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SUBPROGRAM, s.allocas, s.body
         );
         let (name, linkage_name) = debug_names(f);
@@ -450,6 +453,8 @@ impl Emit {
                 _ => {}
             }
         }
+        // The frames of the callees have slots that are never set, in which earlier calls left pointers.
+        self.emit("call preserve_allcc void @rt_clear_stack()");
         let regs = ["ebx", "r12d", "r13d", "r14d", "r15d"].map(|r| format!("xorl %{r}, %{r}")).join("; ");
         self.emit(&format!("call void asm sideeffect \"{regs}\", \"~{{rbx}},~{{r12}},~{{r13}},~{{r14}},~{{r15}},~{{dirflag}},~{{fpsr}},~{{flags}}\"()"));
     }
