@@ -269,21 +269,21 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 
 ## M6 GC port
 
-**State at the merge into master (2026-12-14, 20:50).** Merged at the user's request before all checks were
-done; they follow, and this paragraph is to be replaced by their results.
+**State of the checks.** Merged as 344b151 on 2026-12-14 before all checks were done, at the user's request. Since then:
 
 | Check | On | Result |
 |---|---|---|
-| Builds, sample programs, `tests/bench/mix.go` | merged tree | runs |
-| 3000 starts of a small program | merged tree | no crash (before `860fdcf` about 1 % crashed: "grew heap, but no adequate free space found") |
+| `test/` | 344b151 | 2422 pass, 2 fail (`issue32477.go`, `issue46725.go`: conservative stacks); ratchet holds |
+| 3000 starts of a small program | 344b151 | no crash (before `860fdcf` about 1 % crashed) |
+| `cargo test --workspace` | 344b151 and the fix of `tests/diff/reflect.go` | passes |
 | 1018 `run` tests with a collection at every allocation, `gccheckmark`, `clobberfree` | branch, `ec0bea1` | all pass |
-| `test/` ratchet | branch, `ec0bea1` | one regression: `rangegen.go` (compile time) |
-| `test/` ratchet, unit tests, library tests, types2 data | merged tree | **not finished** |
-| Loops with GOMAXPROCS 1 to 16 under load | branch | **not finished** |
-| goopg: build, TPC-H results and times | merged tree | **not finished** |
+| Library ratchet, types2 data | branch, `ec0bea1` | no regressions; merged tree not yet |
+| Barrier matrix `tests/gc/run.sh`, 20 lines | branch, `ec0bea1` | 17 pass, `gcstoptheworld=1` on 4 processors over the time limit (slow), 2 not finished. That mode moves almost nothing in 0.05 s, so it shows little |
+| goopg, TPC-H, 22 queries | 344b151 | same results as gc |
 
-Known: the first figures of TPC-H (Q1, Q3, Q6 only, on a loaded machine) were 1.19 of gc's time with M6 against
-0.89 with the collector of M5. Not understood yet.
+Speed is open: with GOGC=100 the elapsed time of TPC-H was 1.44 of gc's (M5: 0.97), the CPU time only some 5 % more, on
+a loaded machine with the two M6 rounds next to each other. To be settled with hardware counters. One run had a higher peak of memory than gc
+(3.1 against 2.3 GB for Q1, Q3, Q6).
 
 
 The allocator and the collector are the oracle's own files, compiled; see [design/04](design/04-runtime.md), "Allocator and

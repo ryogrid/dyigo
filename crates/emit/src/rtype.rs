@@ -97,8 +97,12 @@ impl Emit {
 
     pub(crate) fn flush_rtypes(&mut self) {
         let mut texts = vec![];
-        while let Some(t) = self.rtype_queue.pop() {
-            texts.push((t, self.emit_rtype(t)));
+        // Write barriers in the wrappers can need further descriptors.
+        while !self.rtype_queue.is_empty() {
+            while let Some(t) = self.rtype_queue.pop() {
+                texts.push((t, self.emit_rtype(t)));
+            }
+            self.call_wrappers();
         }
         for (t, text) in &texts {
             // Only now is it known which pointer types exist.

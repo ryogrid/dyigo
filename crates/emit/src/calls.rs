@@ -13,9 +13,10 @@ impl Emit {
     /// wrapper that calls a function with arguments from a frame, and a stub
     /// that is called as a function and puts its arguments in a frame. Frames
     /// are laid out like those of gc without registers (reflect.funcLayout).
-    pub(crate) fn reflect_calls(&mut self) {
-        if self.externals.remove(TABLE).is_none() {
-            return;
+    /// Returns the entries of the table.
+    pub(crate) fn call_wrappers(&mut self) -> Vec<String> {
+        if !self.externals.contains_key(TABLE) {
+            return vec![];
         }
         let mut types: Vec<_> =
             self.rtypes.iter().filter(|(t, _)| matches!(self.p.types.ukind(**t), Kind::Func(_))).map(|(t, s)| (s.clone(), *t)).collect();
@@ -31,6 +32,14 @@ impl Emit {
                 self.make_func_stub(&stub, &sig);
             }
             list.push(format!("{{ptr, ptr, ptr}} {{ptr {desc}, ptr {call}, ptr {stub}}}"));
+        }
+        list
+    }
+    /// Defines the table.
+    pub(crate) fn reflect_calls(&mut self) {
+        let list = self.call_wrappers();
+        if self.externals.remove(TABLE).is_none() {
+            return;
         }
         let n = list.len();
         self.define("@go.calls", "constant ", &format!("[{n} x {{ptr, ptr, ptr}}] [{}]", list.join(", ")));
