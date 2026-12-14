@@ -5,3 +5,6 @@ internal/chacha8rand: noarch
 math: noarch
 hash/crc32: noarch
 internal/runtime/maps: noarch
+
+# dist generates zzipdata.go from this file.
+time/tzdata: string zipdata lib/time/zoneinfo.zip

@@ -112,6 +112,7 @@ fn module() {
 #[test]
 fn overlay_and_extra_packages() {
     let d = Dir::new("overlay", &[
+        ("std/MANIFEST", ""),
         ("std/errors/errors.go", "package errors\n\nimport _ \"dyigo/new\"\n"),
         ("std/errors/join.go", "//go:build ignore\n\npackage errors\n"),
         ("std/errors/wrap.go", "package errors\n"),
@@ -120,7 +121,7 @@ fn overlay_and_extra_packages() {
         ("b.go", "package main\n\nimport (\n\t\"./a\"\n\t\"errors\"\n)\n"),
     ]);
     let mut l = loader();
-    l.overlay = Some(d.0.join("std"));
+    l.set_overlay(&d.0.join("std")).unwrap();
     l.local_prefix = Some("test".into());
     l.extra.insert("test/a".into(), Source::Files(vec![d.0.join("a.go")]));
     let p = l.load_files(&[d.0.join("b.go")]);
@@ -128,4 +129,37 @@ fn overlay_and_extra_packages() {
     assert_eq!(paths(&p), ["test/a", "dyigo/new", "errors", "command-line-arguments"]);
     assert_eq!(p.package("errors").unwrap().file_names, [d.0.join("std/errors/errors.go"), d.0.join("std/errors/wrap.go")]);
     assert_eq!(p.packages[3].imports["./a"], "test/a");
+}
+
+#[test]
+fn test_programs() {
+    let d = Dir::new("test", &[
+        ("go.mod", "module m\n\ngo 1.27\n"),
+        ("a/a.go", "package a\n"),
+        ("a/a_test.go", "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\nfunc Testa() {}\n"),
+        ("a/a_windows_test.go", "package a\n\nfunc TestW() {}\n"),
+        ("a/x_test.go", "package a_test\n\nimport _ \"m/b\"\n\nfunc ExampleB() {\n\t// Output: \\\n}\nfunc ExampleC() {}\n"),
+        ("b/b.go", "package b\n\nimport _ \"m/a\"\n"),
+        ("c/c_test.go", "package c\n\nimport _ \"m/d\"\n"),
+        ("c/c.go", "package c\n"),
+        ("d/d.go", "package d\n\nimport _ \"m/c\"\n"),
+        ("e/e_test.go", "package e\n\nfunc TestE(t int) {}\n"),
+    ]);
+    let mut l = loader();
+    l.set_module(&d.0).unwrap();
+    let args = ["./...", "./a", "std"].map(String::from);
+    let found: Vec<String> = l.packages(&args, &d.0).unwrap().into_iter().map(|p| p.0).collect();
+    assert_eq!(found[..5], ["m/a", "m/b", "m/c", "m/d", "m/e"]);
+    assert!(found.contains(&"errors".into()) && !found.iter().any(|p| p.starts_with("cmd") || p == "builtin"));
+
+    let p = l.load_test("m/a").unwrap().unwrap();
+    assert_eq!(messages(&l, &p), [""; 0]);
+    assert_eq!(paths(&p).into_iter().filter(|p| p.starts_with("m/")).collect::<Vec<_>>(), ["m/a", "m/b", "m/a_test", "m/a.test"]);
+    let a = p.package("m/a").unwrap();
+    assert_eq!(a.file_names.iter().map(|f| f.file_name().unwrap()).collect::<Vec<_>>(), ["a.go", "a_test.go"]);
+    assert!(l.load_test("m/b").unwrap().is_none());
+    let p = l.load_test("m/c").unwrap().unwrap();
+    assert!(messages(&l, &p)[0].ends_with("import cycle not allowed in test: m/c imports m/d imports m/c"));
+    let e = l.load_test("m/e").err().unwrap();
+    assert!(e.ends_with("e_test.go:3:6: wrong signature for TestE, must be: func TestE(t *testing.T)"), "{e}");
 }

@@ -3,7 +3,9 @@
 //! programs that use only the standard library and their own module.
 
 mod overlay;
+mod patterns;
 pub mod tags;
+mod test;
 
 use dyigo_syntax::ast::{ExprId, File};
 use dyigo_syntax::{parse, Error, Pos, SourceMap};
@@ -79,6 +81,8 @@ pub struct Loader {
     /// What `./x` is relative to when imported by files outside a module, like the
     /// flag -D of the oracle's compiler: with "test" it denotes test/x.
     pub local_prefix: Option<String>,
+    /// Packages, variables and the values they get, like the flag -X of the oracle's linker.
+    pub set_strings: Vec<(String, String, String)>,
     /// For `Checker::new`.
     pub source_map: Rc<RefCell<SourceMap>>,
     pub next_id: ExprId,
@@ -99,13 +103,18 @@ struct State {
     done: HashMap<String, bool>,
     /// The chain of imports being followed.
     stack: Vec<String>,
+    /// Packages that are parsed but not yet loaded: those under test.
+    parsed: HashMap<String, Package>,
+    /// Path of the main package of a test program, which imports the packages in `parsed`
+    /// by their paths; otherwise empty.
+    test_main: String,
 }
 
 impl Loader {
     pub fn new(goroot: PathBuf) -> Loader {
         Loader {
             goroot, tags: Tags::default(), overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::new(),
-            local_prefix: None, source_map: Rc::default(), next_id: 0,
+            local_prefix: None, set_strings: vec![], source_map: Rc::default(), next_id: 0,
         }
     }
 
@@ -172,7 +181,15 @@ impl Loader {
 
     /// Loads a package after its imports.
     fn visit(&mut self, f: Found, st: &mut State) -> Result<(), String> {
-        let mut p = self.parse_package(f, &mut st.program)?;
+        let p = match st.parsed.remove(&f.path) {
+            Some(p) => p,
+            None => self.parse_package(f, &mut st.program, None)?,
+        };
+        self.visit_parsed(p, st);
+        Ok(())
+    }
+
+    fn visit_parsed(&mut self, mut p: Package, st: &mut State) {
         st.done.insert(p.path.clone(), false);
         st.stack.push(p.path.clone());
         // In the order of their paths, as go list does.
@@ -194,10 +211,17 @@ impl Loader {
         st.stack.pop();
         st.done.insert(p.path.clone(), true);
         st.program.packages.push(p);
-        Ok(())
     }
 
     fn import(&mut self, path: &str, from: &Package, st: &mut State) -> Result<String, String> {
+        if from.path == st.test_main {
+            if let Some(p) = st.parsed.remove(path) {
+                self.visit_parsed(p, st);
+            }
+            if st.done.contains_key(path) {
+                return Ok(path.into());
+            }
+        }
         let f = self.find(path, Some(from))?;
         let resolved = f.path.clone();
         match st.done.get(&resolved) {
@@ -205,7 +229,8 @@ impl Loader {
             Some(false) => {
                 let start = st.stack.iter().position(|p| *p == resolved).unwrap_or(0);
                 let chain = st.stack[start..].join(" imports ");
-                return Err(format!("import cycle not allowed: {chain} imports {resolved}"));
+                let test = if st.test_main.is_empty() { "" } else { " in test" };
+                return Err(format!("import cycle not allowed{test}: {chain} imports {resolved}"));
             }
             None => self.visit(f, st)?,
         }
@@ -288,7 +313,8 @@ impl Loader {
         Ok(files)
     }
 
-    fn parse_package(&mut self, f: Found, out: &mut Program) -> Result<Package, String> {
+    /// Test files are only read if `tests` is given; those of the package itself become a part of it.
+    fn parse_package(&mut self, f: Found, out: &mut Program, tests: Option<&mut test::Tests>) -> Result<Package, String> {
         let mut p = Package {
             path: f.path, dir: PathBuf::new(), name: String::new(), files: vec![], file_names: vec![], asm_files: vec![],
             go_version: f.go_version, in_std: f.in_std, imports: BTreeMap::new(),
@@ -309,12 +335,12 @@ impl Loader {
                 if rule.noarch {
                     tags.set("amd64", false);
                 }
-                let mut over = overlay::Declared::default();
-                let mut originals = vec![];
+                // The package, its own test files, and its external tests.
+                let mut parts: [Part; 3] = Default::default();
                 let mut first: Option<(String, String)> = None;
                 for (name, path) in self.list(&dir)? {
-                    let go = name.ends_with(".go") && !name.ends_with("_test.go");
-                    if !(go || name.ends_with(".s")) || name.starts_with(['_', '.']) {
+                    let (go, test) = (name.ends_with(".go"), name.ends_with("_test.go"));
+                    if !(go || name.ends_with(".s")) || name.starts_with(['_', '.']) || test && tests.is_none() {
                         continue;
                     }
                     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -324,40 +350,59 @@ impl Loader {
                         continue;
                     }
                     let ours = self.overlay.as_ref().is_some_and(|o| path.starts_with(o));
-                    if !ours && rule.only.as_ref().is_some_and(|o| !o.contains(&name)) {
+                    if !ours && !test && rule.only.as_ref().is_some_and(|o| !o.contains(&name)) {
                         continue;
                     }
                     if !go {
                         p.asm_files.push(path);
                         continue;
                     }
-                    let file = self.parse(&path, &src, out);
+                    let mut file = self.parse(&path, &src, out);
                     let uses_cgo = !self.tags.contains("cgo") && file.imports.iter().any(|i| i.path == "C");
                     if uses_cgo || file.package.name == "documentation" {
                         excluded = true;
                         continue;
                     }
-                    let (a, file1) = first.get_or_insert_with(|| (file.package.name.clone(), name.clone()));
-                    let b = &file.package.name;
+                    let b = file.package.name.as_str();
+                    let external = test && b.ends_with("_test") && first.as_ref().is_none_or(|(a, _)| a != b);
+                    let b = if external { &b[..b.len() - "_test".len()] } else { b };
+                    let (a, file1) = first.get_or_insert_with(|| (b.into(), name.clone()));
                     if !a.is_empty() && !b.is_empty() && a != b {
                         return Err(format!("found packages {a} ({file1}) and {b} ({name}) in {}", dir.display()));
                     }
+                    for (_, var, value) in self.set_strings.iter().filter(|s| s.0 == p.path) {
+                        test::set_string(&mut file, var, value.as_bytes(), &mut self.next_id);
+                    }
+                    let part = &mut parts[usize::from(test) + usize::from(external)];
                     if ours {
-                        over.add(&file);
-                        self.add_file(&mut p, path, file);
+                        part.over.add(&file);
+                        part.ours.push((path, file, src));
                     } else {
-                        originals.push((path, file));
+                        part.originals.push((path, file, src));
                     }
                 }
-                for (path, mut file) in originals {
-                    over.remove_from(&mut file);
-                    self.add_file(&mut p, path, file);
-                }
-                if p.files.is_empty() {
-                    let what = if excluded { "build constraints exclude all Go files in" } else { "no Go files in" };
-                    return Err(format!("{what} {}", dir.display()));
+                if let Some((name, value)) = &rule.string {
+                    let value = std::fs::read(self.goroot.join(value)).map_err(|e| format!("{value}: {e}"))?;
+                    let path = dir.join(format!("z{name}.go"));
+                    let src = format!("package {}\n\nconst {name} = \"\"\n", first.as_ref().map_or("", |f| &f.0)).into_bytes();
+                    let mut file = self.parse(&path, &src, out);
+                    test::set_string(&mut file, name, &value, &mut self.next_id);
+                    parts[0].ours.push((path, file, src));
                 }
                 p.dir = dir;
+                let [files, own_tests, external_tests] = parts.map(Part::files);
+                for (path, file, _) in files {
+                    self.add_file(&mut p, path, file);
+                }
+                let none = p.files.is_empty();
+                match tests {
+                    Some(t) if !own_tests.is_empty() || !external_tests.is_empty() => self.add_tests(&mut p, [own_tests, external_tests], t)?,
+                    _ if none => {
+                        let what = if excluded { "build constraints exclude all Go files in" } else { "no Go files in" };
+                        return Err(format!("{what} {}", p.dir.display()));
+                    }
+                    _ => {}
+                }
             }
         }
         Ok(p)
@@ -377,6 +422,25 @@ impl Loader {
         let (file, errors) = parse(src, base, &mut self.next_id);
         out.syntax_errors.extend(errors);
         file
+    }
+}
+
+/// Some of the files of a package, with their sources.
+#[derive(Default)]
+struct Part {
+    over: overlay::Declared,
+    ours: Vec<(PathBuf, File, Vec<u8>)>,
+    originals: Vec<(PathBuf, File, Vec<u8>)>,
+}
+
+impl Part {
+    /// The files with the overlay applied.
+    fn files(mut self) -> Vec<(PathBuf, File, Vec<u8>)> {
+        for (_, file, _) in &mut self.originals {
+            self.over.remove_from(file);
+        }
+        self.ours.append(&mut self.originals);
+        self.ours
     }
 }
 
