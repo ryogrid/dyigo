@@ -1,0 +1,7 @@
+exit 2
+end
+fatal error: all goroutines are asleep - deadlock!
+
+goroutine 1 [chan receive]:
+main.main()
+	/home/ryo/work/diygo-wt/hang/tests/diff/timerreset.go:16 +0x11a
