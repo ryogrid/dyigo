@@ -12,7 +12,7 @@ mod runtime;
 mod stmt;
 mod units;
 
-pub use units::intrinsic_names;
+pub use units::{intrinsic_names, Modules};
 
 use dyigo_syntax::{Position, SourceMap};
 use dyigo_tir::*;
@@ -108,7 +108,7 @@ pub struct Module {
 
 /// Generates the modules of a whole program, including the C `main`.
 /// `level` is that of x86-64, or `ZEN3`.
-pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8) -> Vec<Module> {
+pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8) -> Modules {
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
@@ -151,8 +151,9 @@ impl Emit {
                 wrapper: f.wrapper, ..Func::default()
             })
             .collect();
-        for (i, f) in funcs.iter().enumerate().filter(|f| !f.1.unused) {
-            self.func(i as FuncId, f);
+        // Each is freed when it is done.
+        for (i, f) in funcs.into_iter().enumerate().filter(|f| !f.1.unused) {
+            self.func(i as FuncId, &f);
         }
         self.flush_rtypes();
         self.reflect_calls();
