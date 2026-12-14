@@ -19,18 +19,25 @@ fn null_for(ll: &str, v: &str) -> String {
     if ll == "ptr" { null(v).into() } else { v.into() }
 }
 
-/// All variables in an expression.
-fn variables(e: &Expr, out: &mut HashSet<VarId>) {
-    if let ExprKind::Var(v) = e.kind {
-        out.insert(v);
-    }
-    e.children(&mut |x| variables(x, out));
-}
-
 impl Emit {
     pub(crate) fn stmts(&mut self, v: &[Stmt]) {
         for s in v {
+            for v in self.f.ranges.begin.remove(&(s as *const Stmt)).unwrap_or_default() {
+                self.lifetime("start", v);
+            }
             self.stmt(s);
+            for v in self.f.ranges.end.remove(&(s as *const Stmt)).unwrap_or_default() {
+                if !self.f.terminated {
+                    self.lifetime("end", v);
+                }
+            }
+        }
+    }
+
+    fn lifetime(&mut self, what: &str, v: VarId) {
+        if let crate::Loc::Stack { ptr, .. } = self.loc(v) {
+            let size = self.p.types.size_align(self.p.vars[v as usize].ty).0;
+            self.emit(&format!("call void @llvm.lifetime.{what}.p0(i64 {size}, ptr {ptr})"));
         }
     }
 
@@ -104,7 +111,7 @@ impl Emit {
         args.iter().chain(match callee {
             Callee::Value(e) | Callee::Known(_, e) | Callee::Method(e, _) => Some(e),
             Callee::Static(_) => None,
-        }).for_each(|e| variables(e, &mut used));
+        }).for_each(|e| crate::lifetime::variables(e, &mut |v| used.extend([v])));
         let mut out = vec![];
         for (d, t) in dsts.iter().zip(&results) {
             let direct = d.filter(|v| {

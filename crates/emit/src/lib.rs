@@ -7,6 +7,7 @@ mod calls;
 mod combine;
 mod data;
 mod expr;
+mod lifetime;
 mod liveness;
 mod rtype;
 mod runtime;
@@ -72,6 +73,8 @@ struct FuncState {
     frame_size: u64,
     /// Temporary values of the current statement, if it has no others in it, and their sizes.
     temps: Option<Vec<(u64, String)>>,
+    /// Where large variables are in use.
+    ranges: lifetime::Ranges,
     /// Variables that never change and are not nil.
     not_nil: HashSet<VarId>,
     /// The number of caches for itabs.
@@ -284,6 +287,14 @@ impl Emit {
         }
 
         self.f.dead = liveness::dead_variables(&self.p, f, &self.p.collecting);
+        if self.f.dead.is_none() && f.frame.is_none() {
+            let wanted = |v: VarId| {
+                let x = &self.p.vars[v as usize];
+                x.owner == id && !x.by_ref() && !x.captured && !x.heap && self.big(x.ty) && !self.huge(x.ty) && !f.params.contains(&v) && !f.results.contains(&v)
+            };
+            let ranges = lifetime::ranges(&f.body, &wanted);
+            self.f.ranges = ranges;
+        }
         self.load_captures(&f.captures);
         if f.c_frame {
             self.c_frame(&f.params, &f.results);
