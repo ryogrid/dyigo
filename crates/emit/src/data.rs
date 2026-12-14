@@ -35,6 +35,7 @@ impl Emit {
             }
             Data::Addr(g) if self.p.types.size_align(globals[*g as usize].ty).0 == 0 => "@rt_zerobase".into(),
             Data::Addr(g) => global_name(&globals[*g as usize]),
+            Data::Part(g, off) => format!("getelementptr (i8, ptr {}, i64 {off})", global_name(&globals[*g as usize])),
             Data::Func(f) => self.static_closure(*f),
             Data::Slice(g, n) => format!("{{ptr {}, i64 {n}, i64 {n}}}", global_name(&globals[*g as usize])),
             Data::Iface(ty, word) => {

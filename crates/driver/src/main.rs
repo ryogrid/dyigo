@@ -204,7 +204,8 @@ fn loader(o: &Options) -> Loader {
         l.cgo = Some(cgo::Cgo { tool, work });
     }
     l.extra.extend(o.extra.iter().cloned());
-    if let Some(d) = o.dir.as_deref().or(o.test.as_ref().map(|_| Path::new("."))) {
+    {
+        let d = o.dir.as_deref().unwrap_or(Path::new("."));
         let d = d.canonicalize().unwrap_or_else(|e| fail(e));
         if let Some(m) = d.ancestors().find(|m| m.join("go.mod").exists()) {
             l.set_module(m).unwrap_or_else(|e| fail(e));
@@ -251,6 +252,12 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     }
     let map = l.source_map.clone();
     let mut errs = std::mem::take(&mut program.syntax_errors);
+    // Without the package itself there is nothing to check.
+    let missing: Vec<_> = program.import_errors.iter().filter(|e| e.pos == 0).cloned().collect();
+    if !missing.is_empty() {
+        errs.extend(missing);
+        report(&map.borrow(), errs);
+    }
     for f in program.packages.iter().filter(|p| !p.in_std).flat_map(|p| &p.files) {
         errs.extend(dyigo_syntax::branches::check_branches(f, &map.borrow()));
         errs.extend(dyigo_gccheck::directives(f, &map.borrow()));
@@ -263,7 +270,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     let mut out = vec![];
     let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
     // Errors found by the parser end the compilation after the type checker.
-    let builds = program.packages.iter_mut().filter_map(|p| p.cgo.take()).collect();
+    let builds: Vec<_> = program.packages.iter_mut().filter_map(|p| p.cgo.take()).collect();
     let (clean, count) = (errs.is_empty(), program.packages.len());
     for (i, p) in program.packages.into_iter().enumerate() {
         c.conf.go_version = p.go_version.clone();
@@ -308,6 +315,9 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
             };
         }
         errs.push(Error { pos: e.pos, msg });
+    }
+    if !builds.is_empty() {
+        errs.iter_mut().for_each(|e| e.msg = cgo::readable(&e.msg));
     }
     if !errs.is_empty() {
         report(&map.borrow(), errs);

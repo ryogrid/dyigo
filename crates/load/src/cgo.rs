@@ -526,6 +526,30 @@ impl Cgo {
     }
 }
 
+/// A message about generated code in terms of the source: "C.int" instead of "_Ctype_int".
+pub fn readable(msg: &str) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::new();
+    let mut rest = msg;
+    while let Some(i) = rest.find("_C") {
+        let (before, name) = rest.split_at(i);
+        out += before;
+        let kind = name[2..].strip_prefix('2').unwrap_or(&name[2..]);
+        let end = ["type_", "func_", "var_", "macro_"].iter().find_map(|k| kind.strip_prefix(k)).filter(|n| n.starts_with(word));
+        rest = match end {
+            Some(n) if !out.ends_with(word) => {
+                out += "C.";
+                n
+            }
+            _ => {
+                out += "_C";
+                &name[2..]
+            }
+        };
+    }
+    out + rest
+}
+
 fn env_text(key: &str, default: &str) -> String {
     std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.into())
 }
@@ -583,6 +607,11 @@ mod tests {
         for f in ["-Wl,-D@X", "-l@foo", "-l -foo", "-Wl,--as-needed,@foo", "-Wl,--push-state,@foo", "-T x", "@x", "-Wl,-rpath,@x", "-library x"] {
             assert!(check_flags("LDFLAGS", "test", &strings(&f.split(' ').collect::<Vec<_>>())).is_err(), "{f}");
         }
+    }
+
+    #[test]
+    fn messages() {
+        assert_eq!(readable("x (_Ctype_int) _C2func_f *_Cvar_x a_Ctype_b _Cfunc_ _Cx"), "x (C.int) C.f *C.x a_Ctype_b _Cfunc_ _Cx");
     }
 
     #[test]

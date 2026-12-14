@@ -109,6 +109,8 @@ pub enum Data {
     Str(Vec<u8>),
     /// Address of a global.
     Addr(GlobalId),
+    /// Address of a part of a global, by its offset.
+    Part(GlobalId, u64),
     /// A func value without captures.
     Func(FuncId),
     /// Pointer to a backing array and length.
