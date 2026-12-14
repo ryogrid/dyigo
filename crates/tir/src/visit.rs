@@ -83,6 +83,10 @@ macro_rules! walkers {
                         elems.$iter().for_each(&mut *f);
                         spread.$iter().for_each(f);
                     }
+                    Stmt::Extend { slice, by, .. } => {
+                        f(slice);
+                        f(by);
+                    }
                     Stmt::Copy { to, from, .. } => {
                         f(to);
                         f(from);
@@ -137,7 +141,7 @@ impl Stmt {
                 f(*chosen);
                 f(*ok);
             }
-            Stmt::MakeSlice { dst, .. } | Stmt::MakeMap { dst, .. } | Stmt::MakeChan { dst, .. } | Stmt::Append { dst, .. } | Stmt::MapSlot { dst, .. } => f(*dst),
+            Stmt::MakeSlice { dst, .. } | Stmt::MakeMap { dst, .. } | Stmt::MakeChan { dst, .. } | Stmt::Append { dst, .. } | Stmt::MapSlot { dst, .. } | Stmt::Extend { dst, .. } => f(*dst),
             Stmt::MapIterInit { it, .. } => f(*it),
             Stmt::MapIterNext { more, key, value, .. } => {
                 f(*more);
@@ -163,7 +167,7 @@ impl Stmt {
                 f(chosen);
                 f(ok);
             }
-            Stmt::MakeSlice { dst, .. } | Stmt::MakeMap { dst, .. } | Stmt::MakeChan { dst, .. } | Stmt::Append { dst, .. } | Stmt::MapSlot { dst, .. } => f(dst),
+            Stmt::MakeSlice { dst, .. } | Stmt::MakeMap { dst, .. } | Stmt::MakeChan { dst, .. } | Stmt::Append { dst, .. } | Stmt::MapSlot { dst, .. } | Stmt::Extend { dst, .. } => f(dst),
             Stmt::MapIterInit { it, .. } => f(it),
             Stmt::MapIterNext { it, more, key, value } => {
                 f(it);

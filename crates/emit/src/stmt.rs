@@ -343,6 +343,7 @@ impl Emit {
                 }
             }
             Stmt::Append { dst, slice, elems, spread, mem } => self.append(*dst, slice, elems, spread.as_ref(), *mem),
+            Stmt::Extend { dst, slice, by } => self.extend_slice(*dst, slice, by),
             Stmt::KeepAlive(v) => {
                 for x in v {
                     let v = self.expr(x);
@@ -585,6 +586,40 @@ impl Emit {
             self.store(el, v, &a);
         }
         let cap = self.val(&format!("load i64, ptr {cap_slot}"));
+        let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
+        self.set_dst(Some(dst), &v);
+    }
+
+    fn extend_slice(&mut self, dst: VarId, slice: &Expr, by: &Expr) {
+        let t = slice.ty;
+        let s = self.expr(slice);
+        let n = self.int(by);
+        let el = self.p.types.elem(t);
+        let (size, rt) = (self.p.types.size_align(el).0, self.rtype(el));
+        let (bad, good) = (self.new_label("bad"), self.new_label("good"));
+        let c = self.val(&format!("icmp slt i64 {n}, 0"));
+        self.cond_br(&c, &bad, &good);
+        self.label(&bad);
+        let out = self.alloca(t);
+        self.emit(&format!("call void @rt_makeslice(ptr {out}, ptr {rt}, i64 {n}, i64 {n})"));
+        self.term("unreachable"); // it has panicked
+        self.label(&good);
+        let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
+        let need = self.val(&format!("add i64 {len}, {n}"));
+        let c = self.val(&format!("icmp ugt i64 {need}, {cap}"));
+        let (grow, ok) = (self.new_label("grow"), self.new_label("ok"));
+        let from = self.f.block.clone();
+        self.cond_br(&c, &grow, &ok);
+        self.label(&grow);
+        let new = self.val(&format!("call {{ptr, i64}} @rt_growslice(ptr {base}, i64 {len}, i64 {cap}, ptr {rt}, i64 {n})"));
+        let (p1, c1) = (self.extract("{ptr, i64}", &new, 0), self.extract("{ptr, i64}", &new, 1));
+        self.label(&ok);
+        let p = self.val(&format!("phi ptr [{base}, %{from}], [{p1}, %{grow}]"));
+        let cap = self.val(&format!("phi i64 [{cap}, %{from}], [{c1}, %{grow}]"));
+        let off = self.val(&format!("mul i64 {len}, {size}"));
+        let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
+        let bytes = self.val(&format!("mul i64 {n}, {size}"));
+        self.emit(&format!("call void @llvm.memset.p0.i64(ptr {to}, i8 0, i64 {bytes}, i1 false)"));
         let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
         self.set_dst(Some(dst), &v);
     }

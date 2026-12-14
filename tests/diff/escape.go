@@ -230,6 +230,13 @@ func slices(n int) {
 	u := make([]int, 2, 4)
 	u = append(u, 1)
 	fmt.Println(len(s), t, cap(u), u)
+	s = append(s[:2], make([]int, n)...)
+	s = append(s, make([]int, 5*n)...)
+	fmt.Println(s, append([]int(nil), make([]int, 0)...) == nil)
+	func() {
+		defer func() { fmt.Println(recover()) }()
+		s = append(s, make([]int, -n)...)
+	}()
 	defer func() { fmt.Println(recover()) }()
 	_ = make([]int, n, n-1)
 }

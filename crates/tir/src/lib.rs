@@ -330,6 +330,8 @@ pub enum Stmt {
     Clear(Expr),
     /// Appends elements, or all elements of a slice or string. `mem` is for the first array.
     Append { dst: VarId, slice: Expr, elems: Vec<Expr>, spread: Option<Expr>, mem: Storage },
+    /// Appends zero values: append(s, make([]T, n)...)
+    Extend { dst: VarId, slice: Expr, by: Expr },
     Copy { dst: Option<VarId>, to: Expr, from: Expr },
     /// Iterator state in `it` (type `Types::map_iter`).
     MapIterInit { it: VarId, map: Expr },

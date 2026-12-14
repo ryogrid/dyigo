@@ -32,6 +32,7 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>) {
     let mut heap = vec![];
     {
         let mut a = Analysis {
+            unique: funcs.iter().position(|f| f.symbol == "unique.Make[string]").map(|i| i as FuncId),
             p, funcs: &mut funcs, done: vec![], leaks: vec![], g: Graph::new(), vars: HashMap::new(), assigned: HashMap::new(), constants: HashMap::new(),
             sites: vec![], log, func: 0, depth: 1, looping: vec![],
         };
@@ -91,14 +92,16 @@ struct Analysis<'a> {
     /// For each function and parameter.
     leaks: Vec<Vec<Leaks>>,
 
+    unique: Option<FuncId>,
+
     // State of a batch.
     g: Graph,
     vars: HashMap<VarId, VarInfo>,
     /// What is assigned to variables of func types, if all of it is functions and other
     /// variables. Oracle: ir.ReassignOracle.
     assigned: HashMap<VarId, Option<Vec<Source>>>,
-    /// Integer variables with a constant value.
-    constants: HashMap<VarId, i64>,
+    /// Variables that always have the same constant value.
+    constants: HashMap<VarId, Expr>,
     /// Locations of the allocations, by function and `Storage::Site`.
     sites: Vec<(FuncId, Vec<LocId>)>,
 
@@ -131,8 +134,8 @@ fn share(e: &mut Expr, types: &Types) {
     }
 }
 
-/// Numbers the allocations of a function.
-fn number(body: &mut [Stmt], types: &Types) -> u32 {
+/// Numbers the allocations of a function. `unique` is unique.Make for strings.
+fn number(body: &mut [Stmt], types: &Types, unique: Option<FuncId>) -> u32 {
     fn expr(e: &mut Expr, n: &mut u32, types: &Types) {
         use ExprKind::*;
         if matches!(e.kind, Closure(_) | Concat(_) | Convert(_) | ToIface(_) | New(_) | SliceLit(..)) && e.mem != Storage::Shared {
@@ -152,6 +155,12 @@ fn number(body: &mut [Stmt], types: &Types) -> u32 {
     }
     let mut n = 0;
     walk_mut(body, &mut |s| {
+        if let Stmt::Call { callee: Callee::Static(f), args, .. } = s {
+            // It makes copies of strings itself (ssa/_gen/generic.rules).
+            if Some(*f) == unique {
+                args.iter_mut().for_each(|x| share(x, types));
+            }
+        }
         if let Stmt::MapGet { key, .. } | Stmt::MapDelete { key, .. } = s {
             share(key, types);
         }
@@ -174,7 +183,7 @@ impl Analysis<'_> {
         let mut bodies = vec![];
         for f in list {
             let mut body = std::mem::take(&mut self.funcs[*f as usize].body);
-            let n = number(&mut body, &self.p.types);
+            let n = number(&mut body, &self.p.types, self.unique);
             self.sites.push((*f, vec![BLANK; n as usize]));
             self.find_assigned(&body);
             bodies.push(body);
@@ -227,21 +236,29 @@ impl Analysis<'_> {
                     _ => Storage::Stack,
                 };
             };
-            fn expr(e: &mut Expr, types: &Types, set: &dyn Fn(&mut Storage, bool)) {
+            fn expr(e: &mut Expr, types: &Types, constants: &HashMap<VarId, Expr>, set: &dyn Fn(&mut Storage, bool)) {
                 let to_bytes = matches!(&e.kind, ExprKind::Convert(x) if types.is_string(x.ty) && is_bytes(types, e.ty));
                 set(&mut e.mem, to_bytes);
-                e.children_mut(&mut |x| expr(x, types, set));
+                if let ExprKind::ToIface(x) = &mut e.kind {
+                    // Constants need no memory of their own in interfaces.
+                    if let ExprKind::Var(v) = x.kind {
+                        if let Some(c) = constants.get(&v) {
+                            x.kind = c.kind.clone();
+                        }
+                    }
+                }
+                e.children_mut(&mut |x| expr(x, types, constants, set));
             }
             walk_mut(&mut bodies[i], &mut |s| {
                 if let Some(m) = s.mem_mut() {
                     set(m, false);
                 }
                 if let Stmt::MakeSlice { cap, mem: Storage::Stack, .. } = s {
-                    if let Some(n) = constant(cap, &self.constants, self.p) {
+                    if let Some(n) = constant(cap, &self.constants) {
                         *cap = Expr::int(cap.ty, n);
                     }
                 }
-                s.exprs_mut(&mut |e| expr(e, &self.p.types, &set));
+                s.exprs_mut(&mut |e| expr(e, &self.p.types, &self.constants, &set));
             });
             self.leaks[*f as usize] = self.funcs[*f as usize].params.iter().map(|v| {
                 let mut l = g.locs[self.vars[v].loc as usize].leaks;
@@ -357,9 +374,14 @@ impl Analysis<'_> {
                     }
                 }),
             };
-            if let (ExprKind::Int(i), Stmt::Declare(..)) = (&e.kind, s) {
-                if let Ok(i) = i64::try_from(i) {
-                    self.constants.insert(v, i);
+            let x = &p.vars[v as usize];
+            if matches!(s, Stmt::Declare(..)) && !x.reassigned && !x.addr_taken {
+                let value = match &e.kind {
+                    ExprKind::Var(u) => self.constants.get(u).cloned(),
+                    _ => e.is_const().then(|| e.clone()),
+                };
+                if let Some(c) = value {
+                    self.constants.insert(v, c);
                 }
             }
             if is_func(v) {
@@ -547,16 +569,14 @@ impl Analysis<'_> {
                 self.expr(k, map);
             }
             Stmt::Clear(x) => self.expr(Hole::to(MUTATOR), x),
+            Stmt::Extend { dst, slice, by } => {
+                let k = self.dst(&Some(*dst));
+                self.appendee(k, slice);
+                self.discard(by);
+            }
             Stmt::Append { dst, slice, elems, spread, mem } => {
                 let k = self.dst(&Some(*dst));
-                let pointers = self.p.types.has_pointers(self.p.types.elem(slice.ty));
-                // The array may be used further, or its elements copied to a new one.
-                let mut to = vec![k, Hole::to(MUTATOR)];
-                if pointers {
-                    to.push(Hole::to(HEAP).deref());
-                }
-                let to = self.tee(&to);
-                self.expr(to, slice);
+                let pointers = self.appendee(k, slice);
                 elems.iter().for_each(|e| self.expr(Hole::to(HEAP), e));
                 if let Some(x) = spread {
                     let k = if pointers { Hole::to(HEAP).deref() } else { Hole::to(BLANK) };
@@ -578,6 +598,19 @@ impl Analysis<'_> {
                 s.blocks(&mut |b| self.stmts(b));
             }
         }
+    }
+
+    /// A slice that something is appended to. Returns whether its elements have pointers.
+    fn appendee(&mut self, k: Hole, slice: &Expr) -> bool {
+        let pointers = self.p.types.has_pointers(self.p.types.elem(slice.ty));
+        // The array may be used further, or its elements copied to a new one.
+        let mut to = vec![k, Hole::to(MUTATOR)];
+        if pointers {
+            to.push(Hole::to(HEAP).deref());
+        }
+        let to = self.tee(&to);
+        self.expr(to, slice);
+        pointers
     }
 
     fn call(&mut self, dsts: &[Option<VarId>], callee: &Callee, args: &[Expr], link: Link) {
@@ -664,7 +697,7 @@ impl Analysis<'_> {
     }
     /// The value of an integer expression, also if a variable holds it that never changes.
     fn constant(&self, e: &Expr) -> Option<i64> {
-        constant(e, &self.constants, self.p)
+        constant(e, &self.constants)
     }
 
     /// A hole that flows to all of `ks`.
@@ -845,10 +878,10 @@ impl Analysis<'_> {
     }
 }
 
-fn constant(e: &Expr, constants: &HashMap<VarId, i64>, p: &Program) -> Option<i64> {
+fn constant(e: &Expr, constants: &HashMap<VarId, Expr>) -> Option<i64> {
     match &e.kind {
         ExprKind::Int(i) => i64::try_from(i).ok(),
-        ExprKind::Var(v) if !p.vars[*v as usize].reassigned && !p.vars[*v as usize].addr_taken => constants.get(v).copied(),
+        ExprKind::Var(v) => constant(constants.get(v)?, constants),
         _ => None,
     }
 }

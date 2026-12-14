@@ -22,6 +22,16 @@ impl Lower<'_> {
         match b {
             B::Append if spread => {
                 let slice = self.expr_as(&args[0], rt.unwrap());
+                if let A::Call { fun, args: make, .. } = &unparen(&args[1]).kind {
+                    // Oracle: extendSlice in cmd/compile/internal/walk/assign.go.
+                    if make.len() == 2 && self.builtin_of(fun) == Some(B::Make) {
+                        let slice = self.temp(slice);
+                        let by = self.size_arg(&make[1]);
+                        let dst = self.dst(slice.ty);
+                        self.push(Stmt::Extend { dst, slice, by });
+                        return Some(self.var(dst));
+                    }
+                }
                 let from = self.expr(&args[1]);
                 let from = self.convert_nil(from, rt.unwrap());
                 return Some(self.append(slice, vec![], Some(from)));
