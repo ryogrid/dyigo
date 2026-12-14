@@ -1,4 +1,4 @@
 /target
-*.ll
+/*.ll
 *.o
 /tmp
