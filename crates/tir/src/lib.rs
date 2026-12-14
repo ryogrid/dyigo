@@ -382,6 +382,20 @@ impl Expr {
         use ExprKind::*;
         matches!(self.kind, Zero | Bool(_) | Int(_) | Float(_) | Complex(..) | Str(_) | Func(_))
     }
+    /// The value as static data, if it is constant or made of constants.
+    pub fn data(&self) -> Option<Data> {
+        Some(match &self.kind {
+            ExprKind::Zero => Data::Zero,
+            ExprKind::Bool(b) => Data::Int((*b as i64).into()),
+            ExprKind::Int(i) => Data::Int(i.clone()),
+            ExprKind::Float(f) => Data::Float(*f),
+            ExprKind::Complex(r, i) => Data::Complex(*r, *i),
+            ExprKind::Str(s) => Data::Str(s.clone()),
+            ExprKind::Func(f) => Data::Func(*f),
+            ExprKind::Aggregate(v) => Data::Aggregate(v.iter().map(|(i, x)| Some((*i, x.data()?))).collect::<Option<_>>()?),
+            _ => return None,
+        })
+    }
     /// Has an address.
     pub fn is_place(&self) -> bool {
         match &self.kind {

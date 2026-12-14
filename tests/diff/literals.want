@@ -1,0 +1,7 @@
+exit 0
+20061.5 2 06 Jan-1 6 
+[1 4 3 4 5 6 7 8 9 10] [1 2 6 4 5 6 7 8 9 10] [1 2 3 4] [1 2 3 5]
+[a b c d e] [a b c d e]
+[1 2 3 0 5 6 7 8 9 10 11 12] [1 2 3 4 0 6 7 8 9 10 11 12] [0 0 0 0 0 3 1 2 8 9 1 0] [false true false true true true false false false true]
+7 2
+0122

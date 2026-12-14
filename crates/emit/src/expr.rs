@@ -266,7 +266,10 @@ impl Emit {
                 self.fill(&p, x);
                 p
             }
-            ExprKind::Aggregate(_) => {
+            ExprKind::Aggregate(parts) => {
+                if let Some(p) = self.literal(t, parts, false) {
+                    return p;
+                }
                 let p = self.temp(t);
                 let zero = self.zero(t);
                 self.store(t, &zero, &p);
@@ -276,7 +279,17 @@ impl Emit {
             ExprKind::SliceLit(n, elems) => {
                 let et = self.p.types.elem(t);
                 let at = self.p.types.mk(Kind::Array(*n, et));
+                let lit = self.literal(at, elems, e.mem == Storage::Shared);
+                if let (Some(p), Storage::Shared) = (&lit, e.mem) {
+                    let n = n.to_string();
+                    return self.aggregate(SLICE, &[("ptr", p), ("i64", &n), ("i64", &n)]);
+                }
                 let p = self.object(at, e.mem);
+                if let Some(lit) = lit {
+                    self.store(at, &lit, &p);
+                    let n = n.to_string();
+                    return self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)]);
+                }
                 let mut w = Words { end: self.p.types.size_align(at).0, ..Words::default() };
                 self.fill_parts(&p, 0, at, elems, &mut w);
                 self.flush(&p, &mut w);
@@ -529,6 +542,22 @@ impl Emit {
         self.aggregate(SLICE, &[("ptr", &q), ("i64", &newlen), ("i64", &newcap)])
     }
 
+    /// Read-only data with the contents of a literal, if all of it is constant, and if it is `wanted` or a
+    /// copy is better than many stores.
+    fn literal(&mut self, t: Ty, parts: &[(i64, Expr)], wanted: bool) -> Option<String> {
+        let size = self.p.types.size_align(t).0;
+        if size == 0 || !wanted && (size <= 64 || parts.len() <= 4) || !self.big(t) && !wanted {
+            return None;
+        }
+        let parts = parts.iter().map(|(i, x)| Some((*i, x.data()?))).collect::<Option<_>>()?;
+        let (ll, init) = self.global_init(&[], t, &Data::Aggregate(parts));
+        let name = format!("@lit.{:032x}", crate::hash128(format!("{ll} {init}").as_bytes()));
+        if !self.defined.contains(&name) {
+            let align = self.p.types.size_align(t).1.max(8);
+            self.define(&name, "constant ", &format!("{ll} {init}, align {align}"));
+        }
+        Some(name)
+    }
     /// Stores a value into zeroed memory, building aggregates in place.
     fn fill(&mut self, p: &str, e: &Expr) {
         let mut w = Words { end: self.p.types.size_align(e.ty).0, ..Words::default() };
@@ -538,7 +567,14 @@ impl Emit {
     fn fill_at(&mut self, p: &str, off: u64, e: &Expr, w: &mut Words) {
         match &e.kind {
             ExprKind::Zero => {}
-            ExprKind::Aggregate(parts) => self.fill_parts(p, off, e.ty, parts, w),
+            ExprKind::Aggregate(parts) => {
+                if let Some(lit) = self.literal(e.ty, parts, false) {
+                    let (a, size) = (self.offset(p, off), self.p.types.size_align(e.ty).0);
+                    w.done.extend([off / 8 * 8, (off + size - 1) / 8 * 8]);
+                    return self.store(e.ty, &lit, &a);
+                }
+                self.fill_parts(p, off, e.ty, parts, w)
+            }
             _ => {
                 let mut v = self.expr(e);
                 let (size, word) = (self.p.types.size_align(e.ty).0, off / 8 * 8);

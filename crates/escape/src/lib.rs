@@ -293,7 +293,9 @@ impl Analysis<'_> {
             };
             fn expr(e: &mut Expr, types: &Types, constants: &HashMap<VarId, Expr>, set: &dyn Fn(&mut Storage, bool)) {
                 let to_bytes = matches!(&e.kind, ExprKind::Convert(x) if types.is_string(x.ty) && is_bytes(types, e.ty));
-                set(&mut e.mem, to_bytes);
+                // What nothing modifies can be read-only data.
+                let literal = matches!(&e.kind, ExprKind::SliceLit(_, v) if !v.is_empty() && v.iter().all(|x| x.1.data().is_some()));
+                set(&mut e.mem, to_bytes || literal);
                 if let ExprKind::ToIface(x) = &mut e.kind {
                     // Constants need no memory of their own in interfaces.
                     if let ExprKind::Var(v) = x.kind {
