@@ -87,12 +87,21 @@ pub enum Storage {
     Heap,
     /// The frame of the function. An operation in a loop gets the same memory each time.
     Stack,
+    /// At this offset in memory of the caller, whose address is the first parameter (variants of functions, see
+    /// crates/escape/src/variant.rs).
+    Caller(u64),
     /// The operand of a conversion between string and bytes: nothing modifies the result, or
     /// nothing keeps it.
     Shared,
     /// During the escape analysis: the number of the allocation in its function.
     Site(u32),
 }
+
+/// Slices of a size that is not constant are on the stack up to this many bytes. In the oracle it is 32
+/// (VariableMakeThreshold in cmd/compile/internal/base/debug.go).
+pub const MAX_VARIABLE: u64 = 128;
+/// The size of the first array of an append on the stack, as in the oracle, since programs see the capacity.
+pub const MAX_FIRST: u64 = 32;
 
 /// What is known of a static callee's use of its arguments.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -255,6 +264,8 @@ pub enum ExprKind {
     MakeComplex(Box<Expr>, Box<Expr>),
     Real(Box<Expr>),
     Imag(Box<Expr>),
+    /// The address of so many bytes, aligned to 8, for results of the called function: in the frame, or as `mem` tells.
+    Buffer(u64),
     /// A new object holding the value.
     New(Box<Expr>),
     /// Struct or array; missing parts are zero.

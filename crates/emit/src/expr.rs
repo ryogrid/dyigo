@@ -275,6 +275,13 @@ impl Emit {
                 let p = self.parts(x.ty, &v);
                 if matches!(e.kind, ExprKind::Real(_)) { p.0 } else { p.1 }
             }
+            ExprKind::Buffer(size) => match e.mem {
+                Storage::Caller(off) => self.offset("%p0", off),
+                _ => {
+                    self.f.frame_size += size;
+                    self.alloca_ll(&format!("[{size} x i8]"), 8)
+                }
+            },
             ExprKind::New(x) => {
                 let p = self.object(x.ty, e.mem);
                 self.fill(&p, x);
@@ -717,6 +724,11 @@ impl Emit {
             let i = self.val(&format!("load i8, ptr {p}"));
             let i = self.val(&format!("zext i8 {i} to i64"));
             return self.val(&format!("getelementptr i64, ptr @rt_small_ints, i64 {i}"));
+        }
+        if let Storage::Caller(_) = mem {
+            let p = self.object(t, mem);
+            self.store(t, v, &p);
+            return p;
         }
         if mem == Storage::Stack {
             let p = self.alloca(t);

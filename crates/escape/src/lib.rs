@@ -6,6 +6,7 @@
 //! it refers to, so that the code of a library is the same in all programs.
 
 mod graph;
+mod variant;
 
 use dyigo_tir::*;
 use graph::*;
@@ -30,19 +31,29 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>) {
     p.collecting = collecting(&p.funcs);
     let mut funcs = std::mem::take(&mut p.funcs);
     let mut heap = vec![];
+    let first = funcs.len();
+    let mut next_label = 0;
+    for f in &mut funcs {
+        walk_mut(&mut f.body, &mut |s| next_label = s.label_mut().map_or(next_label, |l| next_label.max(*l)));
+    }
+    let mut new_vars;
     {
         let mut a = Analysis {
             unique: funcs.iter().position(|f| f.symbol == "unique.Make[string]").map(|i| i as FuncId),
-            p, funcs: &mut funcs, done: vec![], leaks: vec![], g: Graph::new(), vars: HashMap::default(), assigned: HashMap::default(), constants: HashMap::default(),
-            sites: vec![], log, func: 0, depth: 1, looping: vec![],
+            p, funcs: &mut funcs, done: vec![], leaks: vec![], returns: vec![], calls: vec![], variants: HashMap::default(), new_vars: vec![], next_label, at: std::ptr::null(), g: Graph::new(), vars: HashMap::default(), assigned: HashMap::default(), constants: HashMap::default(),
+            pointers: HashMap::default(), stores: vec![], contents: HashMap::default(), grown: HashMap::default(), sites: vec![], log, track: true, func: 0, depth: 1, looping: vec![],
         };
         a.done = vec![false; a.funcs.len()];
         a.leaks = vec![vec![]; a.funcs.len()];
+        a.returns = vec![vec![]; a.funcs.len()];
         for batch in order(components(a.funcs), a.funcs, &a.p.types, &a.p.targets) {
             a.batch(&batch, &mut heap);
         }
+        new_vars = a.new_vars;
     }
+    variant::drop_unused(&mut funcs, first, &mut new_vars);
     p.funcs = funcs;
+    p.vars.extend(new_vars);
     for v in heap {
         p.vars[v as usize].heap = true;
     }
@@ -132,6 +143,19 @@ enum Source {
     Var(VarId),
 }
 
+/// Where a pointer, slice or the like can come from.
+#[derive(Clone, Copy, PartialEq)]
+enum Pointer {
+    /// The same as a variable holds.
+    Var(VarId),
+    /// The address of a variable.
+    Addr(VarId),
+    /// An allocation of a function.
+    Site(FuncId, u32),
+    /// The array that an append to the variable has made, see `grown`.
+    Grown(FuncId, u32),
+}
+
 #[derive(Default)]
 struct VarInfo {
     loc: LocId,
@@ -149,6 +173,15 @@ struct Analysis<'a> {
     /// For each function and parameter.
     leaks: Vec<Vec<Leaks>>,
 
+    /// The same for the variant of a function that returns new objects in memory of the caller; empty if there is none.
+    returns: Vec<Vec<Leaks>>,
+    calls: Vec<variant::Call>,
+    variants: HashMap<FuncId, variant::Variant>,
+    new_vars: Vec<Var>,
+    next_label: LabelId,
+    /// The statement being analysed.
+    at: *const Stmt,
+
     unique: Option<FuncId>,
 
     // State of a batch.
@@ -159,10 +192,22 @@ struct Analysis<'a> {
     assigned: HashMap<VarId, Option<Vec<Source>>>,
     /// Variables that always have the same constant value.
     constants: HashMap<VarId, Expr>,
+    /// What the variables that hold pointers can hold, if all of it is known.
+    pointers: HashMap<VarId, Option<Vec<Pointer>>>,
+    /// Stores through pointers: the function, the pointer, and the location of the stored value.
+    stores: Vec<(Vec<Pointer>, LocId)>,
+    /// The memory that parameters point to.
+    contents: HashMap<VarId, LocId>,
     /// Locations of the allocations, by function and `Storage::Site`.
     sites: Vec<(FuncId, Vec<LocId>)>,
+    /// For each append, by the same numbers: the array for more elements than there was room for. It is on the heap,
+    /// but may hold addresses in the frame if nothing outlives that: the collector passes over them.
+    grown: HashMap<(FuncId, u32), LocId>,
 
     log: Option<&'a mut Vec<Decision>>,
+
+    /// Whether stores through pointers are followed.
+    track: bool,
 
     // State of a function.
     func: FuncId,
@@ -231,11 +276,49 @@ fn number(body: &mut [Stmt], types: &Types, unique: Option<FuncId>) -> u32 {
 }
 
 impl Analysis<'_> {
+    /// Analyses functions that call each other.
     fn batch(&mut self, list: &[FuncId], heap: &mut Vec<VarId>) {
+        // More than this in one graph would take too long with the stores through pointers.
+        const MAX: usize = 32;
+        if list.len() <= MAX {
+            return self.solve(list, true, Some(heap));
+        }
+        // Summaries from all together, which are then made better, function by function.
+        self.solve(list, false, None);
+        let mut groups: Vec<(FuncId, Vec<FuncId>)> = vec![];
+        let mut of: HashMap<FuncId, usize> = HashMap::default();
+        for f in list {
+            let mut top = *f;
+            while let Some(o) = self.funcs[top as usize].outer {
+                top = o;
+            }
+            let i = *of.entry(top).or_insert_with(|| {
+                groups.push((top, vec![]));
+                groups.len() - 1
+            });
+            groups[i].1.push(*f);
+        }
+        for (_, g) in &groups {
+            self.solve(g, true, None);
+        }
+        for (_, g) in &groups {
+            self.solve(g, true, Some(heap));
+        }
+    }
+    /// Solves the graph of some functions. Their bodies get the decisions if there is a list for variables on the
+    /// heap. Without `stores`, all that is stored through pointers goes to the heap, as in the oracle.
+    fn solve(&mut self, list: &[FuncId], stores: bool, heap: Option<&mut Vec<VarId>>) {
+        self.track = stores;
+        list.iter().for_each(|f| self.done[*f as usize] = false);
         self.g = Graph::new();
         self.vars.clear();
         self.assigned.clear();
         self.constants.clear();
+        self.pointers.clear();
+        self.stores.clear();
+        self.contents.clear();
+        self.grown.clear();
+        self.calls.clear();
         self.sites.clear();
         let mut bodies = vec![];
         for f in list {
@@ -244,6 +327,7 @@ impl Analysis<'_> {
             self.sites.push((*f, vec![BLANK; n as usize]));
             self.signature(*f);
             self.find_assigned(&body);
+            self.find_pointers(*f, &body);
             bodies.push(body);
         }
         for (i, f) in list.iter().enumerate() {
@@ -251,6 +335,7 @@ impl Analysis<'_> {
             self.find_looping(&bodies[i]);
             self.stmts(&bodies[i]);
         }
+        self.resolve_stores();
         for v in self.vars.values() {
             // A use outside of the loop that declares the variable extends its life.
             let depth = match (v.declared, v.used) {
@@ -276,61 +361,36 @@ impl Analysis<'_> {
                 g.flow(Hole::to(HEAP).addr(), *l);
             }
         }
+        let unsolved = (heap.is_some() && stores).then(|| g.clone());
         g.solve(self);
 
-        heap.extend(vars.iter().filter(|(v, l)| g.has(*l, ESCAPES) && self.p.vars[*v as usize].by_ref()).map(|v| v.0));
+        let apply = heap.is_some();
+        if let Some(g) = unsolved {
+            self.vary(list, &bodies[0], g);
+        }
+        if let Some(heap) = heap {
+            heap.extend(vars.iter().filter(|(v, l)| g.has(*l, ESCAPES) && self.p.vars[*v as usize].by_ref()).map(|v| v.0));
+        }
         for (i, f) in list.iter().enumerate() {
-            let sites = &self.sites[i].1;
-            let set = |m: &mut Storage, conversion: bool| {
-                let Storage::Site(n) = *m else { return };
-                let l = sites[n as usize];
-                *m = match () {
-                    _ if l == BLANK => Storage::Heap,
-                    _ if conversion && !g.has(l, MUTATES) => Storage::Shared,
-                    _ if g.has(l, ESCAPES) => Storage::Heap,
-                    _ => Storage::Stack,
-                };
-            };
-            fn expr(e: &mut Expr, types: &Types, constants: &HashMap<VarId, Expr>, set: &dyn Fn(&mut Storage, bool)) {
-                let to_bytes = matches!(&e.kind, ExprKind::Convert(x) if types.is_string(x.ty) && is_bytes(types, e.ty));
-                // What nothing modifies can be read-only data.
-                let literal = matches!(&e.kind, ExprKind::SliceLit(_, v) if !v.is_empty() && v.iter().all(|x| x.1.data().is_some()));
-                set(&mut e.mem, to_bytes || literal);
-                if let ExprKind::ToIface(x) = &mut e.kind {
-                    // Constants need no memory of their own in interfaces.
-                    if let ExprKind::Var(v) = x.kind {
-                        if let Some(c) = constants.get(&v) {
-                            x.kind = c.kind.clone();
+            if apply {
+                let calls = self.own_calls(&bodies[i], &g);
+                self.decide(&mut bodies[i], &self.sites[i].1, &g, &HashMap::default());
+                let mut calls = calls.into_iter();
+                walk_mut(&mut bodies[i], &mut |s| {
+                    if let Stmt::Call { callee, args, .. } = s {
+                        if let Some(v) = calls.next().unwrap() {
+                            variant::redirect(callee, args, v, Storage::Stack);
                         }
                     }
-                }
-                e.children_mut(&mut |x| expr(x, types, constants, set));
+                });
             }
-            walk_mut(&mut bodies[i], &mut |s| {
-                if let Some(m) = s.mem_mut() {
-                    set(m, false);
-                }
-                if let Stmt::Call { callee, .. } = s {
-                    if let Callee::Value(e) = callee {
-                        if let [f] = self.callees(e)[..] {
-                            *callee = Callee::Known(f, std::mem::replace(e, Expr::bool(false)));
-                        }
-                    }
-                }
-                if let Stmt::MakeSlice { cap, mem: Storage::Stack, .. } = s {
-                    if let Some(n) = constant(cap, &self.constants) {
-                        *cap = Expr::int(cap.ty, n);
-                    }
-                }
-                s.exprs_mut(&mut |e| expr(e, &self.p.types, &self.constants, &set));
-            });
             self.leaks[*f as usize] = self.funcs[*f as usize].params.iter().map(|v| {
                 let mut l = g.locs[self.vars[v].loc as usize].leaks;
                 l.optimize();
                 l
             }).collect();
         }
-        if self.log.is_some() {
+        if apply && self.log.is_some() {
             self.report(list, &bodies, &vars, &g);
         }
         for (f, body) in list.iter().zip(bodies) {
@@ -348,6 +408,54 @@ impl Analysis<'_> {
             }
             self.done[*f as usize] = true;
         }
+    }
+
+    /// Sets where the memory of the allocations in a body comes from. `places` are those in memory of the caller.
+    fn decide(&self, body: &mut [Stmt], sites: &[LocId], g: &Graph, places: &HashMap<u32, u64>) {
+        let set = |m: &mut Storage, conversion: bool| {
+            let Storage::Site(n) = *m else { return };
+            let l = sites[n as usize];
+            *m = match places.get(&n) {
+                _ if l == BLANK => Storage::Heap,
+                _ if conversion && !g.has(l, MUTATES) => Storage::Shared,
+                Some(off) => Storage::Caller(*off),
+                _ if g.has(l, ESCAPES | RETURNED) => Storage::Heap,
+                _ => Storage::Stack,
+            };
+        };
+        fn expr(e: &mut Expr, types: &Types, constants: &HashMap<VarId, Expr>, set: &dyn Fn(&mut Storage, bool)) {
+            let to_bytes = matches!(&e.kind, ExprKind::Convert(x) if types.is_string(x.ty) && is_bytes(types, e.ty));
+            // What nothing modifies can be read-only data.
+            let literal = matches!(&e.kind, ExprKind::SliceLit(_, v) if !v.is_empty() && v.iter().all(|x| x.1.data().is_some()));
+            set(&mut e.mem, to_bytes || literal);
+            if let ExprKind::ToIface(x) = &mut e.kind {
+                // Constants need no memory of their own in interfaces.
+                if let ExprKind::Var(v) = x.kind {
+                    if let Some(c) = constants.get(&v) {
+                        x.kind = c.kind.clone();
+                    }
+                }
+            }
+            e.children_mut(&mut |x| expr(x, types, constants, set));
+        }
+        walk_mut(body, &mut |s| {
+            if let Some(m) = s.mem_mut() {
+                set(m, false);
+            }
+            if let Stmt::Call { callee, .. } = s {
+                if let Callee::Value(e) = callee {
+                    if let [f] = self.callees(e)[..] {
+                        *callee = Callee::Known(f, std::mem::replace(e, Expr::bool(false)));
+                    }
+                }
+            }
+            if let Stmt::MakeSlice { cap, mem: Storage::Stack | Storage::Caller(_), .. } = s {
+                if let Some(n) = constant(cap, &self.constants) {
+                    *cap = Expr::int(cap.ty, n);
+                }
+            }
+            s.exprs_mut(&mut |e| expr(e, &self.p.types, &self.constants, &set));
+        });
     }
 
     fn report(&mut self, list: &[FuncId], bodies: &[Vec<Stmt>], vars: &[(VarId, LocId)], g: &Graph) {
@@ -414,11 +522,22 @@ impl Analysis<'_> {
 
     fn signature(&mut self, f: FuncId) {
         let func = &self.funcs[f as usize];
+        // What callers do not know of gets no summary of this kind.
+        for (i, v) in func.params.iter().enumerate().take(CONTENTS) {
+            if matches!(self.p.types.ukind(self.p.vars[*v as usize].ty), Kind::Pointer(_) | Kind::Slice(_)) && func.outer.is_none() {
+                let l = self.g.add(f, 1);
+                self.g.locs[l as usize].content = Some(i);
+                self.contents.insert(*v, l);
+            }
+        }
         for (v, result) in func.params.iter().map(|v| (*v, None)).chain(func.results.iter().enumerate().map(|(i, v)| (*v, Some(i)))) {
             let l = self.g.add(f, 1);
             self.g.locs[l as usize].param = result.is_none();
             self.g.locs[l as usize].result = result;
             self.vars.insert(v, VarInfo { loc: l, used: Some(1), ..VarInfo::default() });
+            if let Some(c) = self.contents.get(&v) {
+                self.g.flow(Hole::to(l).addr(), *c);
+            }
             self.assigned.insert(v, None);
         }
     }
@@ -493,6 +612,90 @@ impl Analysis<'_> {
             Source::Var(v) => self.held(*v, out, seen),
         })
     }
+    /// Notes what variables hold that are used as pointers.
+    fn find_pointers(&mut self, f: FuncId, body: &[Stmt]) {
+        for v in self.funcs[f as usize].params.iter().chain(&self.funcs[f as usize].results) {
+            self.pointers.insert(*v, None);
+        }
+        let p = self.p;
+        walk(body, &mut |s| {
+            let mut add = |v: VarId, list: Option<Vec<Pointer>>| {
+                let old = self.pointers.entry(v).or_insert_with(|| Some(vec![]));
+                match (&mut *old, list) {
+                    (Some(old), Some(list)) => list.into_iter().for_each(|x| if !old.contains(&x) { old.push(x) }),
+                    _ => *old = None,
+                }
+            };
+            match s {
+                Stmt::Declare(v, e) | Stmt::Assign(Some(Expr { kind: ExprKind::Var(v), .. }), e) => add(*v, pointees(e, f, &p.types)),
+                Stmt::MakeSlice { dst, mem: Storage::Site(n), .. } => add(*dst, Some(vec![Pointer::Site(f, *n)])),
+                Stmt::Append { dst, slice, mem: Storage::Site(n), .. } => {
+                    let list = pointees(slice, f, &p.types).map(|mut l| {
+                        l.extend([Pointer::Site(f, *n), Pointer::Grown(f, *n)]);
+                        l
+                    });
+                    add(*dst, list)
+                }
+                // A part of the variable, which can hold pointers only as a whole.
+                _ => s.dsts(&mut |v| add(v, None)),
+            }
+        });
+    }
+    /// The locations that pointers can lead to; `None` if there are others.
+    fn lead(&self, list: &[Pointer], out: &mut Vec<LocId>, seen: &mut Vec<VarId>) -> bool {
+        list.iter().all(|x| {
+            let loc = match x {
+                Pointer::Addr(v) => match self.vars.get(v) {
+                    Some(i) => i.loc,
+                    None => return false,
+                },
+                Pointer::Site(f, n) => self.sites.iter().find(|s| s.0 == *f).unwrap().1[*n as usize],
+                Pointer::Grown(f, n) => match self.grown.get(&(*f, *n)) {
+                    Some(l) => *l,
+                    None => return false,
+                },
+                Pointer::Var(v) => {
+                    if seen.contains(v) {
+                        return true;
+                    }
+                    seen.push(*v);
+                    let x = &self.p.vars[*v as usize];
+                    if let (Some(l), false, false) = (self.contents.get(v), x.reassigned, x.addr_taken) {
+                        out.push(*l);
+                        return true;
+                    }
+                    let Some(Some(list)) = self.pointers.get(v) else { return false };
+                    return !x.addr_taken && !(x.captured && x.changed) && self.lead(list, out, seen);
+                }
+            };
+            // Unreachable code has no locations.
+            loc == BLANK || {
+                out.push(loc);
+                true
+            }
+        })
+    }
+    /// The hole for what is stored through a pointer.
+    fn store(&mut self, pointer: &Expr) -> Hole {
+        if !self.track {
+            return Hole::to(HEAP);
+        }
+        let Some(list) = pointees(pointer, self.func, &self.p.types) else { return Hole::to(HEAP) };
+        let l = self.g.add(self.func, self.depth);
+        self.stores.push((list, l));
+        Hole::to(l)
+    }
+    /// Connects the stores with what their pointers lead to.
+    fn resolve_stores(&mut self) {
+        for (list, value) in std::mem::take(&mut self.stores) {
+            let mut to = vec![];
+            if self.lead(&list, &mut to, &mut vec![]) {
+                to.iter().for_each(|l| self.g.flow(Hole::to(*l), value));
+            } else {
+                self.g.flow(Hole::to(HEAP), value);
+            }
+        }
+    }
     fn find_looping(&mut self, body: &[Stmt]) {
         let (mut seen, mut looping) = (vec![], vec![]);
         walk(body, &mut |s| match s {
@@ -554,6 +757,7 @@ impl Analysis<'_> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
+        self.at = s;
         match s {
             Stmt::Declare(v, e) => self.declare(*v, e),
             Stmt::Assign(None, e) => self.discard(e),
@@ -637,11 +841,25 @@ impl Analysis<'_> {
             }
             Stmt::Append { dst, slice, elems, spread, mem } => {
                 let k = self.dst(&Some(*dst));
-                let pointers = self.appendee(k, slice);
-                elems.iter().for_each(|e| self.expr(Hole::to(HEAP), e));
+                let pointers = self.p.types.has_pointers(self.p.types.elem(slice.ty));
+                let into = if pointers {
+                    // Elements go to the old array or a new one, which gets the old elements, too.
+                    let grown = self.g.add(self.func, 1);
+                    if let Storage::Site(n) = *mem {
+                        self.grown.insert((self.func, n), grown);
+                    }
+                    self.g.flow(k.addr(), grown);
+                    let to = self.tee(&[k, Hole::to(MUTATOR), Hole::to(grown).deref()]);
+                    self.expr(to, slice);
+                    let old = self.store(slice);
+                    self.tee(&[old, Hole::to(grown)])
+                } else {
+                    self.appendee(k, slice);
+                    Hole::to(BLANK)
+                };
+                elems.iter().for_each(|e| self.expr(into, e));
                 if let Some(x) = spread {
-                    let k = if pointers { Hole::to(HEAP).deref() } else { Hole::to(BLANK) };
-                    self.expr(k, x);
+                    self.expr(if pointers { into.deref() } else { into }, x);
                 }
                 // The frame's array is used only once, so loops do not matter.
                 let l = self.spill(k, *mem);
@@ -650,7 +868,8 @@ impl Analysis<'_> {
             Stmt::Copy { to, from, .. } => {
                 self.expr(Hole::to(MUTATOR), to);
                 let pointers = self.p.types.has_pointers(self.p.types.elem(to.ty));
-                self.expr(if pointers { Hole::to(HEAP).deref() } else { Hole::to(BLANK) }, from);
+                let k = if pointers { self.store(to).deref() } else { Hole::to(BLANK) };
+                self.expr(k, from);
                 s.dsts(&mut |v| self.used(v));
             }
             _ => {
@@ -702,11 +921,37 @@ impl Analysis<'_> {
             }
             return;
         }
-        for f in callees.iter().filter(|f| !self.done[**f as usize]) {
-            let results = self.funcs[*f as usize].results.clone();
+        for f in callees.iter().filter(|f| !self.done[**f as usize]).copied().collect::<Vec<_>>() {
+            let results = self.funcs[f as usize].results.clone();
             for (k, r) in ks.iter().zip(results) {
                 let l = self.vars[&r].loc;
                 self.g.flow(*k, l);
+            }
+            // What it stores through its parameters is in our objects then.
+            for (a, v) in args.iter().zip(self.funcs[f as usize].params.clone()) {
+                if let Some(c) = self.contents.get(&v).copied() {
+                    let k = self.store(a);
+                    self.g.flow(k, c);
+                }
+            }
+        }
+        let mut buffer = BLANK;
+        if let [f] = callees[..] {
+            let variant = self.variants.get(&f).filter(|_| link == Link::Known && self.done[f as usize] && self.track);
+            if let Some(v) = variant {
+                buffer = self.g.add(self.func, self.depth);
+                if v.nested {
+                    self.g.flow(Hole::to(buffer).addr(), buffer);
+                }
+                self.calls.push(variant::Call { at: self.at, callee: f, loc: buffer });
+                if self.p.collecting.contains(&self.func) {
+                    self.g.flow(Hole::to(HEAP).addr(), buffer);
+                }
+                for (k, r) in ks.iter().zip(&self.funcs[f as usize].results) {
+                    if self.p.types.has_pointers(self.p.vars[*r as usize].ty) && k.dst != BLANK {
+                        self.g.flow(k.addr(), buffer);
+                    }
+                }
             }
         }
         let escape = callees.iter().any(|f| self.funcs[*f as usize].symbol.starts_with("internal/abi.EscapeNonString["));
@@ -722,7 +967,7 @@ impl Analysis<'_> {
             }
             let mut to = vec![];
             for f in &callees {
-                self.argument(*f, i, &ks, &mut to);
+                self.argument(*f, i, &ks, args, 0, buffer, &mut to);
             }
             let k = self.tee(&to);
             self.expr(k, a);
@@ -737,25 +982,36 @@ impl Analysis<'_> {
                 self.escaping_uintptrs(a);
             }
             for f in list {
-                self.argument(*f, i, ks, &mut to);
+                self.argument(*f, i, ks, args, 1, BLANK, &mut to);
             }
             let k = self.tee(&to);
             self.expr(k, a);
         }
     }
-    /// Where argument `i` of a call of `f` goes. Oracle: tagHole.
-    fn argument(&mut self, f: FuncId, i: usize, ks: &[Hole], to: &mut Vec<Hole>) {
+    /// Where argument `i` of a call of `f` goes. Oracle: tagHole. `args` are the arguments from number `first`.
+    fn argument(&mut self, f: FuncId, i: usize, ks: &[Hole], args: &[Expr], first: usize, buffer: LocId, to: &mut Vec<Hole>) {
         if !self.done[f as usize] {
             let v = self.funcs[f as usize].params[i];
             return to.push(Hole::to(self.vars[&v].loc));
         }
         // A declaration of an external function can have fewer parameters.
-        let Some(l) = self.leaks[f as usize].get(i).copied() else { return to.push(Hole::to(HEAP)) };
+        let leaks = if buffer == BLANK { &self.leaks } else { &self.returns };
+        let Some(l) = leaks[f as usize].get(i).copied() else { return to.push(Hole::to(HEAP)) };
+        to.extend(l.get(BUFFER).map(|n| Hole::to(buffer).shift(n)));
         for sink in [HEAP, MUTATOR, CALLEE] {
             to.extend(l.get(sink as usize).map(|n| Hole::to(sink).shift(n)));
         }
         for (r, k) in ks.iter().enumerate() {
             to.extend(l.result(r).map(|n| k.shift(n)));
+        }
+        for j in 0..CONTENTS {
+            if let Some(n) = l.content(j) {
+                let k = match j.checked_sub(first).and_then(|j| args.get(j)) {
+                    Some(a) => self.store(a),
+                    None => Hole::to(HEAP), // the data word of an interface
+                };
+                to.push(k.shift(n));
+            }
         }
     }
     /// Pointers converted to uintptr among the arguments of a `//go:uintptrescapes` function.
@@ -819,7 +1075,7 @@ impl Analysis<'_> {
             ExprKind::Field(x, _) => self.place(x),
             ExprKind::Deref(x) => {
                 self.expr(Hole::to(MUTATOR), x);
-                Hole::to(HEAP)
+                self.store(x)
             }
             ExprKind::Index(x, i) => {
                 self.discard(i);
@@ -827,7 +1083,7 @@ impl Analysis<'_> {
                     return self.place(x);
                 }
                 self.expr(Hole::to(MUTATOR), x);
-                Hole::to(HEAP)
+                self.store(x)
             }
             k => panic!("assignment to {k:?}"),
         }
@@ -960,6 +1216,29 @@ impl Analysis<'_> {
         let ExprKind::Field(x, 0) = &e.kind else { return false };
         matches!(x.kind, ExprKind::Deref(_))
             && self.p.types.as_named(x.ty).is_some_and(|n| matches!(&*n.name, "reflect.SliceHeader" | "reflect.StringHeader"))
+    }
+}
+
+/// What a pointer, or a slice, can be; `None` if not known. Places inside of objects count as the whole.
+fn pointees(e: &Expr, f: FuncId, types: &Types) -> Option<Vec<Pointer>> {
+    // The object around a place.
+    fn around(e: &Expr, f: FuncId, types: &Types) -> Option<Vec<Pointer>> {
+        match &e.kind {
+            ExprKind::Var(v) => Some(vec![Pointer::Addr(*v)]),
+            ExprKind::Field(x, _) => around(x, f, types),
+            ExprKind::Deref(x) => pointees(x, f, types),
+            ExprKind::Index(x, _) if matches!(types.ukind(x.ty), Kind::Array(..)) => around(x, f, types),
+            ExprKind::Index(x, _) => pointees(x, f, types),
+            _ => None,
+        }
+    }
+    match (&e.kind, e.mem) {
+        (ExprKind::Zero, _) => Some(vec![]),
+        (ExprKind::Var(v), _) => Some(vec![Pointer::Var(*v)]),
+        (ExprKind::Addr(x), _) => around(x, f, types),
+        (ExprKind::New(_) | ExprKind::SliceLit(..), Storage::Site(n)) => Some(vec![Pointer::Site(f, n)]),
+        (ExprKind::Slice(x, _), _) => pointees(x, f, types),
+        _ => None,
     }
 }
 

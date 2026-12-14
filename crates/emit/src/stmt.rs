@@ -8,9 +8,6 @@ const SLICE: &str = "{ptr, i64, i64}";
 /// MapGroupSlots and MapCtrlEmpty of internal/abi.
 const GROUP_SLOTS: i64 = 8;
 const CTRL_EMPTY: i64 = 0x8080808080808080u64 as i64;
-/// The size in bytes of the arrays in the frame for slices whose size is not constant.
-/// Oracle: base.Debug.VariableMakeThreshold.
-const MAX_VARIABLE: u64 = 32;
 /// The size of runtime.zeroVal.
 const ZERO_VAL: u64 = 1024;
 
@@ -561,7 +558,7 @@ impl Emit {
         let fixed = c.parse::<u64>().ok();
         let room = fixed.unwrap_or(MAX_VARIABLE / size.max(1));
         let call = format!("call ptr @\"runtime.makeslice\"(ptr nest null, ptr {rt}, i64 {n}, i64 {c})");
-        if mem != Storage::Stack || room == 0 {
+        if !matches!(mem, Storage::Stack | Storage::Caller(_)) || room == 0 {
             let p = self.val(&call);
             return self.aggregate(SLICE, &[("ptr", &p), ("i64", n), ("i64", c)]);
         }
@@ -657,12 +654,12 @@ impl Emit {
         self.label(&grow);
         let rt = self.rtype(el);
         // The first array can be in the frame: once, and for one append per slice.
-        let room = MAX_VARIABLE / size.max(1);
+        let room = MAX_FIRST / size.max(1);
         let first = match slice.kind {
             ExprKind::Var(v) => self.f.appended.insert(v),
             _ => true,
         };
-        if mem == Storage::Stack && size > 0 && room >= elems.len() as u64 && spread.is_none() && first {
+        if matches!(mem, Storage::Stack | Storage::Caller(_)) && size > 0 && room >= elems.len() as u64 && spread.is_none() && first {
             let used = self.alloca_ll("i8", 1);
             self.f.allocas.push_str(&format!("  store i8 0, ptr {used}\n"));
             let (stack, heap) = (self.new_label("stack"), self.new_label("heap"));

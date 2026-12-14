@@ -9,7 +9,7 @@ macro_rules! walkers {
             pub fn $children(&$($m)? self, f: &mut dyn FnMut(&$($m)? Expr)) {
                 use ExprKind::*;
                 match &$($m)? self.kind {
-                    Zero | Bool(_) | Int(_) | Float(_) | Complex(..) | Str(_) | Var(_) | Global(_) | Func(_) | Closure(_) => {}
+                    Zero | Bool(_) | Int(_) | Float(_) | Complex(..) | Str(_) | Var(_) | Global(_) | Func(_) | Closure(_) | Buffer(_) => {}
                     Deref(x) | Field(x, _) | Addr(x) | CodePtr(x) | Unary(_, x) | IsNil(x) | Convert(x) | ToIface(x) | TypeIs(x, _)
                     | Unpack(x) | Len(x) | Cap(x) | Real(x) | Imag(x) | New(x) | DataPtr(x) => f(x),
                     Index(x, y) | Binary(_, x, y) | Compare(_, x, y) | AndAnd(x, y) | OrOr(x, y) | MakeComplex(x, y) | PtrAdd(x, y)

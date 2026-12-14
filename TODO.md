@@ -298,6 +298,12 @@ gc has the newer `lock_spinbit.go`, 0.1 %), and `sweep` (0.6 against 0.2 %).
 With a profile, goopg now takes 691 s (1639 s of processor time, 8.1 GB) to build and has 137 MB: that has to be bounded before
 profiles are of use. It was not measured further.
 
+**Escape analysis beyond gc** (design/03, "Inlining and escape analysis"): stores through pointers, and memory of the caller for results.
+Objects per transaction of `pgbench -S`: gc 618, before 561, now 487; bytes 61.0, 57.7 and 54.6 KB. User instructions per transaction 1.5 % fewer,
+cycles about 1 % (gc 875 thousand instructions, before 721, now 709). What gives an object its place on the heap in goopg, by gc's
+explanation: returned 32 %, stored through a pointer 20 %, in the library 16 %, growth of slices and maps 10 %. Following the stores alone saved
+0.4 %: most end in objects that live longer anyway.
+
 **Not measured:**
 
 - Profiles together with M6: left out at the user's request
@@ -327,14 +333,16 @@ modules, those with loops are not inlined elsewhere, and interface calls in it s
 | `tests/gc/run.sh`, 20 modes | all ok |
 | `tools/check-barriers.py`, with and without optimisation | no barriers where none may be |
 | `tests/diff/bigresults.go` under stress | 24,804 runs, no crash (396598d) |
-| 348 `run` tests, a collection at every allocation, `gccheckmark`, `clobberfree` | same output as without (6ed07b2) |
+| All `run` tests with `DYIGO_GCSTRESS=1 GODEBUG=clobberfree=1,gccheckmark=1`, with the escape analysis beyond gc | 1031 pass, only `issue32477.go` fails |
 | goopg, TPC-H, 22 queries | same results as gc (396598d) |
 | Stress of the scheduler | **not run since the merge with M6** |
 
 These checks found errors that O1 had brought, now fixed: loops that call only functions without a check of the stack, through func values,
 in `sync/atomic` or in crates/rt, had no poll, so the world could not stop (`tests/diff/preempt.go`); calls in functions inlined into
 the wrapper of a `go` statement were never inlined; finalizers with results in registers got wrong arguments
-(`tests/diff/finalizers.go`); a stale pointer in rax kept objects alive in `runtime.GC` (package weak).
+(`tests/diff/finalizers.go`); a stale pointer in rax kept objects alive in `runtime.GC` (package weak). Found under stress, from M6:
+a nil dereference while the collector was about to stop the goroutine ended the program instead of panicking (`fault` in `crates/rt/src/signal.rs`;
+`nilptr2.go`, 1 in 400 runs, now none in 2080).
 
 **Tried without gain:** a higher budget only for calls in loops (0.831 against 0.810 for 200 everywhere); a budget of 500 for
 inlining (969 s of processor time, 8 GB; not measured); `allockind` for the allocator, which crashes InstCombine of LLVM 18; type-based aliasing and

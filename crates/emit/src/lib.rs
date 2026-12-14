@@ -948,6 +948,13 @@ impl Emit {
     /// A zeroed object of type `t`.
     fn object(&mut self, t: Ty, mem: Storage) -> String {
         let (size, align) = self.p.types.size_align(t);
+        if let Storage::Caller(off) = mem {
+            // Like the own frame: no barriers, since the collector scans the stack as a whole.
+            let p = self.offset("%p0", off);
+            self.f.in_frame.insert(p.clone());
+            self.clear(&p, size);
+            return p;
+        }
         if mem != Storage::Stack || size == 0 {
             return self.new_object(t);
         }

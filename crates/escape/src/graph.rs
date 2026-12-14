@@ -19,13 +19,22 @@ pub const MUTATES: u8 = 2;
 /// Closures in the location may be called without tracking their results.
 pub const CALLS: u8 = 4;
 
+/// Goes to a result of the function, but to no other place that outlives it. Only with `Graph::returns`.
+pub const RETURNED: u8 = 8;
+
 /// The least number of dereferences on the way from a parameter to the heap, to the pointer of
-/// an assignment, to the callee of a call, and to each of the first results.
+/// an assignment, to the callee of a call, to each of the first results, and to the memory that each
+/// of the first parameters points to. The oracle does not have the latter: there, all stores through pointers
+/// are stores to the heap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Leaks([u8; 8]);
+pub struct Leaks([u8; 17]);
 
 pub const RESULTS: usize = 5;
 const RESULT0: usize = 3;
+pub const CONTENTS: usize = 8;
+const CONTENT0: usize = RESULT0 + RESULTS;
+/// What is returned in memory of the caller.
+pub const BUFFER: usize = CONTENT0 + CONTENTS;
 
 impl Leaks {
     pub fn get(&self, sink: usize) -> Option<i32> {
@@ -33,6 +42,9 @@ impl Leaks {
     }
     pub fn result(&self, i: usize) -> Option<i32> {
         if i < RESULTS { self.get(RESULT0 + i) } else { None }
+    }
+    pub fn content(&self, i: usize) -> Option<i32> {
+        if i < CONTENTS { self.get(CONTENT0 + i) } else { None }
     }
     pub fn add(&mut self, sink: usize, derefs: i32) {
         let v = (derefs + 1).min(255) as u8;
@@ -50,7 +62,7 @@ impl Leaks {
 }
 
 /// Memory of a variable or an allocation.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Location {
     pub func: FuncId,
     /// The number of loops around it in the function, from 1.
@@ -59,6 +71,8 @@ pub struct Location {
     pub param: bool,
     /// The number of the result, for result variables.
     pub result: Option<usize>,
+    /// For what a parameter points to: the number of the parameter. It belongs to the callers.
+    pub content: Option<usize>,
     /// For closure objects.
     pub closure: Option<FuncId>,
     pub leaks: Leaks,
@@ -103,15 +117,20 @@ pub trait Funcs {
     fn results(&self, f: FuncId) -> Vec<LocId>;
 }
 
+#[derive(Clone)]
 pub struct Graph {
     pub locs: Vec<Location>,
     /// Closures whose results go to unknown places.
     lost: Vec<FuncId>,
+    /// Finds what could be in memory of the caller: addresses that only results hold get `RETURNED`.
+    pub returns: bool,
+    /// Memory for the caller holds addresses of such memory.
+    pub nested: bool,
 }
 
 impl Graph {
     pub fn new() -> Graph {
-        let mut g = Graph { locs: vec![], lost: vec![] };
+        let mut g = Graph { locs: vec![], lost: vec![], returns: false, nested: false };
         for attrs in [ESCAPES | MUTATES | CALLS, MUTATES, CALLS, 0] {
             g.locs.push(Location { attrs, func: FuncId::MAX, ..Location::default() });
         }
@@ -187,8 +206,14 @@ impl Graph {
             if derefs < 0 {
                 // The address of l goes to root, but not what l holds: root = &l; l = x
                 derefs = 0;
-                if self.outlives(root, l, funcs) {
+                // What a parameter points to is not ours: where that goes, the callers find from the parameter.
+                if self.locs[l as usize].content.is_none() && self.outlives(root, l, funcs) {
                     new |= ESCAPES | MUTATES | CALLS;
+                }
+                let r = &self.locs[root as usize];
+                if self.returns && (r.result.is_some() || r.attrs & RETURNED != 0) {
+                    new |= RETURNED | MUTATES | CALLS;
+                    self.nested |= r.result.is_none();
                 }
             }
             if derefs == 0 {
@@ -198,8 +223,11 @@ impl Graph {
                 if self.outlives(root, l, funcs) {
                     let r = &self.locs[root as usize];
                     // A result that does not escape itself?
-                    let result = r.result.filter(|i| *i < RESULTS && !self.has(root, ESCAPES) && r.func == self.locs[l as usize].func);
-                    self.locs[l as usize].leaks.add(result.map_or(HEAP as usize, |i| RESULT0 + i), derefs);
+                    let own = !self.has(root, ESCAPES) && r.func == self.locs[l as usize].func;
+                    let result = r.result.filter(|i| *i < RESULTS && own).map(|i| RESULT0 + i);
+                    let content = r.content.filter(|i| *i < CONTENTS && own).map(|i| CONTENT0 + i);
+                    let buffer = (self.returns && own && r.attrs & RETURNED != 0).then_some(BUFFER);
+                    self.locs[l as usize].leaks.add(result.or(content).or(buffer).unwrap_or(HEAP as usize), derefs);
                 }
                 for (attr, sink) in [(MUTATES, MUTATOR), (CALLS, CALLEE)] {
                     if root_attrs & attr != 0 {
@@ -238,6 +266,9 @@ impl Graph {
         if l == MUTATOR || l == CALLEE {
             return false;
         }
+        if self.locs[l as usize].content.is_some() {
+            return true;
+        }
         let contains = |f: FuncId, mut c: FuncId| {
             while let Some(o) = funcs.outer(c) {
                 if o == f {
@@ -248,6 +279,10 @@ impl Graph {
             false
         };
         let (a, b) = (&self.locs[l as usize], &self.locs[other as usize]);
+        if self.returns && b.func == a.func && (a.result.is_some() || a.attrs & RETURNED != 0) {
+            // Once per call only.
+            return b.param || b.depth > 1;
+        }
         if a.result.is_some() {
             // What callers do with results is unknown, unless all calls of a closure are known.
             return !contains(b.func, a.func) || self.lost.contains(&a.func);

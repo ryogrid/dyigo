@@ -290,7 +290,7 @@ extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         let pc = regs[libc::REG_RIP as usize];
         // Oracle: canpanic.
         let sane = |mp: *const M| g == (*mp).curg && (*mp).locks == 0 && (*mp).mallocing == 0 && (*mp).preemptoff.len == 0 && (*mp).dying == 0;
-        if g.is_null() || !sane((*g).m) || sp < (*g).stack.lo || sp >= (*g).stack.hi || readgstatus(g) != Grunning {
+        if g.is_null() || !sane((*g).m) || sp < (*g).stack.lo || sp >= (*g).stack.hi || readgstatus(g) & !crate::runtime2::Gscan != Grunning {
             write_stderr(format!("unexpected fault address {addr:#x} at pc={pc:#x}\n").as_bytes());
             fatal_signal(&format!("fault (signal {sig})"), uc.cast());
         }

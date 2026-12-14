@@ -1,0 +1,56 @@
+exit 0
+2 a b 6 8
+xy x 4 6
+n4 n2 0
+[ x xx xxx xxxx] many: 5 base base
+p new true
+kept? kept? 1 true
+4 3 2 1 0 [0 1 2] 100 [7 8 9] 9
+a 12
+x
+part 2 kept part other 4
+i0 i1 i2 
+B A B
+6 p5 40
+deep
+self true
+v36 v24 v12 v00 
+sent 16
+6 1 m2
+2 a b 6 8
+xy x 4 6
+n4 n2 0
+[ x xx xxx xxxx] many: 5 base base
+p new true
+kept? kept? 3 true
+4 3 2 1 0 [0 1 2] 100 [7 8 9] 9
+a 12
+x
+part 2 kept part other 4
+i0 i1 i2 
+B A B
+6 p5 40
+deep
+self true
+v36 v24 v12 v00 
+sent 16
+6 1 m2
+2 a b 6 8
+xy x 4 6
+n4 n2 0
+[ x xx xxx xxxx] many: 5 base base
+p new true
+kept? kept? 5 true
+4 3 2 1 0 [0 1 2] 100 [7 8 9] 9
+a 12
+x
+part 2 kept part other 4
+i0 i1 i2 
+B A B
+6 p5 40
+deep
+self true
+v36 v24 v12 v00 
+sent 16
+6 1 m2
+600

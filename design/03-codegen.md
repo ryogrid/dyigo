@@ -160,14 +160,27 @@ allocation. Where TIR is not like gc's syntax tree:
 
 Objects on the stack are allocas of the function, one for each place in the code. An
 operation in a loop gets the same memory each time, which the loop depth makes safe. The
-collector scans stacks completely, so nothing has to be registered, and no pointer from the
-heap to a stack exists. Functions that call `runtime.GC` (`Program::collecting`) have
+collector scans stacks completely, so nothing has to be registered. Functions that call `runtime.GC` (`Program::collecting`) have
 nothing on the stack but plain variables, because a dead object there would keep others alive. Before such a call they also
 clear temporaries of earlier statements.
 
+In two respects it goes further than gc:
+
+- **Stores through pointers.** For gc, `p.f = x` stores to the heap. Here, if `p` can only lead to certain variables and
+  allocations (`pointees`, `lead`), `x` flows to these; and a summary also tells which parameters a function stores in
+  what another parameter points to (`Leaks::content`). The same goes for elements of slices. An array that `append` has to allocate is on the heap
+  even if nothing outlives the function, and can then hold addresses of the frame: nothing follows them, since the collector
+  passes over addresses outside of its spans, and stacks never move. Functions that form a component of more than 32
+  are first analysed together as gc does, then again one by one with these summaries.
+- **Memory of the caller for results** (`variant.rs`). Of a function that returns new objects of constant size there
+  is a second variant, `f$buf`, with the address of memory in the frame of the caller as first parameter. Callers use it if the result does
+  not escape from them, or pass on memory of their own callers. To find what can be there, the graph is solved a second time,
+  with results as a place of its own. Not for functions with closures or `defer`, for the runtime, and for `reflect`, which declares
+  `addReflectOff` `noescape` though it keeps the pointer.
+
 Sizes are those of gc: 128 KB for variables, 64 KB for other objects, 32 bytes for the first
-array of slices of unknown size and for results of string operations, a map header with one
-group. Not ported: moving the array of an appended slice to the heap when it escapes
+array of an append and for results of string operations, a map header with one
+group. Only slices made with a size that is not constant have 128 bytes instead of 32. Not ported: moving the array of an appended slice to the heap when it escapes
 (`move2heap`), and `string(b)` assigned to a variable whose only use is a map lookup.
 
 `tools/compare-escape.py` compares all decisions with `go build -gcflags='-m -l'`. Accepted
