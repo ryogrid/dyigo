@@ -1,6 +1,7 @@
 //! Scanner, AST and parser. Oracle: reference/go/src/cmd/compile/internal/syntax.
 
 pub mod ast;
+pub mod branches;
 pub mod constraint;
 mod line;
 pub mod parser;

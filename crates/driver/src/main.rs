@@ -1,7 +1,7 @@
 //! The `dyigo` command.
 
 use dyigo_load::{Loader, Source};
-use dyigo_syntax::{Error, SourceMap};
+use dyigo_syntax::{ast::Decl, Error, SourceMap};
 use dyigo_types2::{Checker, Config};
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
@@ -29,6 +29,8 @@ struct Options {
     lang: String,
     tags: Vec<String>,
     extra: Vec<(String, Source)>,
+    /// All functions must have bodies.
+    complete: bool,
 }
 
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -48,11 +50,12 @@ fn run() {
     let mut args = std::env::args().skip(1);
     let cmd = args.next().unwrap_or_default();
     let mut o = Options {
-        files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![],
+        files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![], complete: false,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(format!("{a} needs an argument")));
         match a.as_str() {
+            "-complete" => o.complete = true,
             "-O0" => o.opt = dyigo_llvm::OptLevel::None,
             "-o" => o.out = Some(value().into()),
             "-I" => {
@@ -107,9 +110,18 @@ fn run() {
 }
 
 fn report(map: &SourceMap, mut errs: Vec<Error>) -> ! {
+    // As cmd/compile/internal/base does: sorted, without repetitions, and
+    // only one syntax error per line.
     errs.sort_by(|a, b| (a.pos, &a.msg).cmp(&(b.pos, &b.msg)));
-    errs.dedup();
+    let (mut seen, mut lines) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     for e in errs {
+        if e.pos != 0 {
+            let p = map.position(e.pos);
+            let line = (p.file, p.line);
+            if e.msg.starts_with("syntax error") && !lines.insert(line.clone()) || !seen.insert((line, e.msg.clone())) {
+                continue;
+            }
+        }
         if e.pos == 0 { eprintln!("dyigo: {}", e.msg) } else { eprintln!("{}: {}", map.position(e.pos), e.msg) }
     }
     exit(1)
@@ -129,7 +141,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         l.tags.set(t, true);
     }
     l.extra.extend(o.extra.iter().cloned());
-    let program = match &o.dir {
+    let mut program = match &o.dir {
         Some(d) => {
             let d = d.canonicalize().unwrap_or_else(|e| fail(e));
             if let Some(m) = d.ancestors().find(|m| m.join("go.mod").exists()) {
@@ -140,10 +152,14 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         None => l.load_files(&o.files),
     };
     let map = l.source_map.clone();
-    if !program.syntax_errors.is_empty() {
-        report(&map.borrow(), program.syntax_errors);
+    let mut errs = std::mem::take(&mut program.syntax_errors);
+    for f in program.packages.iter().filter(|p| !p.in_std).flat_map(|p| &p.files) {
+        errs.extend(dyigo_syntax::branches::check_branches(f, &map.borrow()));
     }
-    let mut errs = vec![];
+    // Other errors found by the parser do not keep the oracle from type checking.
+    if errs.iter().any(|e| e.msg.starts_with("syntax error")) {
+        report(&map.borrow(), errs);
+    }
     if build {
         // Their checks would succeed, but the library needs the runtime of M3.
         for p in program.packages.iter().filter(|p| !p.in_std) {
@@ -158,7 +174,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
             report(&map.borrow(), errs);
         }
     }
-    let mut c = Checker::new(Config::default(), map.clone());
+    let mut c = Checker::new(Config { ignore_branch_errors: true, ..Config::default() }, map.clone());
     let mut out = vec![];
     for p in program.packages {
         c.conf.go_version = p.go_version.clone();
@@ -168,7 +184,30 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         errs.extend(p.files.iter().flat_map(|f| f.check_errors.iter().cloned()));
         out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order });
     }
-    errs.extend(c.errors.iter().map(|e| Error { pos: e.pos, msg: e.msg.clone() }));
+    for e in &c.errors {
+        let mut msg = e.msg.clone();
+        if msg.split(" requires go").nth(1).or(msg.split(": requires go").nth(1)).is_some_and(|r| r.ends_with(" or later")) {
+            // Say where the version comes from (noder/irgen.go).
+            let file = out.iter().flat_map(|p| &p.files).filter(|f| f.pos <= e.pos).max_by_key(|f| f.pos);
+            msg += &match file {
+                Some(f) if !f.go_version.is_empty() => format!(" (file declares //go:build {})", f.go_version),
+                _ => format!(" (-lang was set to {}; check go.mod)", o.lang),
+            };
+        }
+        errs.push(Error { pos: e.pos, msg });
+    }
+    if o.complete {
+        // Only the package itself, not those it imports.
+        for f in &out.last().unwrap().files {
+            for d in &f.decls {
+                let Decl::Func(d) = d else { continue };
+                let linked = || f.directives.iter().any(|x| x.text.split_whitespace().nth(1) == Some(&d.name.name) && x.text.starts_with("//go:linkname"));
+                if d.body.is_none() && !linked() {
+                    errs.push(Error { pos: d.pos, msg: "missing function body".into() });
+                }
+            }
+        }
+    }
     if !errs.is_empty() {
         report(&map.borrow(), errs);
     }

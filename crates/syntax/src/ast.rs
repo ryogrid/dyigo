@@ -289,3 +289,35 @@ impl Expr {
         matches!(&self.kind, ExprKind::Ident(n) if n == "_")
     }
 }
+
+impl Expr {
+    /// Calls `f` for the direct operands. Types other than literals' are skipped.
+    pub fn children(&self, f: &mut dyn FnMut(&Expr)) {
+        match &self.kind {
+            ExprKind::CompositeLit { elems, .. } => {
+                for e in elems {
+                    e.key.iter().for_each(&mut *f);
+                    f(&e.value);
+                }
+            }
+            ExprKind::Paren(x) | ExprKind::Selector(x, _) | ExprKind::TypeAssert(x, _) | ExprKind::Star(x) | ExprKind::Unary(_, x) => f(x),
+            ExprKind::Index(x, v) => {
+                f(x);
+                v.iter().for_each(&mut *f);
+            }
+            ExprKind::Slice(x, p) => {
+                f(x);
+                p.iter().flatten().for_each(|e| f(e));
+            }
+            ExprKind::Call { fun, args, .. } => {
+                f(fun);
+                args.iter().for_each(&mut *f);
+            }
+            ExprKind::Binary(_, x, y) => {
+                f(x);
+                f(y);
+            }
+            _ => {}
+        }
+    }
+}

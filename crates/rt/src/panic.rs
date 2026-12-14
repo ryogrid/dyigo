@@ -258,7 +258,7 @@ extern "C" fn error_method(data: *const Str) -> Str {
     unsafe { *data }
 }
 
-extern "C" fn fault_handler(sig: i32, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+extern "C" fn fault_handler(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
     unsafe {
         let g = getg();
         let addr = (*info).si_addr() as usize;
@@ -266,8 +266,9 @@ extern "C" fn fault_handler(sig: i32, info: *mut libc::siginfo_t, _: *mut libc::
             write_stderr(b"runtime: goroutine stack exceeds 1000000000-byte limit\n");
             crate::fatal("stack overflow");
         }
+        let pc = (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RIP as usize];
         // Generated code checks pointers explicitly, so any other fault is a bug.
-        write_stderr(format!("unexpected fault address {addr:#x}\n").as_bytes());
+        write_stderr(format!("unexpected fault address {addr:#x} at pc={pc:#x}\n").as_bytes());
         crate::fatal(&format!("fault (signal {sig})"));
     }
 }

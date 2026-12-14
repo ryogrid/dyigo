@@ -5,10 +5,13 @@ a Rust port of the Go runtime. It is derived from the official Go distribution,
 which is included as the submodule `reference/go` and serves as the reference
 for all behaviour. The only target is x86-64 Linux.
 
-**Status: prototype.** It compiles single-package programs that import nothing:
-no standard library, generics, complex numbers or range-over-func yet. Unsupported
-features are reported at compile time, but some invalid programs are still accepted. Progress is in
-[TODO.md](TODO.md), the design in [design/](design/README.md).
+**Status: the language is complete, the library is not.** Everything in the Go 1.27
+language compiles, including generics, generic methods and range-over-func, and
+programs may consist of several packages. Importing the standard library is not
+possible yet except for `unsafe`; `dyigo check` does type check such programs. The
+runtime is a prototype: one kernel thread per goroutine and a simple
+stop-the-world collector. Progress is in [TODO.md](TODO.md), the design in
+[design/](design/README.md).
 
 ## Building
 
@@ -18,6 +21,7 @@ Requirements: Rust, a C compiler, `lld`, and the LLVM 18 *shared library* (packa
     git submodule update --init
     cargo build
     target/debug/dyigo run hello.go
+    target/debug/dyigo run ./directory
     target/debug/dyigo build -o hello hello.go
     target/debug/dyigo emit-llvm hello.go
 
@@ -26,7 +30,10 @@ Requirements: Rust, a C compiler, `lld`, and the LLVM 18 *shared library* (packa
     cargo build && cargo test --workspace
     target/debug/dyigo-testdir --ratchet tests/expected-pass.txt
 
-The second command runs the official tests in `reference/go/test`.
+    target/debug/dyigo-testdir --typesdata
+
+The last two commands run the official tests in `reference/go/test` and the test data
+of the official type checker.
 `tools/build-oracle.sh` builds the official toolchain for comparisons, and
 `tools/record-diff.sh` uses it to record the expected results of `tests/diff`.
 

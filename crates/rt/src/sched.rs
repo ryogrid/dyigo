@@ -87,10 +87,12 @@ pub unsafe fn first_g() -> *mut G {
 unsafe fn spawn(start: *const extern "C" fn()) {
     let g = Box::into_raw(Box::new(G {
         id: 0, next: null_mut(), prev: null_mut(), status: Status::Starting, sp: 0, stack_hi: 0, stack_lo: 0,
-        context: null_mut(), thread: 0, start, wake: AtomicU32::new(0), frame: null_mut(), panics: null_mut(),
+        context: null_mut(), thread: 0, start: std::ptr::null(), wake: AtomicU32::new(0), frame: null_mut(), panics: null_mut(),
         armed: false, callee: std::ptr::null(),
     }));
     lock();
+    // Only now: until it is in the list, the collector does not see `g`.
+    (*g).start = start;
     (*g).id = NEXT_ID;
     NEXT_ID += 1;
     (*g).next = ALL;

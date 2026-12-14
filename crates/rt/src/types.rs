@@ -246,6 +246,8 @@ pub unsafe extern "C" fn rt_panic_assert(stat: *const RType, have: *const RType,
     } else if (*want).kind == INTERFACE {
         let i = find_itab(want, have).err().unwrap_or(0);
         let m = String::from_utf8_lossy(bytes((&(*want).methods())[i].name)).into_owned();
+        // Unexported names carry their package path.
+        let m = m.rsplit('.').next().unwrap();
         format!("interface conversion: {} is not {w}: missing method {m}", (*have).name())
     } else {
         format!("interface conversion: {s} is {}, not {w}", (*have).name())

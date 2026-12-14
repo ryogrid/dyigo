@@ -367,6 +367,11 @@ impl Checker {
                     self.condition(cond, "for");
                 }
                 self.simple_stmt(post);
+                // The parser has rejected this; avoid "declared and not used".
+                if let Some(Stmt { kind: StmtKind::Define { lhs, .. }, .. }) = post.as_deref() {
+                    self.use_lhs(&refs(lhs));
+                    self.use_(&refs(lhs));
+                }
                 self.block_stmt(inner | BREAK_OK | CONTINUE_OK, body);
                 self.close_scope();
             }

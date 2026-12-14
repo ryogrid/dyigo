@@ -10,12 +10,12 @@ rather than mutating the tree.
 
 ## Types
 
-The M1 checker interns types, so identity is index equality. That does not survive
-the port: interfaces are compared by computed type set, generic signatures modulo
-renaming of type parameters, and aliases must be kept for messages
-(`types2/predicates.go`). The M2 checker therefore uses the structural
-`identical` of types2, and types are interned only when lowering to TIR, where
-they are complete, concrete and free of aliases.
+The checker uses handles into tables where types2 uses pointers, and the structural
+`identical` of types2: interfaces are compared by computed type set, generic
+signatures modulo renaming of type parameters, and aliases are kept for messages
+(`types2/predicates.go`). Types are interned, so that identity is index equality,
+only in the lowering to TIR, where they are complete, concrete and free of
+aliases.
 
 Checking follows `types2` file by file: collect objects, resolve declarations
 with cycle detection (grey/black colouring), check bodies afterwards, then
@@ -53,9 +53,11 @@ Easy to miss when working from older knowledge of Go:
 `go.mod` or `//go:build`, as in `version.go`, including the per-iteration loop
 variables that begin with 1.22.
 
-## Order of work
+## Implementation
 
-M1 checks a useful subset and reports unknown features as *unsupported*. It still
-accepts some invalid programs (24 of the 524 plain `errorcheck` tests, mostly
-about directives, size limits and rarer rules). M2 replaces it with the systematic port, measured by
-`internal/types/testdata` and the `errorcheck` tests.
+`crates/types2` has one module per file of the oracle, with the same function
+names, so that the two can be read side by side and updated together. All
+packages of a program share one `Checker`; packages are checked in dependency
+order. Checks that gc makes outside types2 (label and branch checks, duplicate
+suppression, notes on language versions) are in `crates/syntax/src/branches.rs` and
+the driver. The state of conformance is recorded in `TODO.md`.

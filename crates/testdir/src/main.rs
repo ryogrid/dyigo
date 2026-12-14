@@ -1,100 +1,54 @@
-//! Runs the official tests of reference/go/test (design/07-testing.md).
-//! Oracle: src/cmd/internal/testdir/testdir_test.go. M1 covers `// run`.
+//! Runs the official tests of reference/go/test and of the type checker
+//! (design/07-testing.md). Oracle: src/cmd/internal/testdir/testdir_test.go.
 
-use std::collections::BTreeSet;
+mod errorcheck;
+mod recipe;
+mod regex;
+mod run;
+mod typesdata;
+
+use recipe::{Recipe, Verdict};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: dyigo-testdir [-v] [-j n] [--ratchet file | --update file] [test.go ...]
+const USAGE: &str = "usage: dyigo-testdir [flags] [test ...]
 
-Without arguments runs all `// run` tests. --ratchet fails if a listed test does
-not pass; --update adds newly passing tests to the file.";
+Runs all tests of reference/go/test, or those given: x.go is the test of that
+name, anything else selects the tests that contain the text.
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Verdict {
-    Pass,
-    Fail,
-    Unsupported,
-    Skip,
+  --kind k,...     only recipes of these kinds (run, errorcheck, rundir, ...); default all
+  --typesdata      run the suites of the type checker instead, without the dyigo command
+  --ratchet file   fail if a test listed there does not pass
+  --update file    add newly passing tests to the file
+  --dyigo file     the compiler; default is the one next to this program
+  -j n             number of tests run at the same time
+  -v               print a line for every test, and failures in full";
+
+/// Directories with tests, as in the oracle.
+const DIRS: [&str; 14] = [
+    ".", "ken", "chan", "interface", "internal/runtime/sys", "syntax", "dwarf", "fixedbugs", "codegen", "abi", "typeparam",
+    "typeparam/mdempsky", "arenas", "simd",
+];
+
+struct Options {
+    verbose: bool,
+    jobs: usize,
+    typesdata: bool,
+    kinds: Option<Vec<String>>,
+    ratchet: Option<PathBuf>,
+    update: Option<PathBuf>,
+    dyigo: PathBuf,
+    tests: Vec<String>,
 }
 
-fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
-    let test_dir = root.join("reference/go/test");
-    let dyigo = std::env::current_exe().unwrap().with_file_name("dyigo");
-    let (mut verbose, mut jobs) = (false, std::thread::available_parallelism().map_or(4, |n| n.get()));
-    let (mut ratchet, mut update, mut tests): (Option<PathBuf>, Option<PathBuf>, Vec<String>) = (None, None, vec![]);
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        let mut next = || args.next().unwrap_or_else(|| usage());
-        match a.as_str() {
-            "-v" => verbose = true,
-            "-j" => jobs = next().parse().unwrap_or_else(|_| usage()),
-            "--ratchet" => ratchet = Some(next().into()),
-            "--update" => update = Some(next().into()),
-            t if t.ends_with(".go") => tests.push(t.into()),
-            _ => usage(),
-        }
-    }
-    if tests.is_empty() {
-        let mut found = vec![];
-        walk(&test_dir, &mut found);
-        tests = found
-            .iter()
-            .filter(|p| recipe(&fs::read_to_string(p).unwrap_or_default()).is_some_and(|r| r[0] == "run"))
-            .map(|p| p.strip_prefix(&test_dir).unwrap().display().to_string())
-            .collect();
-        tests.sort();
-    }
-    assert!(!tests.is_empty(), "no tests found; run git submodule update --init");
-
-    let tmp = std::env::temp_dir().join(format!("dyigo-testdir-{}", std::process::id()));
-    fs::create_dir(&tmp).unwrap();
-    let (next, results) = (AtomicUsize::new(0), Mutex::new(vec![]));
-    std::thread::scope(|s| {
-        for _ in 0..jobs {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(t) = tests.get(i) else { return };
-                let (v, why) = run(&dyigo, &test_dir, t, &tmp.join(i.to_string()));
-                results.lock().unwrap().push((t.clone(), v, why));
-            });
-        }
-    });
-    fs::remove_dir_all(&tmp).unwrap();
-
-    let mut results = results.into_inner().unwrap();
-    results.sort_by(|a, b| a.0.cmp(&b.0));
-    for (t, v, why) in &results {
-        if verbose || *v == Verdict::Fail {
-            println!("{:<11} {t}\t{why}", format!("{v:?}").to_uppercase());
-        }
-    }
-    let count = |v| results.iter().filter(|r| r.1 == v).count();
-    println!(
-        "{} tests: {} pass, {} fail, {} unsupported, {} skipped",
-        results.len(), count(Verdict::Pass), count(Verdict::Fail), count(Verdict::Unsupported), count(Verdict::Skip)
-    );
-    let passed: BTreeSet<String> = results.iter().filter(|r| r.1 == Verdict::Pass).map(|r| r.0.clone()).collect();
-    let read = |p: &Path| -> BTreeSet<String> { fs::read_to_string(p).unwrap_or_default().lines().map(Into::into).collect() };
-    if let Some(p) = ratchet {
-        let lost: Vec<_> = read(&p).into_iter().filter(|t| tests.contains(t) && !passed.contains(t)).collect();
-        if !lost.is_empty() {
-            println!("regressions:\n  {}", lost.join("\n  "));
-            std::process::exit(1);
-        }
-        println!("ratchet holds");
-    }
-    if let Some(p) = update {
-        let all: Vec<_> = read(&p).union(&passed).cloned().collect();
-        println!("{}: {} tests", p.display(), all.len());
-        fs::write(p, all.join("\n") + "\n").unwrap();
-    }
+struct TestResult {
+    name: String,
+    kind: String,
+    verdict: Verdict,
+    why: String,
 }
 
 fn usage() -> ! {
@@ -102,141 +56,159 @@ fn usage() -> ! {
     std::process::exit(2)
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let p = e.path();
-        // Directories named x.dir hold the packages of multi-file tests.
-        if p.is_dir() && p.extension().is_none() {
-            walk(&p, out);
-        } else if p.extension().is_some_and(|e| e == "go") {
-            out.push(p);
-        }
-    }
-}
-
-/// The words of the execution recipe, e.g. `// run -gcflags=-l`.
-fn recipe(src: &str) -> Option<Vec<String>> {
-    let first = src.lines().find(|l| !l.trim().is_empty() && !l.starts_with("//go:build"))?;
-    let words: Vec<String> = first.strip_prefix("//")?.split_whitespace().map(Into::into).collect();
-    (!words.is_empty()).then_some(words)
-}
-
-/// Evaluates a build constraint for linux/amd64.
-fn constraint(e: &str) -> bool {
-    fn or(t: &mut std::iter::Peekable<std::vec::IntoIter<String>>) -> bool {
-        let mut v = and(t);
-        while t.next_if_eq("||").is_some() {
-            v |= and(t);
-        }
-        v
-    }
-    fn and(t: &mut std::iter::Peekable<std::vec::IntoIter<String>>) -> bool {
-        let mut v = not(t);
-        while t.next_if_eq("&&").is_some() {
-            v &= not(t);
-        }
-        v
-    }
-    fn not(t: &mut std::iter::Peekable<std::vec::IntoIter<String>>) -> bool {
-        match t.next().as_deref() {
-            Some("!") => !not(t),
-            Some("(") => {
-                let v = or(t);
-                t.next();
-                v
-            }
-            Some(w) => matches!(w, "linux" | "amd64" | "unix" | "gc" | "cgo") || w.starts_with("go1."),
-            None => false,
-        }
-    }
-    let spaced = e.replace('!', " ! ").replace('(', " ( ").replace(')', " ) ");
-    or(&mut spaced.split_whitespace().map(String::from).collect::<Vec<_>>().into_iter().peekable())
-}
-
-fn run(dyigo: &Path, dir: &Path, test: &str, tmp: &Path) -> (Verdict, String) {
-    let path = dir.join(test);
-    let src = match fs::read(&path) {
-        Ok(s) => String::from_utf8_lossy(&s).into_owned(),
-        Err(e) => return (Verdict::Fail, e.to_string()),
+fn options() -> Options {
+    let mut o = Options {
+        verbose: false, jobs: std::thread::available_parallelism().map_or(4, |n| n.get()), typesdata: false, kinds: None,
+        ratchet: None, update: None, dyigo: std::env::current_exe().unwrap().with_file_name("dyigo"), tests: vec![],
     };
-    if let Some(c) = src.lines().find_map(|l| l.strip_prefix("//go:build ")) {
-        if !constraint(c) {
-            return (Verdict::Skip, format!("constraint {c}"));
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut next = || args.next().unwrap_or_else(|| usage());
+        match a.as_str() {
+            "-v" => o.verbose = true,
+            "-j" => o.jobs = next().parse().unwrap_or_else(|_| usage()),
+            "--typesdata" => o.typesdata = true,
+            "--typesdata-child" => typesdata::child(Path::new(&next()), &next()),
+            "--kind" => o.kinds = Some(next().split(',').filter(|k| *k != "all").map(Into::into).collect()).filter(|k: &Vec<_>| !k.is_empty()),
+            "--ratchet" => o.ratchet = Some(next().into()),
+            "--update" => o.update = Some(next().into()),
+            "--dyigo" => o.dyigo = next().into(),
+            t if !t.starts_with('-') => o.tests.push(t.into()),
+            _ => usage(),
         }
     }
-    let Some(recipe) = recipe(&src) else { return (Verdict::Skip, "no recipe".into()) };
-    if recipe[0] != "run" {
-        return (Verdict::Unsupported, format!("recipe {}", recipe[0]));
-    }
-    if recipe[1..].iter().any(|a| a.starts_with('-')) {
-        return (Verdict::Unsupported, format!("flags {}", recipe[1..].join(" ")));
-    }
-    fs::create_dir(tmp).unwrap();
-    let r = compile_and_run(dyigo, dir, &path, &recipe[1..], tmp);
-    let _ = fs::remove_dir_all(tmp);
-    r
+    o
 }
 
-fn compile_and_run(dyigo: &Path, dir: &Path, path: &Path, args: &[String], tmp: &Path) -> (Verdict, String) {
-    let exe = tmp.join("test.exe");
-    let first = |s: &str| s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string();
-    let (status, out) = output(Command::new(dyigo).arg("build").arg("-o").arg(&exe).arg(path), tmp, 60);
-    match status {
-        Some(s) if s.success() => {}
-        Some(_) if out.contains(": unsupported: ") => {
-            return (Verdict::Unsupported, out.split("unsupported: ").nth(1).map(first).unwrap_or_default())
+fn main() {
+    let o = options();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let goroot = root.join("reference/go");
+    let mut tests = if o.typesdata { typesdata::list(&goroot.join("src")) } else { test_files(&goroot.join("test")) };
+    assert!(!tests.is_empty(), "no tests found; run git submodule update --init");
+    if !o.tests.is_empty() {
+        let all = tests.clone();
+        tests.retain(|t| o.tests.iter().any(|w| if all.contains(w) { t == w } else { t.contains(w.as_str()) }));
+        if tests.is_empty() {
+            eprintln!("no tests match");
+            std::process::exit(2);
         }
-        Some(_) => return (Verdict::Fail, format!("compile: {}", out.lines().find(|l| l.contains("panicked")).map(|l| l.to_string() + " " + out.lines().skip_while(|x| *x != l).nth(1).unwrap_or("")).unwrap_or_else(|| first(&out)))),
-        None => return (Verdict::Fail, "compile: timeout".into()),
     }
-    let (status, got) = output(Command::new(&exe).args(args).current_dir(dir), tmp, 30);
-    let want = fs::read(path.with_extension("out")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    match status {
-        None => (Verdict::Fail, "run: timeout".into()),
-        Some(s) if !s.success() => {
-            let s = s.code().map_or_else(|| format!("signal {}", s.signal().unwrap_or(0)), |c| format!("exit {c}"));
-            let line = got.lines().find(|l| l.starts_with("panic") || l.starts_with("fatal")).map(String::from);
-            (Verdict::Fail, format!("run: {s}: {}", line.unwrap_or_else(|| first(&got))))
+
+    let na = not_applicable(&fs::read_to_string(root.join("tests/not-applicable.txt")).unwrap_or_default());
+    let tmp = std::env::temp_dir().join(format!("dyigo-testdir-{}", std::process::id()));
+    fs::create_dir(&tmp).unwrap();
+    let (next, results) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    std::thread::scope(|s| {
+        for _ in 0..o.jobs.max(1) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(t) = tests.get(i) else { return };
+                let r = if let Some(why) = na.get(t) {
+                    Some(TestResult { name: t.clone(), kind: "individual".into(), verdict: Verdict::NA, why: why.clone() })
+                } else if o.typesdata {
+                    let (verdict, why) = typesdata::run(&goroot, t, &tmp.join(i.to_string()));
+                    let kind = t.rsplit('/').nth(1).unwrap_or("").into();
+                    Some(TestResult { name: t.clone(), kind, verdict, why })
+                } else {
+                    run_test(&o, &goroot.join("test"), t, &tmp.join(i.to_string()))
+                };
+                results.lock().unwrap().extend(r);
+            });
         }
-        Some(_) if got != want => {
-            let d = got.lines().zip(want.lines()).find(|(a, b)| a != b);
-            (Verdict::Fail, d.map_or("run: output length differs".into(), |(a, b)| format!("run: got {a:?}, want {b:?}")))
+    });
+    fs::remove_dir_all(&tmp).unwrap();
+    let mut results = results.into_inner().unwrap();
+    results.sort_by(|a, b| a.name.cmp(&b.name));
+    report(&o, &results);
+}
+
+/// `None` if the kind of the test is not selected.
+fn run_test(o: &Options, dir: &Path, name: &str, tmp: &Path) -> Option<TestResult> {
+    let path = dir.join(name);
+    let src = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let recipe = Recipe::parse(&String::from_utf8_lossy(&src));
+    let kind = match &recipe {
+        Ok(r) => r.action.clone(),
+        Err(_) => recipe::action(&String::from_utf8_lossy(&src)),
+    };
+    if o.kinds.as_ref().is_some_and(|k| !k.contains(&kind)) {
+        return None;
+    }
+    let (verdict, why) = match recipe {
+        Ok(recipe) => run::Test { dyigo: &o.dyigo, dir, name, tmp, recipe: &recipe }.run(),
+        Err(e) => e,
+    };
+    Some(TestResult { name: name.into(), kind, verdict, why })
+}
+
+fn report(o: &Options, results: &[TestResult]) {
+    for r in results {
+        if o.verbose || r.verdict == Verdict::Fail {
+            let why = if o.verbose { r.why.replace('\n', "\n\t") } else { r.why.lines().next().unwrap_or("").into() };
+            println!("{:<11} {}\t{why}", format!("{:?}", r.verdict).to_uppercase(), r.name);
         }
-        Some(_) => (Verdict::Pass, String::new()),
+    }
+
+    const COLUMNS: [(Verdict, &str); 5] = [
+        (Verdict::Pass, "pass"), (Verdict::Fail, "fail"), (Verdict::Unsupported, "unsupported"), (Verdict::Skip, "skipped"),
+        (Verdict::NA, "na"),
+    ];
+    let mut kinds: BTreeMap<&str, Vec<Verdict>> = BTreeMap::new();
+    for r in results {
+        kinds.entry(&r.kind).or_default().push(r.verdict);
+    }
+    let all: Vec<Verdict> = results.iter().map(|r| r.verdict).collect();
+    println!("{:<20} {:>6} {}", "kind", "tests", COLUMNS.map(|c| format!("{:>11}", c.1)).join(" "));
+    for (kind, v) in kinds.iter().map(|(k, v)| (*k, v)).chain([("total", &all)]) {
+        let counts = COLUMNS.map(|c| format!("{:>11}", v.iter().filter(|x| **x == c.0).count()));
+        println!("{kind:<20} {:>6} {}", v.len(), counts.join(" "));
+    }
+
+    let passed: BTreeSet<String> = results.iter().filter(|r| r.verdict == Verdict::Pass).map(|r| r.name.clone()).collect();
+    let read = |p: &Path| -> BTreeSet<String> { fs::read_to_string(p).unwrap_or_default().lines().map(Into::into).collect() };
+    if let Some(p) = &o.ratchet {
+        let listed = read(p);
+        let lost: Vec<_> = results.iter().map(|r| &r.name).filter(|n| listed.contains(*n) && !passed.contains(*n)).collect();
+        if !lost.is_empty() {
+            println!("regressions:");
+            lost.iter().for_each(|n| println!("  {n}"));
+            std::process::exit(1);
+        }
+        println!("ratchet holds");
+    }
+    if let Some(p) = &o.update {
+        let all: Vec<_> = read(p).union(&passed).cloned().collect();
+        println!("{}: {} tests", p.display(), all.len());
+        fs::write(p, all.join("\n") + "\n").unwrap();
     }
 }
 
-/// Runs a command with stdout and stderr combined; `None` is a timeout.
-fn output(cmd: &mut Command, tmp: &Path, secs: u64) -> (Option<ExitStatus>, String) {
-    let log = tmp.join("log");
-    let f = fs::File::create(&log).unwrap();
-    // Its own process group, so that a timeout also ends child processes.
-    cmd.stdin(Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f).process_group(0);
-    let mut child = cmd.spawn().unwrap_or_else(|e| panic!("cannot run {cmd:?}: {e}; build the whole workspace first"));
-    let status = wait(&mut child, Duration::from_secs(secs));
-    (status, String::from_utf8_lossy(&fs::read(&log).unwrap()).into_owned())
-}
-fn wait(c: &mut Child, limit: Duration) -> Option<ExitStatus> {
-    let start = Instant::now();
-    loop {
-        if let Some(s) = c.try_wait().unwrap() {
-            return Some(s);
+fn test_files(root: &Path) -> Vec<String> {
+    let mut out = vec![];
+    for d in DIRS {
+        for e in fs::read_dir(root.join(d)).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".go") && !name.starts_with('.') {
+                out.push(if d == "." { name } else { format!("{d}/{name}") });
+            }
         }
-        if start.elapsed() > limit {
-            let _ = Command::new("kill").args(["-9", &format!("-{}", c.id())]).status();
-            let _ = c.wait();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(5));
     }
+    out.sort();
+    out
+}
+
+/// Lines with a test and the reason why it does not apply to dyigo; `#` starts a comment.
+fn not_applicable(text: &str) -> BTreeMap<String, String> {
+    let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+    lines.map(|l| l.split_once(char::is_whitespace).map_or((l.into(), String::new()), |(t, why)| (t.into(), why.trim().into()))).collect()
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn constraints() {
-        assert!(super::constraint("linux && !windows"));
-        assert!(super::constraint("(arm64 || amd64) && cgo"));
-        assert!(!super::constraint("wasm || !gc"));
+    fn not_applicable() {
+        let m = super::not_applicable("# c\n\na/x.go  because of y\nz.go\n");
+        assert_eq!((m.len(), &m["a/x.go"][..], &m["z.go"][..]), (2, "because of y", ""));
     }
 }

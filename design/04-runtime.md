@@ -40,7 +40,9 @@ A conservative scan is only sound if it covers everything:
 - general **and vector registers** (LLVM moves pairs of pointers through `xmm`), from
   the signal context or the published save area;
 - Go pointers owned by the runtime. Rust heap memory is not scanned, so wait
-  queues, defer records and map tables live in GC memory or on scanned stacks.
+  queues, defer records and map tables live in GC memory or on scanned stacks. This
+  includes short windows: a closure whose only copy was in a goroutine record not
+  yet registered was once collected before it ran.
 
 ## Generation 2: the port (M5, M6)
 

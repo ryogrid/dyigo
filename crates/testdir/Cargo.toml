@@ -3,3 +3,8 @@ name = "dyigo-testdir"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+
+[dependencies]
+dyigo-syntax = { path = "../syntax" }
+dyigo-load = { path = "../load" }
+dyigo-types2 = { path = "../types2" }

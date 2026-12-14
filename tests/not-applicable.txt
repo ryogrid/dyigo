@@ -1,0 +1,38 @@
+# Tests of reference/go/test that do not apply to dyigo: path and reason. Tests with
+# flags that only have a meaning for gc need no entry; see the table in
+# crates/testdir/src/recipe.rs.
+
+# The oracle fails these, too (types2Failures in testdir_test.go).
+shift1.go types2 reports two errors that the test does not expect
+fixedbugs/issue10700.go types2 gives no hint about pointers to interfaces
+fixedbugs/issue18331.go types2 misses errors about misuse of //go:noescape
+fixedbugs/issue18419.go types2 reports a missing member rather than an unexported one
+fixedbugs/issue20233.go types2 reports two errors instead of one
+fixedbugs/issue20245.go types2 reports two errors instead of one
+fixedbugs/issue31053.go types2 reports an unknown field instead of an unexported one
+
+# These programs run the go command, so they test the official toolchain.
+const7.go runs the go command
+fixedbugs/bug369.go runs the go command
+fixedbugs/issue10607.go runs the go command
+fixedbugs/issue11771.go runs the go command
+fixedbugs/issue13268.go runs the go command
+fixedbugs/issue14636.go runs the go command
+fixedbugs/issue16037_run.go runs the go command
+fixedbugs/issue19658.go runs the go command
+fixedbugs/issue21317.go runs the go command
+fixedbugs/issue22660.go runs the go command
+fixedbugs/issue22662b.go runs the go command
+fixedbugs/issue26411.go runs the go command
+fixedbugs/issue33275_run.go runs the go command
+fixedbugs/issue33555.go runs the go command
+fixedbugs/issue36437.go runs the go command
+fixedbugs/issue46234.go runs the go command
+fixedbugs/issue52127.go runs the go command
+fixedbugs/issue54542.go runs the go command
+fixedbugs/issue9355.go runs the go command
+fixedbugs/issue9862_run.go runs the go command
+linkmain_run.go runs the go command
+linkobj.go runs the go command
+linkx_run.go runs the go command
+nosplit.go runs the go command

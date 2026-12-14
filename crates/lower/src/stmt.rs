@@ -383,8 +383,10 @@ impl Lower<'_> {
             }
             S::Range { key, value, define, x, body } => self.range(key.as_ref(), value.as_ref(), *define, x, body, label),
             S::Labeled(l, st) => {
-                let id = self.fx.last().unwrap().labels[&l.name];
-                self.push(Stmt::Label(id));
+                if l.name != "_" {
+                    let id = self.fx.last().unwrap().labels[&l.name];
+                    self.push(Stmt::Label(id));
+                }
                 self.stmt(st, Some(&l.name));
             }
             S::Decl(decls) => {

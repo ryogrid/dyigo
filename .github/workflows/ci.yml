@@ -1,0 +1,17 @@
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1
+      - run: sudo apt-get update && sudo apt-get install -y libllvm18 lld
+      - run: cargo build
+      - run: cargo test --workspace
+      - run: target/debug/dyigo-testdir --ratchet tests/expected-pass.txt
+      - run: target/debug/dyigo-testdir --typesdata

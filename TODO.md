@@ -6,11 +6,16 @@ Split items that take more than a day.
 
 ## Measurements
 
-| Suite | Result |
-|---|---|
-| `test/**` `// run` (1076) | 433 pass, 0 fail, 638 unsupported, 5 skipped |
-| `test/**` `// errorcheck` without flags (524), one-off measurement | 379 first error on an expected line, 28 on another line, 93 unsupported, 24 wrongly accepted |
-| Official sources parsed | 8466 of 8466 |
+| Suite | Pass | Fail | Unsupported | Not applicable or skipped |
+|---|---|---|---|---|
+| `test/**` all recipes (2734) | 1803 | 37 | 594 (584 import the standard library, M3) | 300 |
+| of these `run` (1053) | 556 | 1 | 476 | 20 |
+| of these `errorcheck` (668) | 518 | 31 | 0 | 119 |
+| of these `compile` (532) | 503 | 0 | 17 | 12 |
+| `types2` testdata (372) | 370 | 1 | 0 | 1 |
+
+All passing `run` tests also pass with a collection at every allocation, except
+two that take too long. `net/http` and everything it imports type checks without errors.
 
 ## M0 Foundation
 
@@ -32,34 +37,43 @@ Split items that take more than a day.
 - [x] `dyigo check/build/run/emit-llvm`
 - [x] Runner for the official `// run` tests, ratchet list
 - [x] Differential tests against the official go1.27.4
-- [ ] Complex numbers
+- [x] Complex numbers
 - [ ] Runner: resource limits for tests
-- [ ] CI configuration (build, tests, ratchet)
+- [x] CI configuration (build, tests, ratchet)
 
 ## M2 Full language
 
-- [ ] Typed IR (TIR) and lowering from it
-- [ ] Parser error recovery and exact messages; `//line`
-- [ ] Runner: `errorcheck`, `compile`, `compiledir`, `rundir`, `runoutput`, `build`
-- [ ] Runner: `internal/types/testdata`
-- [ ] Port types2: objects, scopes, declarations, cycle detection, aliases
-- [ ] Port types2: expressions, conversions, shifts, constants beyond small exponents
-- [ ] Port types2: statements, labels, return analysis, several errors per run
-- [ ] Port types2: type sets, unification, inference
-- [ ] Generic functions and types: instantiation and monomorphisation
-- [ ] Generic methods (1.27)
-- [ ] Promoted fields as keys in struct literals (1.27)
-- [ ] Range-over-func, including defer in the body
-- [ ] Language version gates; loop variable semantics before 1.22
-- [ ] Order of evaluation between variable reads and calls as in gc
-- [ ] Multiple packages, imports, initialisation across packages
-- [ ] Package `unsafe`
-- [ ] Static initialisation of package variables
+- [x] Typed IR (TIR) and lowering to and from it
+- [x] Parser error recovery and exact messages; `//line`; label and branch checks
+- [x] Runner: all recipes of the official test driver
+- [x] Runner: `internal/types/testdata`
+- [x] Port of types2: objects, scopes, declarations, cycles, aliases
+- [x] Port of types2: expressions, conversions, shifts; port of go/constant
+- [x] Port of types2: statements, labels, return analysis, several errors per run
+- [x] Port of types2: type sets, unification, inference
+- [x] Generic functions, types and methods (1.27) by monomorphisation
+- [x] Promoted fields as keys in struct literals (1.27)
+- [x] Range-over-func, including defer, goto and return in the body
+- [x] Language version gates; loop variable semantics before 1.22
+- [x] Order of evaluation between variable reads and calls as in gc
+- [x] Package loader, multiple packages, initialisation across packages
+- [x] Package `unsafe`
+- [x] Static initialisation of package variables
+
+Left over, each visible as a failing `errorcheck` test:
+
+- [ ] Checks gc makes outside types2: misplaced and malformed directives
+      (`directive*.go`, `linkname3.go`), `go:embed`, `go:notinheap` types
+- [ ] Size limits: types, stack frames and constants too large for the target
+- [ ] Non-canonical and absolute import paths
+- [ ] A third range variable reported only without other errors (`issue50372.go`)
 
 ## M3 Standard library
 
 - [ ] Type descriptors with the layouts of `internal/abi`
-- [ ] Linkname manifest generator and overlay mechanism
+- [ ] Linkname manifest generator; use of the loader's overlay; generated files
+      `internal/buildcfg/zbootstrap.go` and `runtime/internal/sys/zversion.go`
+- [ ] Split the module so that packages are compiled in parallel
 - [ ] Intrinsics: atomics, `math/bits`
 - [ ] `internal/runtime/maps` replaces the prototype map
 - [ ] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`

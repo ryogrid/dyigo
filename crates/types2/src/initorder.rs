@@ -184,7 +184,7 @@ mod tests {
         let (_, errors) = order(&[("a", &["f"]), ("f", &["b"]), ("b", &["a"])]);
         assert_eq!(
             errors,
-            ["initialization cycle for a\n\tp.go:1:2: a refers to f\n\tp.go:1:3: f refers to b\n\tp.go:1:4: b refers to a"]
+            ["initialization cycle for a\n\tp.go:1:1: a refers to f\n\tp.go:1:2: f refers to b\n\tp.go:1:3: b refers to a"]
         );
     }
 }
