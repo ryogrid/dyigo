@@ -125,6 +125,7 @@ defer.go
 deferfin.go
 defernil.go
 deferprint.go
+devirtualization_nil_panics.go
 directive.go
 directive2.go
 divide.go
@@ -458,6 +459,8 @@ fixedbugs/bug343.go
 fixedbugs/bug344.go
 fixedbugs/bug345.go
 fixedbugs/bug346.go
+fixedbugs/bug347.go
+fixedbugs/bug348.go
 fixedbugs/bug349.go
 fixedbugs/bug350.go
 fixedbugs/bug351.go
@@ -670,6 +673,7 @@ fixedbugs/issue11590.go
 fixedbugs/issue11610.go
 fixedbugs/issue11610a.go
 fixedbugs/issue11614.go
+fixedbugs/issue11656.go
 fixedbugs/issue11674.go
 fixedbugs/issue11699.go
 fixedbugs/issue11737.go
@@ -728,6 +732,7 @@ fixedbugs/issue14520a.go
 fixedbugs/issue14540.go
 fixedbugs/issue14553.go
 fixedbugs/issue14591.go
+fixedbugs/issue14646.go
 fixedbugs/issue14651.go
 fixedbugs/issue14652.go
 fixedbugs/issue14725.go
@@ -799,6 +804,7 @@ fixedbugs/issue17111.go
 fixedbugs/issue17194.go
 fixedbugs/issue17270.go
 fixedbugs/issue17328.go
+fixedbugs/issue17381.go
 fixedbugs/issue17551.go
 fixedbugs/issue17588.go
 fixedbugs/issue17596.go
@@ -811,6 +817,7 @@ fixedbugs/issue17758.go
 fixedbugs/issue17918.go
 fixedbugs/issue18089.go
 fixedbugs/issue18092.go
+fixedbugs/issue18149.go
 fixedbugs/issue18231.go
 fixedbugs/issue18392.go
 fixedbugs/issue18393.go
@@ -843,6 +850,7 @@ fixedbugs/issue19246.go
 fixedbugs/issue19275.go
 fixedbugs/issue19323.go
 fixedbugs/issue19359.go
+fixedbugs/issue19467.go
 fixedbugs/issue19482.go
 fixedbugs/issue19515.go
 fixedbugs/issue19548.go
@@ -900,6 +908,7 @@ fixedbugs/issue21655.go
 fixedbugs/issue21687.go
 fixedbugs/issue21770.go
 fixedbugs/issue21808.go
+fixedbugs/issue21879.go
 fixedbugs/issue21882.go
 fixedbugs/issue21887.go
 fixedbugs/issue21934.go
@@ -908,6 +917,7 @@ fixedbugs/issue21979.go
 fixedbugs/issue21988.go
 fixedbugs/issue22063.go
 fixedbugs/issue22076.go
+fixedbugs/issue22083.go
 fixedbugs/issue22164.go
 fixedbugs/issue22198.go
 fixedbugs/issue22200.go
@@ -922,6 +932,7 @@ fixedbugs/issue22429.go
 fixedbugs/issue22458.go
 fixedbugs/issue22581.go
 fixedbugs/issue22605.go
+fixedbugs/issue22662.go
 fixedbugs/issue22683.go
 fixedbugs/issue22781.go
 fixedbugs/issue22794.go
@@ -1017,6 +1028,7 @@ fixedbugs/issue26495.go
 fixedbugs/issue26616.go
 fixedbugs/issue26855.go
 fixedbugs/issue27143.go
+fixedbugs/issue27201.go
 fixedbugs/issue27232.go
 fixedbugs/issue27267.go
 fixedbugs/issue27278.go
@@ -1061,6 +1073,7 @@ fixedbugs/issue29362.go
 fixedbugs/issue29362b.go
 fixedbugs/issue29389.go
 fixedbugs/issue29402.go
+fixedbugs/issue29504.go
 fixedbugs/issue29562.go
 fixedbugs/issue29610.go
 fixedbugs/issue29612.go
@@ -1068,6 +1081,7 @@ fixedbugs/issue29735.go
 fixedbugs/issue29855.go
 fixedbugs/issue29870.go
 fixedbugs/issue29870b.go
+fixedbugs/issue29919.go
 fixedbugs/issue29943.go
 fixedbugs/issue30061.go
 fixedbugs/issue30085.go
@@ -1129,6 +1143,7 @@ fixedbugs/issue33355.go
 fixedbugs/issue33386.go
 fixedbugs/issue33438.go
 fixedbugs/issue33460.go
+fixedbugs/issue33724.go
 fixedbugs/issue33739.go
 fixedbugs/issue33866.go
 fixedbugs/issue33903.go
@@ -1285,6 +1300,7 @@ fixedbugs/issue45359.go
 fixedbugs/issue4545.go
 fixedbugs/issue45503.go
 fixedbugs/issue45606.go
+fixedbugs/issue4562.go
 fixedbugs/issue45665.go
 fixedbugs/issue45693.go
 fixedbugs/issue45706.go
@@ -1469,6 +1485,7 @@ fixedbugs/issue56777.go
 fixedbugs/issue56778.go
 fixedbugs/issue56923.go
 fixedbugs/issue5698.go
+fixedbugs/issue56990.go
 fixedbugs/issue5704.go
 fixedbugs/issue57309.go
 fixedbugs/issue5753.go
@@ -1481,12 +1498,15 @@ fixedbugs/issue5809.go
 fixedbugs/issue58161.go
 fixedbugs/issue5820.go
 fixedbugs/issue58293.go
+fixedbugs/issue58300.go
+fixedbugs/issue58300b.go
 fixedbugs/issue58325.go
 fixedbugs/issue58339.go
 fixedbugs/issue58341.go
 fixedbugs/issue58345.go
 fixedbugs/issue5841.go
 fixedbugs/issue58439.go
+fixedbugs/issue5856.go
 fixedbugs/issue58563.go
 fixedbugs/issue58572.go
 fixedbugs/issue58671.go
@@ -1698,6 +1718,7 @@ fixedbugs/issue76008.go
 fixedbugs/issue7648.go
 fixedbugs/issue76709.go
 fixedbugs/issue7675.go
+fixedbugs/issue7690.go
 fixedbugs/issue76950.go
 fixedbugs/issue77303.go
 fixedbugs/issue7740.go
@@ -1742,6 +1763,7 @@ fixedbugs/issue79236b.go
 fixedbugs/issue79274.go
 fixedbugs/issue79274a.go
 fixedbugs/issue7944.go
+fixedbugs/issue79762.go
 fixedbugs/issue79812.go
 fixedbugs/issue79874.go
 fixedbugs/issue79886.go
@@ -1879,6 +1901,9 @@ initexp.go
 initialize.go
 initializerr.go
 initloop.go
+inline_caller.go
+inline_callers.go
+inline_literal.go
 int_lit.go
 intcvt.go
 interface/bigdata.go

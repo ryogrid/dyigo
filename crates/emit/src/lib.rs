@@ -431,14 +431,11 @@ impl Emit {
         }
         self.f.body.push_str("  ");
         self.f.body.push_str(s);
-        if s.starts_with("call ") || s.contains(" = call ") {
-            let (line, col) = self.f.line;
-            // Merged calls would have no line.
-            if !s.contains("@llvm.") {
-                self.f.body.push_str(" nomerge");
-            }
-            write!(self.f.body, ", !dbg !DILocation(line: {line}, column: {col}, scope: {})", units::scope(self.f.file)).unwrap();
+        if (s.starts_with("call ") || s.contains(" = call ")) && !s.contains("@llvm.") {
+            self.f.body.push_str(" nomerge"); // merged calls have no line
         }
+        let (line, col) = self.f.line;
+        write!(self.f.body, ", !dbg !DILocation(line: {line}, column: {col}, scope: {})", units::scope(self.f.file)).unwrap();
         self.f.body.push('\n');
     }
     fn val(&mut self, s: &str) -> String {

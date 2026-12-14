@@ -14,3 +14,11 @@ opt-level = 1
 [profile.release]
 panic = "abort"
 debug = 1
+
+# Goes into every compiled program.
+[profile.dev.package.dyigo-rt]
+debug = "line-tables-only"
+[profile.dev.package.gimli]
+debug = false
+[profile.dev.package.addr2line]
+debug = false
