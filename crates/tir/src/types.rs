@@ -111,6 +111,8 @@ pub struct Types {
     kinds: Vec<Kind>,
     index: HashMap<Kind, Ty>,
     pub named: Vec<Named>,
+    /// Names of packages by import path.
+    pub packages: HashMap<String, String>,
 }
 
 impl Default for Types {
@@ -121,7 +123,7 @@ impl Default for Types {
 
 impl Types {
     pub fn new() -> Types {
-        let mut t = Types { kinds: vec![], index: HashMap::new(), named: vec![] };
+        let mut t = Types { kinds: vec![], index: HashMap::new(), named: vec![], packages: HashMap::new() };
         t.mk(Kind::Invalid);
         for (b, _) in BASICS {
             assert_eq!(t.mk(Kind::Basic(b)), b.ty());
@@ -221,9 +223,10 @@ impl Types {
             _ => true,
         }
     }
-    /// Is the interface data word of this type the value itself?
+    /// Is the interface data word of this type the value itself? It can be a
+    /// struct or array around a pointer. Oracle: types.IsDirectIface.
     pub fn is_direct(&self, t: Ty) -> bool {
-        matches!(self.ukind(t), Kind::Pointer(_) | Kind::Map(..) | Kind::Chan(..) | Kind::Func(_) | Kind::Basic(Basic::UnsafePointer))
+        self.size_align(t).0 == 8 && self.has_pointers(t)
     }
 
     /// Size and alignment on 64-bit targets. Oracle: types2/gcsizes.go.
@@ -308,7 +311,10 @@ impl Types {
             Kind::Func(_) => format!("func{}", self.sig_name(t)),
             Kind::Interface(m) if m.is_empty() => "interface {}".into(),
             Kind::Interface(m) => {
-                let m: Vec<_> = m.iter().map(|(n, t)| format!("{}{}", unqualified(n), self.sig_name(*t))).collect();
+                let m: Vec<_> = m.iter().map(|(n, t)| {
+                    let pkg = n.rsplit_once('.').map(|(p, _)| format!("{}.", self.packages.get(p).map_or(p, |s| s)));
+                    format!("{}{}{}", pkg.unwrap_or_default(), unqualified(n), self.sig_name(*t))
+                }).collect();
                 format!("interface {{ {} }}", m.join("; "))
             }
         }

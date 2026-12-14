@@ -26,6 +26,14 @@ fn varint(mut n: usize, out: &mut Vec<u8>) {
     }
     out.push(n as u8);
 }
+fn is_exported(name: &str) -> bool {
+    name.chars().next().is_some_and(char::is_uppercase)
+}
+/// The name of a named type without package and type arguments.
+fn base_name(name: &str) -> &str {
+    let name = name.split('[').next().unwrap();
+    name.rsplit('.').next().unwrap()
+}
 /// The package path of a qualified name.
 fn package(name: &str) -> Option<&str> {
     name.rsplit_once('.').map(|p| p.0)
@@ -116,7 +124,12 @@ impl Emit {
 
     /// abi.Name: flags, length, text, optional tag and package path.
     fn abi_name(&mut self, name: &str, tag: &str, embedded: bool, pkg: Option<&str>) -> String {
-        let exported = name.chars().next().is_some_and(char::is_uppercase);
+        self.abi_bytes(name, is_exported(name), tag, embedded, pkg)
+    }
+    fn pkg_path(&mut self, path: &str) -> String {
+        if path.is_empty() { "null".into() } else { self.abi_bytes(path, false, "", false, None) }
+    }
+    fn abi_bytes(&mut self, name: &str, exported: bool, tag: &str, embedded: bool, pkg: Option<&str>) -> String {
         let mut b = vec![exported as u8 | (!tag.is_empty() as u8) << 1 | (pkg.is_some() as u8) << 2 | (embedded as u8) << 3];
         varint(name.len(), &mut b);
         b.extend(name.bytes());
@@ -125,7 +138,7 @@ impl Emit {
             b.extend(tag.bytes());
         }
         let Some(pkg) = pkg else { return self.bytes(&b) };
-        let p = self.abi_name(pkg, "", false, None);
+        let p = self.pkg_path(pkg);
         let key = format!("name:{b:?}{pkg}").into_bytes();
         if let Some(s) = self.strings.get(&key) {
             return s.clone();
@@ -200,9 +213,17 @@ impl Emit {
         let named = types.as_named(t).cloned();
         let direct = types.is_direct(t);
         let comparable = types.comparable(t);
-        let mut pkg = named.as_ref().map(|n| n.pkg.clone());
+        // Oracle: typePkg. Names carry a package only if it is another one.
+        let pkg = match types.kind(t) {
+            Kind::Array(_, e) | Kind::Slice(e) | Kind::Pointer(e) | Kind::Chan(_, e) => types.as_named(*e),
+            _ => named.as_ref(),
+        };
+        let pkg = match types.kind(t) {
+            Kind::Basic(Basic::UnsafePointer) => "unsafe".to_string(),
+            _ => pkg.map_or(String::new(), |n| n.pkg.clone()),
+        };
         let pointer = self.p.types.ptr(t);
-        if self.p.methods.contains_key(&pointer) {
+        if named.is_some() || self.p.methods.contains_key(&pointer) {
             self.rtype(pointer); // reflect finds it through PtrToThis
         }
 
@@ -241,11 +262,10 @@ impl Emit {
                 19
             }
             Kind::Interface(m) => {
-                let path = m.iter().find_map(|m| package(&m.0)).map(String::from).or(pkg.clone().filter(|p| !p.is_empty()));
-                field!("ptr", path.map_or("null".into(), |p| self.abi_name(&p, "", false, None)));
+                field!("ptr", self.pkg_path(&pkg));
                 let mut list = vec![];
                 for (n, sig) in m {
-                    let nm = self.abi_name(unqualified(n), "", false, package(n));
+                    let nm = self.abi_name(unqualified(n), "", false, package(n).filter(|p| *p != pkg));
                     let sig = self.rtype(*sig);
                     list.push(format!("{{i32, i32}} {{{}, {}}}", off(&nm), off(&sig)));
                 }
@@ -267,12 +287,12 @@ impl Emit {
                 23
             }
             Kind::Struct(f) => {
-                let path = f.iter().find_map(|f| package(&f.name)).map(String::from);
-                field!("ptr", path.map_or("null".into(), |p| self.abi_name(&p, "", false, None)));
+                let path = f.iter().find_map(|f| package(&f.name)).unwrap_or("").to_string();
+                field!("ptr", self.pkg_path(&path));
                 let offs = self.p.types.struct_layout(t).0;
                 let mut list = vec![];
                 for (f, o) in f.iter().zip(offs) {
-                    let n = self.abi_name(unqualified(&f.name), &f.tag, f.embedded, package(&f.name));
+                    let n = self.abi_name(unqualified(&f.name), &f.tag, f.embedded, None);
                     let ft = self.rtype(f.ty);
                     list.push(format!("{{ptr, ptr, i64}} {{ptr {n}, ptr {ft}, i64 {o}}}"));
                 }
@@ -286,15 +306,9 @@ impl Emit {
 
         let methods = if matches!(under, Kind::Interface(_)) { vec![] } else { self.p.methods.get(&t).cloned().unwrap_or_default() };
         let mut flags = 0;
-        if matches!(self.p.types.kind(t), Kind::Basic(Basic::UnsafePointer)) {
-            pkg = Some("unsafe".into());
-        }
-        if pkg.is_some() || !methods.is_empty() {
+        if named.is_some() || pkg == "unsafe" || !methods.is_empty() {
             flags |= UNCOMMON;
-            let path = match &pkg {
-                Some(p) if !p.is_empty() => self.abi_name(p, "", false, None),
-                _ => "null".into(),
-            };
+            let path = self.pkg_path(&pkg);
             // The method table follows the uncommon part and, for functions,
             // the parameter types.
             let exported = methods.iter().filter(|m| package(&m.name).is_none()).count();
@@ -306,7 +320,7 @@ impl Emit {
             field!("ptr", self.rtype(p));
         }
         for m in &methods {
-            let n = self.abi_name(unqualified(&m.name), "", false, package(&m.name));
+            let n = self.abi_name(unqualified(&m.name), "", false, package(&m.name).filter(|p| *p != pkg));
             tys.extend(["i32"; 4]);
             vals.push(off(&n));
             // Methods that cannot be called are not compiled.
@@ -353,7 +367,12 @@ impl Emit {
             "null".into()
         };
         let hash = self.type_hash(t);
-        let str = self.abi_name(&name, "", false, None);
+        let sym = match self.p.types.kind(t) {
+            Kind::Pointer(e) => self.p.types.as_named(*e),
+            _ => named.as_ref(),
+        };
+        let exported = sym.is_some_and(|n| is_exported(base_name(&n.name)));
+        let str = self.abi_bytes(&name, exported, "", false, None);
         format!(
             "{{i64, i64, i32, i8, i8, i8, i8, ptr, ptr, i32, i32{}}} {{i64 {size}, i64 {ptr_bytes}, i32 {}, i8 {flags}, i8 {align}, i8 {align}, \
              i8 {kind}, ptr {equal}, ptr {mask}, {}, @PTRTOTHIS@{}}}",

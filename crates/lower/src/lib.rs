@@ -107,6 +107,8 @@ pub struct Lower<'a> {
     /// Types converted to interfaces whose method tables are not built yet.
     iface_queue: Vec<Ty>,
     live: types::Live,
+    /// Functions taking the receiver first, by type and method.
+    direct_methods: HashMap<(Ty, String), FuncId>,
     links: link::Links,
     /// Import path of the package of the function being lowered.
     package: String,
@@ -128,7 +130,7 @@ pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::Ha
     let mut l = Lower {
         c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
         named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, package_inits: Default::default(), decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
-        globals: HashMap::new(), iface_queue: vec![], live: Default::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
+        globals: HashMap::new(), iface_queue: vec![], live: Default::default(), direct_methods: HashMap::new(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
     };
     l.program(packages);
     if l.errors.is_empty() { Ok(l.p) } else { Err(l.errors) }
@@ -156,6 +158,7 @@ impl Lower<'_> {
                 }
             }
         }
+        self.p.types.packages = packages.iter().map(|p| (self.c.package(p.id).path.clone(), self.c.package(p.id).name.to_string())).collect();
         self.package_order = packages.iter().enumerate().map(|(i, p)| (self.c.package(p.id).path.clone(), i)).collect();
         self.collect_links(packages);
         self.runtime_functions();

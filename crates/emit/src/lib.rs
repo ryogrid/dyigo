@@ -94,9 +94,13 @@ impl Emit {
         let mut roots = vec![];
         for g in &globals {
             let (size, align) = self.p.types.size_align(g.ty);
+            // runtime.zeroVal, an array of bytes, is used as a value of any type.
+            let align = if size >= 8 { align.max(8) } else { align.max(1) };
             let name = global_name(&g.symbol);
             let (ll, init) = self.global_init(&globals, g.ty, &g.init);
-            self.define(&name, "global ", &format!("{ll} {init}, align {}", align.max(1)));
+            // reflect relies on faults of writes to this.
+            let kind = if g.symbol == "runtime.staticuint64s" { "constant " } else { "global " };
+            self.define(&name, kind, &format!("{ll} {init}, align {align}"));
             if self.p.types.has_pointers(g.ty) && size > 0 {
                 roots.push(format!("{{ptr, i64}} {{ptr {name}, i64 {size}}}"));
             }
