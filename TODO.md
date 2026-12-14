@@ -8,11 +8,11 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2358 | 66 | 10 | 300 |
-| of these `run` (1053) | 973 | 59 | 1 | 20 |
+| `test/**` all recipes (2734) | 2363 | 61 | 10 | 300 |
+| of these `run` (1053) | 975 | 57 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 
-| of these `compile` (532) | 503 | 0 | 17 | 12 |
+| of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
 The `run` and `compile` rows date from before the runtime is being replaced (M3).
@@ -90,7 +90,8 @@ Left over, without a failing test:
 - [x] `syscall`, `time`, `os`, `fmt`
 - [ ] `testing` with a reduced `testdeps`; run the library's own tests
 - [ ] Export data and object cache
-- [ ] Minimal cgo: call a C function, reusing `cmd/cgo` and `runtime/cgo/*.c`
+- [x] Minimal cgo, reusing `cmd/cgo`: calls in both directions, threads created by C, pointer
+      checks (see [design/05](design/05-cgo-abi.md) for what M7 adds)
 
 ## M4 Quality of code
 
@@ -122,7 +123,9 @@ Left over, without a failing test:
 
 ## M7 cgo and tools
 
-- [ ] Complete cgo contract, callbacks, threads created by C
+- [ ] Complete cgo contract: `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
+- [ ] cgo in the standard library (`net`, `os/user`), SWIG
+- [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`
 - [ ] `c-archive`, `c-shared`
 - [ ] Official cgo tests; header and layout comparison
 - [ ] Compile `cmd/cgo` and `cmd/go` with dyigo; `compile`/`link` tool protocol

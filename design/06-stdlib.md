@@ -18,6 +18,7 @@ the submodule itself is never edited.
 | `testing/internal/testdeps` | Overlay without fuzzing, coverage and profiles, which would pull in `crypto`, `os/exec` and `pprof`. Seed corpora are read |
 | `internal/buildcfg`, `time/tzdata` | The files `cmd/dist` generates: one in the overlay, the other made by the loader from `lib/time/zoneinfo.zip` |
 | `math`, `crypto/*`, `hash/crc32`, `math/big` | Assembly disabled |
+| `runtime/cgo` | `Handle`, `Incomplete` and the links to libc functions; its C code is in `rt`, see 05 |
 
 ## Assembly
 

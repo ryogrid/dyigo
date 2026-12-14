@@ -2,7 +2,7 @@
 //! in comments. `// ERROR rx` refers to the line of the comment, `/* ERROR rx */` to
 //! the token after it.
 
-#[path = "../../testdir/src/regex.rs"]
+#[path = "../../regex/src/lib.rs"]
 #[allow(dead_code)]
 mod regex;
 

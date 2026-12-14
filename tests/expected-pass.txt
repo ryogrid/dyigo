@@ -1147,6 +1147,7 @@ fixedbugs/issue35652.go
 fixedbugs/issue35739.go
 fixedbugs/issue36085.go
 fixedbugs/issue36259.go
+fixedbugs/issue36705.go
 fixedbugs/issue36723.go
 fixedbugs/issue3705.go
 fixedbugs/issue37246.go
@@ -1315,7 +1316,9 @@ fixedbugs/issue46957.go
 fixedbugs/issue47068.go
 fixedbugs/issue47087.go
 fixedbugs/issue47131.go
+fixedbugs/issue47185.go
 fixedbugs/issue47201.go
+fixedbugs/issue47227.go
 fixedbugs/issue4734.go
 fixedbugs/issue4748.go
 fixedbugs/issue4752.go
@@ -1633,6 +1636,8 @@ fixedbugs/issue70481.go
 fixedbugs/issue7050.go
 fixedbugs/issue7083.go
 fixedbugs/issue71184.go
+fixedbugs/issue71225.go
+fixedbugs/issue71226.go
 fixedbugs/issue7129.go
 fixedbugs/issue7150.go
 fixedbugs/issue7153.go

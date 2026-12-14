@@ -1,6 +1,7 @@
 //! Finds and parses the packages of a program, with everything they import.
 //! Oracle: go/build/build.go and cmd/go/internal/load, as far as needed to compile
 //! programs that use only the standard library and their own module.
+//! Packages that import "C" are processed by cgo first, see cgo.rs.
 
 pub mod cgo;
 mod flags;

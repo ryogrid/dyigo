@@ -10,7 +10,7 @@
    | dyigo-lower     monomorphisation, order        -> TIR
    | dyigo-emit      code generation                -> textual LLVM IR
    | dyigo-llvm      parse, verify, optimise, emit  -> .o
-   | cc + lld        with libdyigo_rt.a             -> executable
+   | cc + lld        with libdyigo_rt.a, C objects  -> executable
 ```
 
 ## Crates
@@ -28,6 +28,7 @@
 | `crates/rt` | The runtime, built as a static library | `src/runtime`, `internal/runtime/*` |
 | `crates/driver` | `dyigo` command: package loading, build, link | `cmd/go`, `cmd/link` |
 | `crates/testdir` | Runs the official tests | `cmd/internal/testdir` |
+| `crates/regex` | Small matcher for the tests and for the flags of `#cgo` lines | `regexp` |
 
 The compiler crates never depend on `rt`. Facts they share (runtime function
 signatures, descriptor layouts) are few and covered by tests.
