@@ -19,9 +19,10 @@ func rtMain(c int32, v **byte, start func()) {
 	goargs()
 	goenvs_unix()
 	parseRuntimeDebugVars(gogetenv("GODEBUG"))
-	rt_traceback_init(&settings)
+	rt_traceback_init(&settings, &runningPanicDefers)
 	rtLayout()
 	finishDebugVarsSetup()
+	rt_schedtrace_init(&debug.schedtrace, &debug.scheddetail)
 	randinit()
 	rt_rand_ready()
 	maps.AlgInit()
@@ -58,6 +59,23 @@ func rtMain(c int32, v **byte, start func()) {
 		}
 	}()
 	start()
+
+	// Make racy client program work: if panicking on
+	// another goroutine at the same time as main returns,
+	// let the other goroutine finish printing the panic trace.
+	// Once it does, it will exit. See issues 3934 and 20018.
+	if runningPanicDefers.Load() != 0 {
+		// Running deferred functions should not take long.
+		for c := 0; c < 1000; c++ {
+			if runningPanicDefers.Load() == 0 {
+				break
+			}
+			Gosched()
+		}
+	}
+	if panicking.Load() != 0 {
+		gopark(nil, nil, waitReasonPanicWait, traceBlockForever, 1)
+	}
 	exithook.Run(0)
 	exit(0)
 }
@@ -247,6 +265,9 @@ func lock2(l *mutex)   { rt_lock(l) }
 func unlock2(l *mutex) { rt_unlock(l) }
 
 const mutexMLocksDelta = 1
+
+// getm is for tests of cgo.
+func getm() uintptr { return uintptr(unsafe.Pointer(getg().m)) }
 
 func lockedOSThread() bool {
 	gp := getg()

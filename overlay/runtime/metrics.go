@@ -35,11 +35,13 @@ type metricValue struct {
 }
 
 var metrics struct {
-	lock mutex
-	m    map[string]func() uint64
+	m map[string]func() uint64
 }
 
-// initMetrics makes the map; the lock is held.
+// metricsSema protects metrics. It is no mutex, since reading may stop the world.
+var metricsSema uint32 = 1
+
+// initMetrics makes the map; metricsSema is held.
 func initMetrics() {
 	if metrics.m != nil {
 		return
@@ -72,15 +74,15 @@ func initMetrics() {
 
 //go:linkname godebug_registerMetric internal/godebug.registerMetric
 func godebug_registerMetric(name string, read func() uint64) {
-	lock(&metrics.lock)
+	semacquire(&metricsSema)
 	initMetrics()
 	metrics.m[name] = read
-	unlock(&metrics.lock)
+	semrelease(&metricsSema)
 }
 
 //go:linkname readMetrics runtime/metrics.runtime_readMetrics
 func readMetrics(samplesp unsafe.Pointer, len int, cap int) {
-	lock(&metrics.lock)
+	semacquire(&metricsSema)
 	initMetrics()
 	samples := unsafe.Slice((*metricSample)(samplesp), len)
 	for i := range samples {
@@ -93,5 +95,5 @@ func readMetrics(samplesp unsafe.Pointer, len int, cap int) {
 		s.value.kind = metricKindUint64
 		s.value.scalar = read()
 	}
-	unlock(&metrics.lock)
+	semrelease(&metricsSema)
 }

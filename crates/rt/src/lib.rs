@@ -87,6 +87,7 @@ pub fn program() -> &'static Program {
 pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *const u8) -> ! {
     PROGRAM = p;
     ARGS = (argc, argv);
+    os::checkfds();
     gc::init();
     stack::init();
     signal::init();

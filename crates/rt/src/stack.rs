@@ -79,9 +79,6 @@ pub unsafe fn request(gp: *mut G) {
     set_guard(stackPreempt);
 }
 
-/// type of debug.SetMaxStack's variable, set by rt_traceback_init.
-pub static mut MAXSTACKSIZE: *const usize = std::ptr::null();
-
 /// Called by functions whose frame would end below the stack guard, and by loops (with `frame` 0) if
 /// the goroutine is to be preempted.
 pub unsafe extern "C" fn newstack(frame: usize, sp: usize) {
@@ -94,6 +91,8 @@ pub unsafe extern "C" fn newstack(frame: usize, sp: usize) {
         // The request was for the goroutine that called systemstack.
         set_guard((*gp).stackguard0);
         if sp - frame < (*gp).stackguard0 {
+            // For what prints the message.
+            (*gp).stackguard0 = 0;
             set_guard(0);
             crate::fatal("morestack on g0");
         }
@@ -108,7 +107,7 @@ pub unsafe extern "C" fn newstack(frame: usize, sp: usize) {
         }
     }
     while sp - frame <= guard(gp) {
-        let max = if MAXSTACKSIZE.is_null() { 1_000_000_000 } else { *MAXSTACKSIZE };
+        let max = crate::symtab::maxstacksize();
         let available = (*gp).stack.hi - (*gp).stack.lo - SLACK;
         let size = (*gp).stack_size * 2;
         if size > max || (*gp).stack_size >= available {

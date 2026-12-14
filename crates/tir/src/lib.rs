@@ -89,7 +89,8 @@ pub struct Func {
     pub token: Option<VarId>,
     /// Declared without body: implemented elsewhere.
     pub external: bool,
-    /// The outermost functions of the main goroutine, which tracebacks show as such.
+    /// `//go:noinline`, and the outermost functions of the main goroutine, which tracebacks show as
+    /// such.
     pub noinline: bool,
     /// In the runtime: it is no point where the goroutine can be preempted, and does not check the stack.
     pub nosplit: bool,

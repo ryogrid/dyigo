@@ -367,7 +367,9 @@ impl Loader {
                     }
                     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
                     let src = if ext == "syso" { vec![] } else { std::fs::read(&path).map_err(|e| err(&e))? };
-                    if !tags.match_name(&name) || !tags.match_header(&src).map_err(|e| err(&e))? {
+                    // Those of package runtime with the tag cgo run programs that use it.
+                    let wanted = test && rule.only.as_ref().is_some_and(|o| o.contains(&name));
+                    if !tags.match_name(&name) || !wanted && !tags.match_header(&src).map_err(|e| err(&e))? {
                         excluded |= go;
                         continue;
                     }

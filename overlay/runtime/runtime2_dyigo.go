@@ -168,6 +168,9 @@ const (
 
 var (
 	panicking    atomic.Uint32
+	// runningPanicDefers is non-zero while crates/rt runs deferred functions for a panic. It is used
+	// to try hard to get a panic stack trace out when exiting.
+	runningPanicDefers atomic.Uint32
 	maxstacksize uintptr = 1000000000
 	godebugEnvOK bool
 )
@@ -196,8 +199,16 @@ func nanotime() int64  { return rt_nanotime() }
 func cputicks() int64  { return rt_nanotime() }
 func osyield()         { rt_yield() }
 func usleep(us uint32) { rt_usleep(us) }
-func breakpoint()      { rt_abort() }
-func abort()           { rt_abort() }
+func breakpoint()      { rt_breakpoint() }
+
+// abort crashes the runtime in situations where even throw might not work.
+//
+//go:noinline
+func abort() {
+	for {
+		rt_breakpoint()
+	}
+}
 
 func procyieldAsm(cycles uint32) { rt_spin(cycles) }
 

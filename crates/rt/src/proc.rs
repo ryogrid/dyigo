@@ -1301,6 +1301,13 @@ unsafe extern "C" fn goyield_m(gp: *mut G) -> ! {
 pub unsafe extern "C" fn rt_gosched() {
     rt_mcall_fn(gosched_m);
 }
+/// Does the current goroutine, which belongs to the runtime, run a function of the program?
+#[no_mangle]
+pub unsafe extern "C" fn rt_run_user(on: bool) {
+    let gp = getg();
+    (*gp).system = !on;
+    sched().ngsys.fetch_add(if on { -1 } else { 1 }, SeqCst);
+}
 /// Like `rt_gosched`, but puts the goroutine on the queue of the current P.
 #[no_mangle]
 pub unsafe extern "C" fn rt_goyield() {
@@ -1967,7 +1974,8 @@ unsafe extern "C" fn sysmon() {
     s.nmsys += 1;
     checkdead();
     unlock(&s.lock);
-    let (mut idle, mut delay, mut last_update) = (0, 0, 0);
+    let (mut idle, mut delay, mut last_update, mut last_trace) = (0, 0, 0, 0);
+    let tracing = || if SCHEDTRACE[0].is_null() { 0 } else { *SCHEDTRACE[0] as i64 * 1_000_000 };
     loop {
         if idle == 0 {
             delay = 20;
@@ -1977,7 +1985,7 @@ unsafe extern "C" fn sysmon() {
         delay = delay.min(10_000);
         rt_usleep(delay);
         let mut now = nanotime();
-        if s.gcwaiting.load(SeqCst) || s.npidle.load(SeqCst) == gomaxprocs() {
+        if tracing() <= 0 && (s.gcwaiting.load(SeqCst) || s.npidle.load(SeqCst) == gomaxprocs()) {
             lock(&s.lock);
             if s.gcwaiting.load(SeqCst) || s.npidle.load(SeqCst) == gomaxprocs() {
                 let next = time_sleep_until();
@@ -2023,6 +2031,10 @@ unsafe extern "C" fn sysmon() {
         }
         if gc::force_due(now) {
             wake_helper(&FORCEGC_G);
+        }
+        if tracing() > 0 && last_trace + tracing() <= now {
+            last_trace = now;
+            schedtrace(*SCHEDTRACE[1] > 0);
         }
     }
 }

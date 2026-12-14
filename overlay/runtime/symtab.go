@@ -294,11 +294,13 @@ func Stack(buf []byte, all bool) int {
 
 // GoroutineProfile returns n, the number of records in the active goroutine stack profile.
 func GoroutineProfile(p []StackRecord) (n int, ok bool) {
-	n = NumGoroutine()
+	stacks, _, n := goroutineStacks(len(p), len(StackRecord{}.Stack0))
 	if n > len(p) {
 		return n, false
 	}
-	clear(p[:n])
+	for i, s := range stacks {
+		clear(p[i].Stack0[copy(p[i].Stack0[:], s):])
+	}
 	return n, true
 }
 

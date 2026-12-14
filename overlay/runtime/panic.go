@@ -158,6 +158,8 @@ func rtFatalPanic(p *_panic) {
 	preprintpanics(p)
 	gp := getg()
 	startpanic(gp)
+	// startpanic has increased panicking, so main will wait for this.
+	runningPanicDefers.Add(-1)
 	printpanics(p)
 	dopanic(gp)
 }
@@ -205,6 +207,25 @@ func preprintpanics(p *_panic) {
 			p.arg = v.String()
 		}
 		p = p.link
+	}
+}
+
+func printPreFatalDeferPanic(p *_panic) {
+	// Don`t call preprintpanics, because
+	// don't want to call String/Error on the panicked values.
+	// When we fatal we really want to just print and exit,
+	// no more executing user Go code.
+	for x := p; x != nil; x = x.link {
+		if x.link != nil && *efaceOf(&x.link.arg) == *efaceOf(&x.arg) {
+			// This panic contains the same value as the next one in the chain.
+			// Mark it as repanicked. We will skip printing it twice in a row.
+			x.link.repanicked = true
+		}
+	}
+	if p != nil {
+		printpanics(p)
+		// make fatal have the same indentation as non-first panics.
+		print("\t")
 	}
 }
 
@@ -306,8 +327,13 @@ func fatal(s string) {
 
 func fatalthrow(s string, t throwType) {
 	gp := getg()
-	gp.m.throwing = t
+	if gp.m.throwing == throwTypeNone {
+		gp.m.throwing = t
+	}
 	startpanic(gp)
+	if t == throwTypeUser {
+		printPreFatalDeferPanic(rt_current_panic())
+	}
 	print("fatal error: ")
 	printindented(s)
 	print("\n")

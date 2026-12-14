@@ -1,6 +1,9 @@
 package runtime
 
-import "unsafe"
+import (
+	"internal/runtime/atomic"
+	"unsafe"
+)
 
 // The interface to crates/rt. These functions follow the C calling convention.
 
@@ -30,6 +33,9 @@ func rt_exit(code int32)
 
 //go:linkname rt_abort rt_abort
 func rt_abort()
+
+//go:linkname rt_breakpoint rt_breakpoint
+func rt_breakpoint()
 
 //go:linkname rt_write rt_write
 func rt_write(fd uintptr, p unsafe.Pointer, n int32) int32
@@ -80,6 +86,15 @@ func rt_goready(gp *g)
 
 //go:linkname rt_gosched rt_gosched
 func rt_gosched()
+
+//go:linkname rt_run_user rt_run_user
+func rt_run_user(on bool)
+
+//go:linkname rt_schedtrace_init rt_schedtrace_init
+func rt_schedtrace_init(schedtrace, scheddetail *int32)
+
+//go:linkname rt_goroutine_profile rt_goroutine_profile
+func rt_goroutine_profile(pcs *uintptr, depth int, labels *unsafe.Pointer, max int) int
 
 //go:linkname rt_goyield rt_goyield
 func rt_goyield()
@@ -256,6 +271,9 @@ func rt_object_noscan(p unsafe.Pointer) bool
 //go:linkname rt_panic rt_panic
 func rt_panic(typ, data unsafe.Pointer)
 
+//go:linkname rt_current_panic rt_current_panic
+func rt_current_panic() *_panic
+
 //go:linkname rt_signal_info rt_signal_info
 func rt_signal_info() *signalInfo
 
@@ -266,7 +284,7 @@ func rt_callers(skip int, pcs *uintptr, max int) int
 func rt_pc_frames(pc uintptr) (p *frameInfo, n int)
 
 //go:linkname rt_traceback_init rt_traceback_init
-func rt_traceback_init(s *tracebackSettings)
+func rt_traceback_init(s *tracebackSettings, runningPanicDefers *atomic.Uint32)
 
 //go:linkname rt_traceback rt_traceback
 func rt_traceback(buf *byte, max int, skip int, mode int) int

@@ -5,7 +5,7 @@
 //! - a declaration in such a file replaces those of the same name in the
 //!   originals;
 //! - a line "p: rules" in overlay/MANIFEST applies: "only a.go b.go" keeps
-//!   just these originals, and all test files unless some are listed, "noarch" selects files as for an unknown architecture,
+//!   just these originals, and all test files unless some are listed (whatever their build tags), "noarch" selects files as for an unknown architecture,
 //!   (p can end in "/..." to include all packages below), "cgo" permits files that import "C",
 //!   "string x f" declares a constant x with the contents of the file f of the
 //!   distribution, in place of a file that is generated when that is built.

@@ -149,6 +149,8 @@ extern "C" fn throw(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         libc::SIGSTKFLT => "SIGSTKFLT: stack fault",
         libc::SIGSYS => "SIGSYS: bad system call",
         libc::SIGILL => "SIGILL: illegal instruction",
+        libc::SIGSEGV => "SIGSEGV: segmentation violation",
+        libc::SIGBUS => "SIGBUS: bus error",
         _ => "SIGFPE: floating-point exception",
     };
     unsafe {
@@ -215,7 +217,11 @@ extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_
             let _ = write!(Stderr, " addr={:#x}", (*info).si_addr() as usize);
         }
         if in_c(g) {
-            let _ = write!(Stderr, "\nsignal arrived during cgo execution\n\ngoroutine {} [syscall]:", (*(*(*g).m).curg).goid);
+            write_stderr(b"\nsignal arrived during cgo execution\n\n");
+            // The C code may hold the lock of malloc, which the traceback needs.
+            libc::signal(libc::SIGALRM, libc::SIG_DFL);
+            libc::alarm(3);
+            crate::symtab::trace_syscall((*(*g).m).curg);
         }
         write_stderr(b"\n");
         libc::_exit(2)
@@ -237,6 +243,9 @@ extern "C" fn sigpanic(sig: u32, code: usize, addr: usize, pc: usize) -> ! {
 
 extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
     unsafe {
+        if matches!((*info).si_code, libc::SI_USER | libc::SI_TKILL) {
+            return throw(sig, info, uc); // no fault, but sent by somebody
+        }
         let g = getg();
         if crate::cgo::enabled() && (only_c(g) || in_c(g)) {
             fatal_in_c(sig, info, uc);

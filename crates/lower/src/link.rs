@@ -48,6 +48,8 @@ pub(crate) struct Links {
     pub c_frames: HashSet<Pos>,
     /// Positions of functions with `//go:nosplit` in the runtime.
     pub nosplit: HashSet<Pos>,
+    /// Positions of functions with `//go:noinline`.
+    pub noinline: HashSet<Pos>,
 }
 
 impl Lower<'_> {
@@ -65,6 +67,7 @@ impl Lower<'_> {
                         (["go:cgo_export_static", name, ..], _) => self.links.exported.push(name.to_string()),
                         (["go:uintptrescapes" | "go:uintptrkeepalive"], Some(f)) => drop(self.links.keep_alive.insert(f)),
                         (["go:nosplit"], Some(f)) if nosplit => drop(self.links.nosplit.insert(f)),
+                        (["go:noinline"], Some(f)) => drop(self.links.noinline.insert(f)),
                         (["go:cgo_unsafe_args"], Some(f)) => drop(self.links.c_frames.insert(f)),
                         _ => {}
                     }

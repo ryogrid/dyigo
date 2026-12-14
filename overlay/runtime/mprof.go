@@ -127,12 +127,36 @@ func pprof_cyclesPerSecond() int64 { return ticksPerSecond() }
 
 //go:linkname pprof_goroutineProfileWithLabels
 func pprof_goroutineProfileWithLabels(p []profilerecord.StackRecord, labels []unsafe.Pointer) (n int, ok bool) {
-	n = NumGoroutine()
+	stacks, lbl, n := goroutineStacks(len(p), int(debug.profstackdepth))
 	if n > len(p) {
 		return n, false
 	}
-	clear(p[:n])
+	for i := range stacks {
+		p[i].Stack = stacks[i]
+	}
+	copy(labels, lbl)
 	return n, true
+}
+
+// goroutineStacks returns the stacks and labels of all goroutines unless there are more than max.
+func goroutineStacks(max, depth int) (stacks [][]uintptr, labels []unsafe.Pointer, n int) {
+	pcs := make([]uintptr, max*depth+1)
+	labels = make([]unsafe.Pointer, max+1)
+	n = rt_goroutine_profile(&pcs[0], depth, &labels[0], max)
+	if n > max {
+		return nil, nil, n
+	}
+	for i := range n {
+		s := pcs[i*depth:][:depth:depth]
+		for j, pc := range s {
+			if pc == 0 {
+				s = s[:j]
+				break
+			}
+		}
+		stacks = append(stacks, s)
+	}
+	return stacks, labels[:n], n
 }
 
 //go:linkname pprof_goroutineLeakProfileWithLabels

@@ -28,6 +28,18 @@ pub unsafe extern "C" fn rt_abort() -> ! {
     libc::signal(libc::SIGABRT, libc::SIG_DFL);
     libc::abort()
 }
+/// Opens /dev/null in place of standard file descriptors that are closed. Oracle: fds_unix.go.
+pub unsafe fn checkfds() {
+    for i in 0..3 {
+        if libc::fcntl(i, libc::F_GETFD) < 0 && libc::open(c"/dev/null".as_ptr(), libc::O_RDWR) != i {
+            crate::fatal("cannot open standard fds");
+        }
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_breakpoint() {
+    std::arch::asm!("int3");
+}
 /// Returns the negated error number on failure, as runtime.write does.
 #[no_mangle]
 pub unsafe extern "C" fn rt_write(fd: usize, p: *const u8, n: i32) -> i32 {

@@ -102,13 +102,36 @@ func (t *SemTable) Dequeue(addr *uint32) bool {
 func PanicForTesting(b []byte, i int) byte { return b[i] }
 
 func G0StackOverflow() {
-	systemstack(func() { g0StackOverflow(0) })
+	systemstack(func() { stackOverflow(0) })
 }
 
-func g0StackOverflow(n int) int {
+func stackOverflow(n int) int {
 	var a [256]byte
 	a[n%256] = 1
-	return g0StackOverflow(n+1) + int(a[(n*7)%256])
+	return stackOverflow(n+1) + int(a[(n*7)%256])
 }
 
 var _ unsafe.Pointer
+
+var alwaysFalse bool
+
+//go:linkname Entersyscall runtime.entersyscall
+func Entersyscall()
+
+func Exitsyscall() { exitsyscall() }
+
+var escapeSink any
+
+// Escape forces any pointers in x to escape to the heap.
+func Escape[T any](x T) T {
+	if alwaysFalse {
+		escapeSink = x
+	}
+	return x
+}
+
+const (
+	BubbleAssocUnbubbled     = bubbleAssocUnbubbled
+	BubbleAssocCurrentBubble = bubbleAssocCurrentBubble
+	BubbleAssocOtherBubble   = bubbleAssocOtherBubble
+)

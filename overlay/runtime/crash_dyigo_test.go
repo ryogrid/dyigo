@@ -1,6 +1,8 @@
 package runtime_test
 
 import (
+	"flag"
+	"runtime"
 	"fmt"
 	"internal/testenv"
 	"os"
@@ -33,7 +35,15 @@ func buildTestProg(t *testing.T, binary string, flags ...string) (string, error)
 		target = &buildexe{}
 		testprog.target[name] = target
 		exe := filepath.Join(testprog.dir, name+".exe")
-		cmd := exec.Command(compiler, append(append([]string{"build"}, flags...), "-o", exe, "testdata/"+binary)...)
+		src := filepath.Join(testprog.dir, name)
+		if err := os.CopyFS(src, os.DirFS("testdata/"+binary)); err != nil {
+			t.Fatal(err)
+		}
+		// These have functions in assembly.
+		for _, f := range []string{"cpuflags_amd64.go", "cpuflags_amd64.s", "framepointer.go", "framepointer_amd64.s", "callback_amd64.go"} {
+			os.Remove(filepath.Join(src, f))
+		}
+		cmd := exec.Command(compiler, append(append([]string{"build"}, flags...), "-o", exe, src)...)
 		if out, err := testenv.CleanCmdEnv(cmd).CombinedOutput(); err != nil {
 			target.err = fmt.Errorf("building %s %v: %v\n%s", binary, flags, err, out)
 		} else {
@@ -49,3 +59,25 @@ func TestSchedLocalQueue(t *testing.T)      { t.Skip("a test of crates/rt") }
 func TestSchedLocalQueueSteal(t *testing.T) { t.Skip("a test of crates/rt") }
 func TestSchedLocalQueueEmpty(t *testing.T) { t.Skip("a test of crates/rt") }
 func TestStealOrder(t *testing.T)           { t.Skip("a test of crates/rt") }
+
+// From test files that are not used.
+
+var flagQuick = flag.Bool("quick", false, "skip slow tests, for a smoke test")
+
+type struct32 struct{ a, b, c, d int64 }
+type struct40 struct{ a, b, c, d, e int64 }
+
+func crashViaPanic() { panic("for TestTracebackSystem") }
+func crashViaTrap()  { runtime.Breakpoint() }
+
+// growStackIter makes frames below its caller, in place of the function in stack_test.go.
+func growStackIter(p *int, n int) {
+	if n == 0 {
+		*p = 1
+		return
+	}
+	var x [100]byte
+	x[n%100] = 1
+	growStackIter(p, n-1)
+	*p += int(x[0])
+}

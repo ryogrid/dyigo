@@ -43,18 +43,36 @@ func runfinqs() {
 		for f != nil {
 			next := f.next
 			f.next = nil
-			runfinalizer(f)
+			running = f
+			rt_run_user(true)
+			if f.arg == nil {
+				runCleanups()
+			} else {
+				runFinalizers()
+			}
+			rt_run_user(false)
 			*f = finalizer{}
 			f = next
 		}
 	}
 }
 
-func runfinalizer(f *finalizer) {
-	if f.arg == nil {
-		f.fn()
-		return
-	}
+// running is for the function that runfinqs calls next.
+var running *finalizer
+
+// The names of these show in tracebacks and profiles what the goroutine is doing.
+
+//go:noinline
+func runCleanups() {
+	fn := running.fn
+	running = nil
+	fn()
+}
+
+//go:noinline
+func runFinalizers() {
+	f := running
+	running = nil
 	if resultsInMemory(f.ret) {
 		// The address of the results is a hidden first parameter.
 		size := uintptr(0)
