@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"os"
 )
 
 type F float64
@@ -26,8 +27,10 @@ func f5(x, y float32, z float64) float64 { return float64(x*y) + z }
 //go:noinline
 func c1(x, y, z complex128) complex128 { return complex128(x*y) + z }
 func main() {
-	x, y, z := 0.1, 10.0, -1.0
-	fmt.Println(f1(x, y, z), f2(x, y, z), f3(x, y, z), f4(x, y, z), math.FMA(x, y, z), f5(0.1, 10, -1), F(x*y)+F(z))
+	// Not constants, since LLVM would compute with them without fusing anything.
+	one := float64(len(os.Args))
+	x, y, z := 0.1*one, 10*one, -one
+	fmt.Println(f1(x, y, z), f2(x, y, z), f3(x, y, z), f4(x, y, z), math.FMA(x, y, z), f5(float32(x), float32(y), z), F(x*y)+F(z))
 	fmt.Println(c1(complex(x, 0), complex(y, 0), complex(z, 0)))
 	for _, v := range []float64{0, math.Copysign(0, -1), 0.5, -0.5, 1.5, 2.5, -2.5, 1e300, math.Inf(1), math.NaN()} {
 		fmt.Println(math.Floor(v), math.Ceil(v), math.Trunc(v), math.RoundToEven(v))
