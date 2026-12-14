@@ -211,9 +211,12 @@ impl Emit {
         }
         let s = std::mem::take(&mut self.f);
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
+        // The optimiser takes more than linear time on huge functions, which are
+        // initialisers of tables in practice.
+        let huge = if s.body.len() > 1 << 20 { " optnone noinline" } else { "" };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{huge} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SCOPE, s.allocas, s.body
         );
         self.define_func(&symbol, &f.package, text, format!("declare hidden {decl}"), (escape(key.as_bytes()), at.file, at.line));
