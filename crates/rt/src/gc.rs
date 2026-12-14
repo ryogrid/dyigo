@@ -461,7 +461,7 @@ impl Heap {
         self.release((self.next_gc.saturating_sub(self.live) / 8).saturating_mul(9).min(self.limit.saturating_sub(self.live)).max(4 << 20));
     }
     fn set_goal(&mut self) {
-        let p = self.percent as usize;
+        let p = self.percent.max(0) as usize;
         // At least sweepMinHeapDistance, as in the oracle's mgcpacer.go, and room for the spans that
         // goroutines need after each collection, whose free slots count as used. Otherwise a low
         // GOGC leaves time for nothing else.
