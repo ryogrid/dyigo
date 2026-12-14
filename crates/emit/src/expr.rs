@@ -460,7 +460,7 @@ impl Emit {
         }
         let w = if empty { self.rtype(from) } else { self.itab(to, from) };
         let d = if self.p.types.is_direct(from) {
-            null(v).to_string()
+            self.direct_word(from, v)
         } else {
             let p = self.new_object(from);
             self.store(from, v, &p);
@@ -487,7 +487,22 @@ impl Emit {
         if self.p.types.is_interface(t) {
             return self.aggregate("{ptr, ptr}", &[("ptr", word), ("ptr", data)]);
         }
-        if self.p.types.is_direct(t) { data.to_string() } else { self.load(t, data) }
+        if self.p.types.is_direct(t) { self.from_direct(t, data) } else { self.load(t, data) }
+    }
+    /// The interface data word holding a value of a direct type.
+    fn direct_word(&mut self, t: Ty, v: &str) -> String {
+        if self.llty(t) == "ptr" {
+            return null(v).to_string();
+        }
+        let p = self.spill(t, v);
+        self.val(&format!("load ptr, ptr {p}"))
+    }
+    fn from_direct(&mut self, t: Ty, word: &str) -> String {
+        if self.llty(t) == "ptr" {
+            return word.to_string();
+        }
+        let p = self.spill(Basic::UnsafePointer.ty(), word);
+        self.load(t, &p)
     }
 
     // ---- operators
@@ -698,6 +713,8 @@ impl Emit {
                     self.load(to, &p)
                 }
             }
+            // Interface data of a direct type.
+            (Kind::Basic(Basic::UnsafePointer), Kind::Array(..) | Kind::Struct(_)) => self.from_direct(to, v),
             // Same representation.
             _ => v.to_string(),
         }

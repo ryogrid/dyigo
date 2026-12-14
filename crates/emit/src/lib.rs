@@ -3,6 +3,7 @@
 //! Values of "big" types are represented by a pointer to memory that is never
 //! modified afterwards; all other values are SSA operands.
 
+mod calls;
 mod data;
 mod expr;
 mod rtype;
@@ -99,8 +100,12 @@ impl Emit {
                 self.externals.entry(g.symbol.clone()).or_insert_with(|| format!("{name} = external global i8\n"));
                 continue;
             }
+            // runtime.zeroVal, an array of bytes, is used as a value of any type.
+            let align = if size >= 8 { align.max(8) } else { align.max(1) };
             let (ll, init) = self.global_init(&globals, g.ty, &g.init);
-            self.define(&name, "global ", &format!("{ll} {init}, align {}", align.max(1)));
+            // reflect relies on faults of writes to this.
+            let kind = if g.symbol == "runtime.staticuint64s" { "constant " } else { "global " };
+            self.define(&name, kind, &format!("{ll} {init}, align {align}"));
             if self.p.types.has_pointers(g.ty) && size > 0 {
                 roots.push(format!("{{ptr, i64}} {{ptr {name}, i64 {size}}}"));
             }
@@ -117,6 +122,7 @@ impl Emit {
             self.func(i as FuncId, f);
         }
         self.flush_rtypes();
+        self.reflect_calls();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
         self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
@@ -244,6 +250,10 @@ impl Emit {
     /// Returns the current contents of the result variables.
     fn ret(&mut self, vars: &[VarId], tys: &[Ty]) {
         let vals: Vec<_> = vars.iter().zip(tys).map(|(v, t)| { let x = self.load_var(*v); self.to_first_class(*t, &x) }).collect();
+        self.ret_values(&vals, tys);
+    }
+    /// Returns first-class values.
+    fn ret_values(&mut self, vals: &[String], tys: &[Ty]) {
         match vals.len() {
             0 => self.term("ret void"),
             1 => {

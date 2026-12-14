@@ -326,6 +326,12 @@ impl Lower<'_> {
         }
         let name = self.obj_name(sel.obj);
         let targs = self.instance_targs(e);
+        if targs.is_empty() {
+            let Kind::Func(mut s) = self.p.types.ukind(t).clone() else { unreachable!() };
+            s.params.remove(0);
+            // reflect must find the same function in the type.
+            return TE::new(t, ExprKind::Func(self.direct_method(recv, &name, &s)));
+        }
         self.closure(t, "mexpr", |l, mut p| {
             let r = p.remove(0);
             let r = TE::new(recv, r.kind);

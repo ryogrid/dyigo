@@ -106,7 +106,11 @@ pub struct Lower<'a> {
     globals: HashMap<ObjId, GlobalId>,
     /// Types converted to interfaces whose method tables are not built yet.
     iface_queue: Vec<Ty>,
+    /// Numbers of types declared in functions.
+    type_gens: HashMap<ObjId, u32>,
     live: types::Live,
+    /// Functions taking the receiver first, by type and method.
+    direct_methods: HashMap<(Ty, String), FuncId>,
     links: link::Links,
     /// Import path of the package of the function being lowered.
     package: String,
@@ -128,7 +132,7 @@ pub fn lower(c: &mut Checker, packages: &[Package], known: &std::collections::Ha
     let mut l = Lower {
         c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::new(), type_cache: HashMap::new(),
         named: HashMap::new(), named_info: vec![], symbols: HashMap::new(), closure_counts: HashMap::new(), package_order: HashMap::new(), statics: 0, package_inits: Default::default(), decls: HashMap::new(), instances: HashMap::new(), queue: vec![],
-        globals: HashMap::new(), iface_queue: vec![], live: Default::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
+        globals: HashMap::new(), iface_queue: vec![], type_gens: HashMap::new(), live: Default::default(), direct_methods: HashMap::new(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::new(), next_label: 0,
     };
     l.program(packages);
     if l.errors.is_empty() { Ok(l.p) } else { Err(l.errors) }
@@ -156,7 +160,9 @@ impl Lower<'_> {
                 }
             }
         }
+        self.p.types.packages = packages.iter().map(|p| (self.c.package(p.id).path.clone(), self.c.package(p.id).name.to_string())).collect();
         self.package_order = packages.iter().enumerate().map(|(i, p)| (self.c.package(p.id).path.clone(), i)).collect();
+        self.number_types();
         self.collect_links(packages);
         self.runtime_functions();
         let mut inits = vec![];
@@ -191,6 +197,24 @@ impl Lower<'_> {
             } else if !self.live_methods() {
                 break;
             }
+        }
+    }
+
+    /// Numbers the types declared in functions, in the order of the source of each
+    /// package. Oracle: collectDecls in cmd/compile/internal/noder/writer.go.
+    fn number_types(&mut self) {
+        let local = |o: &ObjId| {
+            let x = self.c.obj(*o);
+            // Only objects of packages have an order.
+            x.order == 0 && x.pkg.is_some() && matches!(self.c.ty(x.typ), t2::Type::Named(n) if matches!(x.kind, t2::ObjKind::TypeName) && n.obj == *o)
+        };
+        let mut types: Vec<_> = self.c.info.defs.iter().filter(|d| local(d.1)).map(|(pos, o)| (*pos, *o)).collect();
+        types.sort();
+        let mut next: HashMap<t2::PkgId, u32> = HashMap::new();
+        for (_, o) in types {
+            let n = next.entry(self.c.obj(o).pkg).or_default();
+            *n += 1;
+            self.type_gens.insert(o, *n);
         }
     }
 
@@ -312,7 +336,7 @@ impl Lower<'_> {
         let sig = self.c.sig(self.c.obj_type(o)).clone();
         let mut symbol = self.link_symbol(o);
         if !targs.is_empty() {
-            let names: Vec<_> = targs.iter().map(|t| self.p.types.name(*t)).collect();
+            let names: Vec<_> = targs.iter().map(|t| self.p.types.link_name(*t)).collect();
             symbol = format!("{symbol}[{}]", names.join(","));
         }
         let f = self.new_func(&symbol);

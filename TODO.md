@@ -84,7 +84,7 @@ Left over, without a failing test:
 - [x] `internal/runtime/maps` replaces the prototype map
 - [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
 - [ ] PC-line table, `runtime.Callers`, tracebacks
-- [ ] `reflect` with call wrappers and make-func stubs
+- [x] `reflect` with call wrappers and make-func stubs
 - [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
 - [x] Coroutines for `iter.Pull`
 - [x] `syscall`, `time`, `os`, `fmt`

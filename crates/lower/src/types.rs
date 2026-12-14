@@ -168,7 +168,7 @@ impl Lower<'_> {
         if obj.pkg.is_some() {
             name = format!("{}.{name}", self.c.package(obj.pkg).name);
         }
-        let list = |l: &Self, v: &[Ty]| v.iter().map(|t| l.p.types.name(*t)).collect::<Vec<_>>().join(",");
+        let list = |l: &Self, v: &[Ty]| v.iter().map(|t| l.p.types.link_name(*t)).collect::<Vec<_>>().join(",");
         // Types declared in generic functions also show the arguments of those. The
         // keys are the type parameters followed by the arguments.
         let outer = self.env_keys.iter().find(|e| *e.1 == env_key).map_or(vec![], |e| e.0[e.0.len() / 2..].to_vec());
@@ -178,7 +178,7 @@ impl Lower<'_> {
             (a, b) => format!("{name}[{a};{b}]"),
         };
         let pkg = if obj.pkg.is_some() { self.c.package(obj.pkg).path.clone() } else { String::new() };
-        let c = self.p.types.new_named(name, pkg);
+        let c = self.p.types.new_named(name, pkg, self.type_gens.get(&self.c.named(orig).obj).copied().unwrap_or(0));
         self.named.insert(key, c);
         let mut methods = vec![];
         let mut decls = vec![];
@@ -363,7 +363,9 @@ impl Lower<'_> {
             if !table.is_empty() {
                 self.p.methods.insert(t, table);
             }
-            if self.p.types.as_named(t).is_some() {
+            // The method set of the pointer type can be larger.
+            let embeds = matches!(self.p.types.kind(t), Kind::Struct(f) if f.iter().any(|f| f.embedded));
+            if embeds || self.p.types.as_named(t).is_some() {
                 let p = self.p.types.ptr(t);
                 self.need_type(p);
             }
@@ -397,7 +399,10 @@ impl Lower<'_> {
         for k in &ready {
             for (t, i) in self.live.waiting.remove(k).unwrap() {
                 let f = self.wrapper(t, &k.0, k.1);
-                let d = all.then(|| self.direct_method(t, &k.0, k.1));
+                let d = all.then(|| {
+                    let Kind::Func(s) = self.p.types.kind(k.1).clone() else { unreachable!() };
+                    self.direct_method(t, &k.0, &s)
+                });
                 let m = &mut self.p.methods.get_mut(&t).unwrap()[i];
                 (m.func, m.direct) = (Some(f), d);
             }
@@ -433,18 +438,36 @@ impl Lower<'_> {
         }
     }
 
-    /// A function taking the receiver itself as first argument.
-    fn direct_method(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
-        let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
+    /// A function taking the receiver itself as first argument: the method, if it
+    /// is declared for type `t`. `s` is the signature without receiver.
+    pub(crate) fn direct_method(&mut self, t: Ty, name: &str, s: &Sig) -> FuncId {
+        let key = (t, name.to_string());
+        if let Some(f) = self.direct_methods.get(&key) {
+            return *f;
+        }
+        let f = self.make_direct_method(t, name, s);
+        self.direct_methods.insert(key, f);
+        f
+    }
+    fn make_direct_method(&mut self, t: Ty, name: &str, s: &Sig) -> FuncId {
+        let (path, found, ..) = self.find(t, name).unwrap_or_else(|| panic!("no method {name}"));
+        if let (Found::Method { named, index }, []) = (&found, &path[..]) {
+            let ptr_recv = self.p.types.as_named(*named).unwrap().methods[*index].ptr_recv;
+            if ptr_recv == matches!(self.p.types.kind(t), Kind::Pointer(_)) {
+                return self.func_instance(self.method_decl(*named, *index), self.targs_of(*named));
+            }
+        }
         let f = self.new_func(&format!("{}.{name}$direct", self.p.types.name(t)));
         self.place(f, &[t]);
         self.enter(f, false);
         let recv = self.new_var("", t);
-        let mut args = self.synthetic_signature(&s);
+        let mut args = self.synthetic_signature(s);
         self.p.funcs[f as usize].params.insert(0, recv);
         let r = self.var(recv);
-        let (path, found, ..) = self.find(t, name).unwrap();
         let callee = self.method_callee(r, &path, &found, vec![], &mut args);
+        if let Callee::Static(m) = callee {
+            self.p.funcs[f as usize].wrapper_of = Some(m);
+        }
         self.call_and_return(callee, args);
         self.leave();
         f
@@ -461,7 +484,7 @@ impl Lower<'_> {
         self.p.funcs[f as usize].params.insert(0, word);
         let w = self.var(word);
         let recv = if self.p.types.is_direct(t) {
-            TE::new(t, w.kind)
+            TE::new(t, ExprKind::Convert(Box::new(w)))
         } else {
             let pt = self.p.types.ptr(t);
             TE::new(pt, w.kind).deref(&self.p.types)
