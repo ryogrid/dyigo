@@ -12,6 +12,41 @@ pub unsafe extern "C" fn rt_index_byte(p: *const u8, n: i64, c: u8) -> i64 {
     if q == 0 { -1 } else { (q - p as usize) as i64 }
 }
 
+// rt_bcmp(p, q, n): 0 if the memory is equal. Changes no registers but rax, r11 and xmm0 to xmm3: the
+// calling convention preserve_most of LLVM, see crates/llvm/src/late.rs.
+std::arch::global_asm!(
+    ".globl rt_bcmp", ".type rt_bcmp,@function", ".p2align 5",
+    "rt_bcmp:",
+    "cmp rdx, 16", "jae 3f", "cmp rdx, 8", "jae 2f", "cmp rdx, 4", "jae 1f",
+    "test rdx, rdx", "je 9f",
+    // 1 to 3: the first, the last and the one in the middle.
+    "movzx eax, byte ptr [rdi]", "movzx r11d, byte ptr [rsi]", "sub eax, r11d", "jne 8f",
+    "movzx eax, byte ptr [rdi + rdx - 1]", "movzx r11d, byte ptr [rsi + rdx - 1]", "sub eax, r11d", "jne 8f",
+    "push rdx", "shr rdx", "movzx eax, byte ptr [rdi + rdx]", "movzx r11d, byte ptr [rsi + rdx]", "pop rdx", "sub eax, r11d", "ret",
+    "1:", "mov eax, [rdi]", "xor eax, [rsi]", "mov r11d, [rdi + rdx - 4]", "xor r11d, [rsi + rdx - 4]", "or eax, r11d", "ret",
+    "2:", "mov rax, [rdi]", "xor rax, [rsi]", "mov r11, [rdi + rdx - 8]", "xor r11, [rsi + rdx - 8]", "or rax, r11", "setne al", "movzx eax, al", "ret",
+    "3:", "cmp rdx, 32", "ja 4f",
+    "movdqu xmm0, [rdi]", "movdqu xmm1, [rsi]", "pcmpeqb xmm0, xmm1",
+    "movdqu xmm1, [rdi + rdx - 16]", "movdqu xmm2, [rsi + rdx - 16]", "pcmpeqb xmm1, xmm2", "pand xmm0, xmm1",
+    "pmovmskb eax, xmm0", "xor eax, 0xffff", "ret",
+    // Blocks of 32, the last one may overlap the one before.
+    "4:", "lea r11, [rdx - 32]", "neg r11", "push rdi", "push rsi", "sub rdi, r11", "sub rsi, r11",
+    "5:",
+    "movdqu xmm0, [rdi + r11]", "movdqu xmm1, [rsi + r11]", "pcmpeqb xmm0, xmm1",
+    "movdqu xmm2, [rdi + r11 + 16]", "movdqu xmm3, [rsi + r11 + 16]", "pcmpeqb xmm2, xmm3", "pand xmm0, xmm2",
+    "pmovmskb eax, xmm0", "xor eax, 0xffff", "jne 7f",
+    "add r11, 32", "js 5b",
+    "movdqu xmm0, [rdi]", "movdqu xmm1, [rsi]", "pcmpeqb xmm0, xmm1",
+    "movdqu xmm2, [rdi + 16]", "movdqu xmm3, [rsi + 16]", "pcmpeqb xmm2, xmm3", "pand xmm0, xmm2",
+    "pmovmskb eax, xmm0", "xor eax, 0xffff",
+    "7:", "pop rsi", "pop rdi",
+    "8:", "ret",
+    "9:", "xor eax, eax", "ret",
+);
+extern "C" {
+    pub fn rt_bcmp(p: *const u8, q: *const u8, n: usize) -> i32;
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn rt_count_byte(p: *const u8, n: i64, c: u8) -> i64 {
     let (n, mut i, mut count) = (n as usize, 0, 0);
@@ -69,6 +104,24 @@ pub unsafe extern "C" fn rt_index(p: *const u8, n: i64, sep: *const u8, m: i64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compares() {
+        let a: Vec<u8> = (0..300u32).map(|i| (i * 7) as u8).collect();
+        for n in 0..200 {
+            let mut b = [&[0][..], &a].concat();
+            unsafe {
+                assert_eq!(rt_bcmp(a.as_ptr(), b.as_ptr().add(1), n), 0);
+                b[n + 1] ^= 1;
+                assert_eq!(rt_bcmp(a.as_ptr(), b.as_ptr().add(1), n), 0);
+                for i in 0..n {
+                    b[i + 1] ^= 64;
+                    assert_ne!(rt_bcmp(a.as_ptr(), b.as_ptr().add(1), n), 0, "{n} {i}");
+                    b[i + 1] ^= 64;
+                }
+            }
+        }
+    }
 
     #[test]
     fn agrees_with_simple_search() {

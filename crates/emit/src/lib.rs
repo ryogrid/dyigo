@@ -64,6 +64,8 @@ struct FuncState {
     /// variables in the frame.
     calls: HashSet<String>,
     frame_size: u64,
+    /// The number of caches for itabs.
+    sites: u32,
 }
 
 pub struct Emit {

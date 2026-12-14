@@ -3,6 +3,7 @@ package runtime
 import (
 	"internal/abi"
 	"internal/goarch"
+	"internal/runtime/atomic"
 	"unsafe"
 )
 
@@ -83,11 +84,22 @@ func addModuleItabs(md *moduledata) {}
 
 // rtItab is called by generated code for conversions and assertions to
 // interface types. It returns nil if typ does not implement inter.
-func rtItab(inter *interfacetype, typ *_type) *itab {
-	if typ == nil {
+// Each place in the code has a cache with one itab, which can be one for a type
+// that does not implement inter, with Fun[0] == 0.
+func rtItab(inter *interfacetype, typ *_type, cache **itab) *itab {
+	if typ == nil || typ.TFlag&abi.TFlagUncommon == 0 {
 		return nil
 	}
-	return getitab(inter, typ, true)
+	m := getitab(inter, typ, true)
+	// Places that see several types would change it all the time.
+	if *cache == nil || cheaprand()&63 == 0 {
+		c := m
+		if c == nil {
+			c = (*itabTableType)(atomic.Loadp(unsafe.Pointer(&itabTable))).find(inter, typ)
+		}
+		atomic.StorepNoWB(unsafe.Pointer(cache), unsafe.Pointer(c))
+	}
+	return m
 }
 
 // rtAssertFailed reports a failed assertion to want of an interface value of

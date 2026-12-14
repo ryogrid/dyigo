@@ -100,7 +100,9 @@ impl Emit {
         // Memory for results that do not fit registers.
         let mut vals: Vec<_> = results.iter().map(|t| if self.is_out(*t) { self.alloca(*t) } else { String::new() }).collect();
         let (ret, out) = (self.llty_results(results), self.out_params(results, |i| format!(" {}", vals[i])));
-        let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args})");
+        // Paths on which errors are made are cold.
+        let cold = if ["@\"fmt.Errorf\"", "@\"errors.New\""].contains(&code) { " cold" } else { "" };
+        let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args}){cold}");
         if ret == "void" {
             self.emit(&s);
             return vals;

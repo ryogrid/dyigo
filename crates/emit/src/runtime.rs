@@ -13,11 +13,12 @@ pub const ATTRS: &str = "nounwind \"frame-pointer\"=\"all\" \"split-stack\" \"di
 /// soon.
 pub const GC: &str = "gc \"statepoint-example\"";
 
-/// Is the stack guard poisoned (stackPreempt)? `rt_poll` saves all registers.
+/// Is the stack guard poisoned? stackPreempt is larger than all addresses. The comparison and the
+/// jump are one operation for the processor. `rt_poll` saves all registers.
 pub const POLL: &str = r#"declare preserve_allcc void @rt_poll()
 define weak_odr hidden void @gc.safepoint_poll() nounwind section ".text.go.poll" {
-  %v = load volatile i64, ptr addrspace(257) inttoptr (i64 112 to ptr addrspace(257))
-  %c = icmp eq i64 %v, -1314
+  %v = call i8 asm sideeffect "cmpq %fs:0x70, %rsp", "={@ccbe},~{dirflag},~{fpsr}"()
+  %c = icmp ne i8 %v, 0
   br i1 %c, label %preempt, label %done, !prof !{!"branch_weights", i32 1, i32 1000000}
 preempt:
   call preserve_allcc void @rt_poll() cold

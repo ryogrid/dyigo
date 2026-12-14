@@ -298,7 +298,15 @@ impl Emit {
                 let size = if slice { self.p.types.size_align(self.p.types.elem(t)).0 } else { 1 };
                 let kind = if slice { size as i64 } else { -1 };
                 let p = null(&p).to_string();
+                // Nothing can overflow for less than 2^32 elements of moderate size.
+                let (check, ok) = (self.new_label("check"), self.new_label("ok"));
+                let small = self.val(&format!("icmp ult i64 {n}, {}", if size < 1 << 15 { 1u64 << 32 } else { 0 }));
+                let some = self.val(&format!("icmp ne ptr {p}, null"));
+                let fine = self.val(&format!("and i1 {small}, {some}"));
+                self.cond_br(&fine, &ok, &check);
+                self.label(&check);
                 self.emit(&format!("call void @rt_unsafe_slice_check(ptr nest null, ptr {p}, i64 {n}, i64 {kind})"));
+                self.label(&ok);
                 if slice {
                     return self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)]);
                 }
@@ -561,7 +569,7 @@ impl Emit {
             let (_, d) = self.parts(from, v);
             if !empty {
                 let rt = self.rtype(to);
-                w = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {rt}, ptr {w})"));
+                w = self.find_itab(&rt, &w);
             }
             return self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)]);
         }
@@ -641,10 +649,35 @@ impl Emit {
         }
         let rt = self.rtype(t);
         if self.p.types.is_interface(t) {
-            let i = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {rt}, ptr {word})"));
+            let i = self.find_itab(&rt, word);
             return (self.val(&format!("icmp ne ptr {i}, null")), i);
         }
         (self.val(&format!("icmp eq ptr {word}, {rt}")), word.to_string())
+    }
+    /// The itab for an interface type and a dynamic type, or null. See rtItab in overlay/runtime/type_dyigo.go.
+    fn find_itab(&mut self, interface: &str, word: &str) -> String {
+        self.f.sites += 1;
+        let site = format!("@itab.{:x}.{}", crate::hash128(self.p.funcs[self.f.id as usize].symbol.as_bytes()), self.f.sites);
+        self.define(&site, "global ", "ptr null");
+        let [full, hit, slow, done] = ["full", "hit", "slow", "done"].map(|l| self.new_label(l));
+        let c = self.val(&format!("load atomic ptr, ptr {site} acquire, align 8"));
+        let empty = self.val(&format!("icmp eq ptr {c}, null"));
+        self.cond_br(&empty, &slow, &full);
+        self.label(&full);
+        let t = self.offset(&c, 8);
+        let t = self.val(&format!("load ptr, ptr {t}"));
+        let same = self.val(&format!("icmp eq ptr {t}, {word}"));
+        self.cond_br(&same, &hit, &slow);
+        self.label(&hit);
+        let f = self.offset(&c, 24);
+        let f = self.val(&format!("load ptr, ptr {f}"));
+        let none = self.val(&format!("icmp eq ptr {f}, null"));
+        let cached = self.val(&format!("select i1 {none}, ptr null, ptr {c}"));
+        self.br(&done);
+        self.label(&slow);
+        let found = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {interface}, ptr {word}, ptr {site})"));
+        self.label(&done);
+        self.val(&format!("phi ptr [{cached}, %{hit}], [{found}, %{slow}]"))
     }
     /// The value of type `t` in an interface known to hold it.
     pub(crate) fn unpack(&mut self, data: &str, word: &str, t: Ty) -> String {

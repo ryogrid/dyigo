@@ -1,9 +1,9 @@
 //! The only crate that talks to LLVM: textual IR in, object file out.
 //! See design/00-overview.md, decision D1.
 
-mod copies;
 #[path = "../../rt/src/level.rs"]
 mod level;
+mod late;
 
 pub use level::{has, ZEN3};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
@@ -169,7 +169,7 @@ pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool
             return Err(s);
         }
         if opt != OptLevel::None {
-            copies::split(ctx.get(), module.get());
+            late::change(ctx.get(), module.get());
         }
         let printed = print.then(|| take_message(LLVMPrintModuleToString(module.get())));
         if let Some(out) = out {

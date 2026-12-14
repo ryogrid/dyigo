@@ -266,7 +266,7 @@ impl Inliner<'_> {
             let table = self.p.methods.get(&t).into_iter().flatten();
             let Some(wrapper) = table.filter(|m| m.name == methods[*i].0).find_map(|m| m.func) else { return };
             // Only methods declared for this very type, not promoted ones.
-            let Some(m) = self.funcs[wrapper as usize].wrapper_of else { return };
+            let Some(m) = self.funcs[wrapper as usize].wrapper_of.or((!self.funcs[wrapper as usize].wrapper).then_some(wrapper)) else { return };
             let f = &self.funcs[m as usize];
             if f.params.first().is_none_or(|v| self.p.vars[*v as usize].ty != t) {
                 return;

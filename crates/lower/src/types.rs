@@ -399,7 +399,7 @@ impl Lower<'_> {
         ready.sort();
         for k in &ready {
             for (t, i) in self.live.waiting.remove(k).unwrap() {
-                let f = self.wrapper(t, &k.0, k.1);
+                let f = self.wrapper_or_method(t, &k.0, k.1);
                 let d = all.then(|| {
                     let Kind::Func(s) = self.p.types.kind(k.1).clone() else { unreachable!() };
                     self.direct_method(t, &k.0, &s)
@@ -478,6 +478,17 @@ impl Lower<'_> {
         f
     }
 
+    /// The function that an itab has for method `name` of `t`.
+    fn wrapper_or_method(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
+        // The receiver of a method with a pointer receiver is the data word.
+        if let Some((path, Found::Method { named, index }, ..)) = self.find(t, name) {
+            if matches!(self.p.types.kind(t), Kind::Pointer(_)) && path.is_empty() && self.p.types.as_named(named).unwrap().methods[index].ptr_recv {
+                let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
+                return self.direct_method(t, name, &s);
+            }
+        }
+        self.wrapper(t, name, sig)
+    }
     /// A function calling method `name` of `t` with the interface data word as receiver.
     fn wrapper(&mut self, t: Ty, name: &str, sig: Ty) -> FuncId {
         let Kind::Func(s) = self.p.types.kind(sig).clone() else { unreachable!() };
