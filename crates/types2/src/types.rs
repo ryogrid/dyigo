@@ -505,6 +505,9 @@ pub struct Checker {
     pub pkgs: Vec<Package>,
     /// Completed packages by import path.
     pub pkg_map: HashMap<String, PkgId>,
+    /// For the package to be checked next: import paths that denote a package of
+    /// another path (vendored or relative imports).
+    pub import_map: HashMap<String, String>,
 
     pub universe: ScopeId,
     pub unsafe_pkg: PkgId,

@@ -5,7 +5,7 @@ use crate::Pos;
 
 pub type ExprId = u32;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ident {
     pub pos: Pos,
     pub name: String,
@@ -43,7 +43,8 @@ pub enum ChanDir { Both, Send, Recv }
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub id: ExprId,
-    /// As in the oracle: the operator of a binary expression, otherwise the start.
+    /// As in the oracle for binary expressions (the operator), slice expressions (`[`)
+    /// and function types (the parameters); otherwise the start.
     pub pos: Pos,
     /// Position of the last token, e.g. the closing parenthesis of a call.
     pub end: Pos,
@@ -238,22 +239,48 @@ pub struct Directive {
     pub text: String,
 }
 
+/// A `//go:` comment together with what it applies to.
 #[derive(Clone, Debug)]
+pub struct Pragma {
+    /// Position after the `//`, as the oracle reports it.
+    pub pos: Pos,
+    /// From "go:" on.
+    pub text: String,
+    /// Only white space precedes the comment on its line.
+    pub blank: bool,
+    /// Position of the package name or declaration that accepts the pragma;
+    /// `None` if it is misplaced.
+    pub owner: Option<Pos>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct File {
     pub pos: Pos,
+    /// The name is empty if the package clause has errors; the file is then empty.
     pub package: Ident,
     pub imports: Vec<Import>,
+    /// The position of the path of each import.
+    pub import_paths: Vec<Pos>,
     pub decls: Vec<Decl>,
     pub directives: Vec<Directive>,
+    pub pragmas: Vec<Pragma>,
+    /// Minimum version implied by a `//go:build` line before the package clause,
+    /// e.g. "go1.22", or empty.
+    pub go_version: String,
+    pub eof: Pos,
+    /// Errors that the oracle's type checker reports about constructs this tree
+    /// cannot express: a third range variable, struct tags that are not strings.
+    pub check_errors: Vec<crate::Error>,
 }
 
 impl Expr {
-    /// The position of the first token (syntax.StartPos).
+    /// syntax.StartPos: the position of the first token, except that slice
+    /// expressions and function types start at `pos`.
     pub fn start(&self) -> Pos {
         match &self.kind {
             ExprKind::Binary(_, x, _) => x.start(),
             ExprKind::CompositeLit { ty: Some(t), .. } => t.start(),
-            ExprKind::Selector(x, _) | ExprKind::Index(x, _) | ExprKind::Slice(x, _) | ExprKind::TypeAssert(x, _) => x.start(),
+            ExprKind::Selector(x, _) | ExprKind::Index(x, _) | ExprKind::TypeAssert(x, _) => x.start(),
             ExprKind::Call { fun, .. } => fun.start(),
             _ => self.pos,
         }

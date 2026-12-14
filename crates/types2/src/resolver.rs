@@ -73,7 +73,8 @@ impl Checker {
     /// The package imported as `path`, which is a fake one after an error. NIL
     /// for an incomplete package.
     fn import_package(&mut self, pos: Pos, path: &str) -> PkgId {
-        if let Some(&imp) = self.pkg_map.get(path) {
+        let path1 = self.import_map.get(path).map_or(path, |p| p);
+        if let Some(&imp) = self.pkg_map.get(path1) {
             let p = self.package(imp);
             return if p.complete || p.fake { imp } else { PkgId::NIL };
         }

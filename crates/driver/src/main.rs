@@ -1,13 +1,12 @@
 //! The `dyigo` command.
 
-use dyigo_syntax::{parser::parse_file, SourceMap};
+use dyigo_load::{Loader, Source};
+use dyigo_syntax::{Error, SourceMap};
 use dyigo_types2::{Checker, Config};
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
-use std::rc::Rc;
 
-const USAGE: &str = "usage: dyigo <command> [flags] files.go
+const USAGE: &str = "usage: dyigo <command> [flags] files.go | directory
 
 commands:
   check      parse and type check
@@ -16,13 +15,20 @@ commands:
   emit-llvm  print the LLVM IR (after optimisation, unless -O0)
 
 flags:
-  -O0        no optimisation
-  -o file    output file (build)";
+  -O0                  no optimisation
+  -o file              output file (build)
+  -lang=go1.N          language version
+  -tags=a,b            additional build tags
+  -I path=dir|a.go,..  where to find the package of an import path";
 
 struct Options {
     files: Vec<PathBuf>,
+    dir: Option<PathBuf>,
     out: Option<PathBuf>,
     opt: dyigo_llvm::OptLevel,
+    lang: String,
+    tags: Vec<String>,
+    extra: Vec<(String, Source)>,
 }
 
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -31,24 +37,44 @@ fn fail(msg: impl std::fmt::Display) -> ! {
 }
 
 fn main() {
+    // Deeply nested programs need more than the default stack.
+    let t = std::thread::Builder::new().stack_size(1 << 30).spawn(run).unwrap_or_else(|e| fail(e));
+    if t.join().is_err() {
+        exit(2); // the panic message has been printed
+    }
+}
+
+fn run() {
     let mut args = std::env::args().skip(1);
     let cmd = args.next().unwrap_or_default();
-    let mut o = Options { files: vec![], out: None, opt: dyigo_llvm::OptLevel::Default };
+    let mut o = Options {
+        files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![],
+    };
     while let Some(a) = args.next() {
+        let mut value = || args.next().unwrap_or_else(|| fail(format!("{a} needs an argument")));
         match a.as_str() {
             "-O0" => o.opt = dyigo_llvm::OptLevel::None,
-            "-o" => o.out = Some(args.next().unwrap_or_else(|| fail("-o needs an argument")).into()),
+            "-o" => o.out = Some(value().into()),
+            "-I" => {
+                let v = value();
+                let (path, src) = v.split_once('=').unwrap_or_else(|| fail("-I needs path=source"));
+                let src = if src.ends_with(".go") { Source::Files(src.split(',').map(Into::into).collect()) } else { Source::Dir(src.into()) };
+                o.extra.push((path.into(), src));
+            }
+            f if f.starts_with("-lang=") => o.lang = f[6..].into(),
+            f if f.starts_with("-tags=") => o.tags.extend(f[6..].split(',').map(Into::into)),
             f if f.ends_with(".go") => o.files.push(f.into()),
+            f if !f.starts_with('-') && Path::new(f).is_dir() => o.dir = Some(f.into()),
             _ => fail(format!("unknown argument {a}\n{USAGE}")),
         }
     }
-    if o.files.is_empty() {
+    if o.files.is_empty() && o.dir.is_none() {
         eprintln!("{USAGE}");
         exit(2);
     }
     match cmd.as_str() {
         "check" => {
-            check(&o);
+            check(&o, false);
         }
         "emit-llvm" => {
             let ir = front_end(&o);
@@ -58,7 +84,7 @@ fn main() {
             }
         }
         "build" => {
-            let out = o.out.clone().unwrap_or_else(|| o.files[0].file_stem().unwrap().into());
+            let out = o.out.clone().unwrap_or_else(|| o.files.first().or(o.dir.as_ref()).unwrap().file_stem().unwrap().into());
             build(&o, &out);
         }
         "run" => {
@@ -80,40 +106,91 @@ fn main() {
     }
 }
 
-fn report(map: &SourceMap, mut errs: Vec<(u32, String)>) -> ! {
-    errs.sort();
+fn report(map: &SourceMap, mut errs: Vec<Error>) -> ! {
+    errs.sort_by(|a, b| (a.pos, &a.msg).cmp(&(b.pos, &b.msg)));
     errs.dedup();
-    for (p, m) in errs {
-        eprintln!("{}: {m}", map.position(p));
+    for e in errs {
+        if e.pos == 0 { eprintln!("dyigo: {}", e.msg) } else { eprintln!("{}: {}", map.position(e.pos), e.msg) }
     }
     exit(1)
 }
 
-fn check(o: &Options) -> (Checker, Vec<dyigo_lower::Package>) {
-    let map = Rc::new(RefCell::new(SourceMap::default()));
-    let (mut files, mut id) = (vec![], 0);
-    for f in &o.files {
-        let src = std::fs::read(f).unwrap_or_else(|e| fail(format!("{}: {e}", f.display())));
-        let base = map.borrow_mut().add(&f.display().to_string(), &src);
-        match parse_file(&src, base, &mut id) {
-            Ok(f) => files.push(&*Box::leak(Box::new(f))),
-            Err(e) => report(&map.borrow(), vec![(e.pos, e.msg)]),
+/// The directory of the standard library's sources.
+fn goroot() -> PathBuf {
+    std::env::var_os("DYIGO_GOROOT").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reference/go"), Into::into)
+}
+
+/// Loads and checks the program. `build` if code is to be generated.
+fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
+    let mut l = Loader::new(goroot());
+    l.go_version = o.lang.clone();
+    l.local_prefix = Some("test".into());
+    for t in &o.tags {
+        l.tags.set(t, true);
+    }
+    l.extra.extend(o.extra.iter().cloned());
+    let program = match &o.dir {
+        Some(d) => {
+            let d = d.canonicalize().unwrap_or_else(|e| fail(e));
+            if let Some(m) = d.ancestors().find(|m| m.join("go.mod").exists()) {
+                l.set_module(m).unwrap_or_else(|e| fail(e));
+            }
+            l.load_dir(&d)
+        }
+        None => l.load_files(&o.files),
+    };
+    let map = l.source_map.clone();
+    if !program.syntax_errors.is_empty() {
+        report(&map.borrow(), program.syntax_errors);
+    }
+    let mut errs = vec![];
+    if build {
+        // Their checks would succeed, but the library needs the runtime of M3.
+        for p in program.packages.iter().filter(|p| !p.in_std) {
+            for (i, pos) in p.files.iter().flat_map(|f| f.imports.iter().zip(&f.import_paths)) {
+                let path = p.imports.get(&i.path).unwrap_or(&i.path);
+                if program.package(path).is_some_and(|q| q.in_std) {
+                    errs.push(Error { pos: *pos, msg: format!("unsupported: import {:?}", i.path) });
+                }
+            }
+        }
+        if !errs.is_empty() {
+            report(&map.borrow(), errs);
         }
     }
-    let mut c = Checker::new(Config { go_version: "go1.27".into(), ..Config::default() }, map.clone());
-    let r = c.check_package(&files[0].package.name.clone(), files.clone());
-    if !c.errors.is_empty() {
-        let errs = c.errors.iter().map(|e| (e.pos, e.msg.clone())).collect();
+    let mut c = Checker::new(Config::default(), map.clone());
+    let mut out = vec![];
+    for p in program.packages {
+        c.conf.go_version = p.go_version.clone();
+        c.import_map = p.imports.clone().into_iter().collect();
+        let path = if p.name == "main" || p.path == "command-line-arguments" { p.name.clone() } else { p.path.clone() };
+        let r = c.check_package(&path, p.files.clone());
+        errs.extend(p.files.iter().flat_map(|f| f.check_errors.iter().cloned()));
+        out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order });
+    }
+    errs.extend(c.errors.iter().map(|e| Error { pos: e.pos, msg: e.msg.clone() }));
+    if !errs.is_empty() {
         report(&map.borrow(), errs);
     }
-    (c, vec![dyigo_lower::Package { id: r.pkg, files, init_order: r.init_order }])
+    if build {
+        let main = &out.last().unwrap().id;
+        let scope = c.package(*main).scope;
+        if c.package(*main).name != "main" {
+            fail("not a main package");
+        }
+        if c.scope_lookup(scope, "main").is_nil() {
+            let pos = out.last().unwrap().files[0].package.pos;
+            report(&map.borrow(), vec![Error { pos, msg: "function main is undeclared in the main package".into() }]);
+        }
+    }
+    (c, out)
 }
 
 fn front_end(o: &Options) -> String {
-    let (mut c, pkgs) = check(o);
+    let (mut c, pkgs) = check(o, true);
     match dyigo_lower::lower(&mut c, &pkgs) {
         Ok(p) => dyigo_emit::emit(p),
-        Err(e) => report(&c.source.borrow(), e.into_iter().map(|e| (e.pos, e.msg)).collect()),
+        Err(e) => report(&c.source.borrow(), e),
     }
 }
 

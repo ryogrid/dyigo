@@ -1,0 +1,399 @@
+//! Finds and parses the packages of a program, with everything they import.
+//! Oracle: go/build/build.go and cmd/go/internal/load, as far as needed to compile
+//! programs that use only the standard library and their own module.
+
+pub mod tags;
+
+use dyigo_syntax::ast::{ExprId, File};
+use dyigo_syntax::{parse, Error, Pos, SourceMap};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+pub use tags::{Tags, RELEASE};
+
+/// The contents of go.mod that matter here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Module {
+    pub path: String,
+    pub dir: PathBuf,
+    /// E.g. "go1.21"; "go1.16" if the file has no go line.
+    pub go_version: String,
+}
+
+/// Where the files of a package are.
+#[derive(Clone, Debug)]
+pub enum Source {
+    /// The files that build tags permit, without tests.
+    Dir(PathBuf),
+    /// Exactly these files.
+    Files(Vec<PathBuf>),
+}
+
+pub struct Package {
+    /// "command-line-arguments" for a file list, "vendor/golang.org/x/..." for
+    /// packages vendored by the standard library.
+    pub path: String,
+    pub dir: PathBuf,
+    pub name: String,
+    pub files: Vec<&'static File>,
+    pub file_names: Vec<PathBuf>,
+    /// Assembly files permitted by build tags (directories only).
+    pub asm_files: Vec<PathBuf>,
+    /// E.g. "go1.27"; empty permits everything. Files may have their own version.
+    pub go_version: String,
+    pub in_std: bool,
+    /// Import paths as written, and the paths of the packages they denote. Without
+    /// "unsafe" and imports that failed.
+    pub imports: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+pub struct Program {
+    /// Every package comes after those it imports.
+    pub packages: Vec<Package>,
+    pub syntax_errors: Vec<Error>,
+    /// Packages that cannot be found or loaded, and import cycles; at the position of the
+    /// import path, or 0 for the packages asked for.
+    pub import_errors: Vec<Error>,
+}
+
+impl Program {
+    pub fn package(&self, path: &str) -> Option<&Package> {
+        self.packages.iter().find(|p| p.path == path)
+    }
+}
+
+pub struct Loader {
+    goroot: PathBuf,
+    pub tags: Tags,
+    /// Files here replace or add to those at the same path under goroot/src.
+    pub overlay: Option<PathBuf>,
+    pub module: Option<Module>,
+    /// Version of packages that belong neither to a module nor to the standard library.
+    pub go_version: String,
+    /// Packages at given import paths, which take precedence over all others.
+    pub extra: HashMap<String, Source>,
+    /// What `./x` is relative to when imported by files outside a module, like the
+    /// flag -D of the oracle's compiler: with "test" it denotes test/x.
+    pub local_prefix: Option<String>,
+    /// For `Checker::new`.
+    pub source_map: Rc<RefCell<SourceMap>>,
+    pub next_id: ExprId,
+}
+
+/// A package found but not yet parsed.
+struct Found {
+    path: String,
+    source: Source,
+    go_version: String,
+    in_std: bool,
+}
+
+#[derive(Default)]
+struct State {
+    program: Program,
+    /// Packages that are loaded (true) or being loaded, by path.
+    done: HashMap<String, bool>,
+    /// The chain of imports being followed.
+    stack: Vec<String>,
+}
+
+impl Loader {
+    pub fn new(goroot: PathBuf) -> Loader {
+        Loader {
+            goroot, tags: Tags::default(), overlay: None, module: None, go_version: String::new(), extra: HashMap::new(),
+            local_prefix: None, source_map: Rc::default(), next_id: 0,
+        }
+    }
+
+    /// Makes the module in `dir` the main module.
+    pub fn set_module(&mut self, dir: &Path) -> Result<(), String> {
+        let file = dir.join("go.mod");
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        self.module = Some(parse_go_mod(&text, dir).ok_or_else(|| format!("{}: no module declaration", file.display()))?);
+        Ok(())
+    }
+
+    /// Loads the files as one package.
+    pub fn load_files(&mut self, files: &[PathBuf]) -> Program {
+        let found = Found {
+            path: "command-line-arguments".into(), source: Source::Files(files.to_vec()),
+            go_version: self.module.as_ref().map_or(&self.go_version, |m| &m.go_version).clone(), in_std: false,
+        };
+        self.load(vec![found], vec![])
+    }
+
+    /// Loads the package in a directory, of the main module if it is inside of it.
+    pub fn load_dir(&mut self, dir: &Path) -> Program {
+        let module = self.module.as_ref().and_then(|m| Some((m, dir.strip_prefix(&m.dir).ok()?.to_str()?)));
+        let (path, go_version) = match module {
+            Some((m, "")) => (m.path.clone(), &m.go_version),
+            Some((m, sub)) => (format!("{}/{sub}", m.path), &m.go_version),
+            None => ("command-line-arguments".into(), &self.go_version),
+        };
+        let found = Found { path, source: Source::Dir(dir.into()), go_version: go_version.clone(), in_std: false };
+        self.load(vec![found], vec![])
+    }
+
+    /// Loads packages by import path.
+    pub fn load_paths(&mut self, paths: &[&str]) -> Program {
+        let (mut found, mut errors) = (vec![], vec![]);
+        for p in paths {
+            match self.find(p, None) {
+                Ok(f) => found.push(f),
+                Err(msg) => errors.push(Error { pos: 0, msg }),
+            }
+        }
+        self.load(found, errors)
+    }
+
+    fn load(&mut self, roots: Vec<Found>, import_errors: Vec<Error>) -> Program {
+        let mut st = State::default();
+        st.program.import_errors = import_errors;
+        for f in roots {
+            if !st.done.contains_key(&f.path) {
+                if let Err(msg) = self.visit(f, &mut st) {
+                    st.program.import_errors.push(Error { pos: 0, msg });
+                }
+            }
+        }
+        st.program
+    }
+
+    /// Loads a package after its imports.
+    fn visit(&mut self, f: Found, st: &mut State) -> Result<(), String> {
+        let mut p = self.parse_package(f, &mut st.program)?;
+        st.done.insert(p.path.clone(), false);
+        st.stack.push(p.path.clone());
+        // In the order of their paths, as go list does.
+        let mut imports: BTreeMap<&str, Pos> = BTreeMap::new();
+        for f in &p.files {
+            for (i, pos) in f.imports.iter().zip(&f.import_paths) {
+                imports.entry(&i.path).or_insert(*pos);
+            }
+        }
+        for (path, pos) in imports {
+            if path == "unsafe" {
+                continue;
+            }
+            match self.import(path, &p, st) {
+                Ok(resolved) => drop(p.imports.insert(path.into(), resolved)),
+                Err(msg) => st.program.import_errors.push(Error { pos, msg }),
+            }
+        }
+        st.stack.pop();
+        st.done.insert(p.path.clone(), true);
+        st.program.packages.push(p);
+        Ok(())
+    }
+
+    fn import(&mut self, path: &str, from: &Package, st: &mut State) -> Result<String, String> {
+        let f = self.find(path, Some(from))?;
+        let resolved = f.path.clone();
+        match st.done.get(&resolved) {
+            Some(true) => {}
+            Some(false) => {
+                let start = st.stack.iter().position(|p| *p == resolved).unwrap_or(0);
+                let chain = st.stack[start..].join(" imports ");
+                return Err(format!("import cycle not allowed: {chain} imports {resolved}"));
+            }
+            None => self.visit(f, st)?,
+        }
+        Ok(resolved)
+    }
+
+    /// Finds the package that `path` denotes in an import of `from`.
+    fn find(&self, path: &str, from: Option<&Package>) -> Result<Found, String> {
+        let mut path = path.to_string();
+        if path == "." || path == ".." || path.starts_with("./") || path.starts_with("../") {
+            let base = match (&self.local_prefix, from) {
+                (Some(p), _) => p.as_str(),
+                (None, Some(f)) if self.module.is_some() => &f.path,
+                _ => return Err(format!("{path:?} is relative, but relative import paths are not supported in module mode")),
+            };
+            path = join(base, &path);
+        }
+        if let Some(source) = self.extra.get(&path) {
+            return Ok(Found { path, source: source.clone(), go_version: self.go_version.clone(), in_std: false });
+        }
+        if path == "C" {
+            return Err("import \"C\": cgo is not supported".into());
+        }
+
+        let std = |path: String| {
+            let dir = self.goroot.join("src").join(&path);
+            Found { path, source: Source::Dir(dir), go_version: format!("go1.{}", tags::RELEASE), in_std: true }
+        };
+        if let Some(f) = from.filter(|f| f.in_std) {
+            let vendor = if f.path.starts_with("cmd/") { "cmd/vendor" } else { "vendor" };
+            let vendored = format!("{vendor}/{path}");
+            if self.std_dir_exists(&vendored) {
+                return Ok(std(vendored));
+            }
+        }
+        if let Some(m) = &self.module {
+            if let Some(sub) = path.strip_prefix(&m.path).filter(|s| s.is_empty() || s.starts_with('/')) {
+                let dir = m.dir.join(sub.trim_start_matches('/'));
+                if !dir.is_dir() {
+                    return Err(format!("package {path} is not in std or module {}", m.path));
+                }
+                return Ok(Found { path, source: Source::Dir(dir), go_version: m.go_version.clone(), in_std: false });
+            }
+        }
+        if self.std_dir_exists(&path) {
+            return Ok(std(path));
+        }
+        // The first element of a path outside the standard library has a dot.
+        Err(if path.split('/').next().is_some_and(|p| p.contains('.')) {
+            format!("no required module provides package {path}")
+        } else {
+            format!("package {path} is not in std ({})", self.goroot.join("src").join(&path).display())
+        })
+    }
+
+    fn std_dir_exists(&self, path: &str) -> bool {
+        let valid = !path.is_empty() && path.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
+        valid && (self.goroot.join("src").join(path).is_dir() || self.overlay.as_ref().is_some_and(|o| o.join(path).is_dir()))
+    }
+
+    /// The names and paths of the files in a directory, with the overlay applied.
+    fn list(&self, dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+        let mut files = BTreeMap::new();
+        let mut add = |dir: &Path| -> std::io::Result<()> {
+            for e in std::fs::read_dir(dir)? {
+                let path = e?.path();
+                if let (true, Some(name)) = (path.is_file(), path.file_name().and_then(|n| n.to_str())) {
+                    files.insert(name.to_string(), path.clone());
+                }
+            }
+            Ok(())
+        };
+        let r = add(dir);
+        let over = dir.strip_prefix(self.goroot.join("src")).ok().zip(self.overlay.as_ref()).map(|(rel, o)| o.join(rel));
+        match over.filter(|d| d.is_dir()) {
+            Some(d) => add(&d),
+            None => r,
+        }
+        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        Ok(files)
+    }
+
+    fn parse_package(&mut self, f: Found, out: &mut Program) -> Result<Package, String> {
+        let mut p = Package {
+            path: f.path, dir: PathBuf::new(), name: String::new(), files: vec![], file_names: vec![], asm_files: vec![],
+            go_version: f.go_version, in_std: f.in_std, imports: BTreeMap::new(),
+        };
+        match f.source {
+            Source::Files(files) => {
+                p.dir = files.first().and_then(|f| f.parent()).map(Into::into).unwrap_or_default();
+                for path in files {
+                    let src = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    let file = self.parse(&path, &src, out);
+                    self.add_file(&mut p, path, file);
+                }
+            }
+            Source::Dir(dir) => {
+                let mut excluded = false;
+                for (name, path) in self.list(&dir)? {
+                    let go = name.ends_with(".go") && !name.ends_with("_test.go");
+                    if !(go || name.ends_with(".s")) || name.starts_with(['_', '.']) {
+                        continue;
+                    }
+                    let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+                    let src = std::fs::read(&path).map_err(|e| err(&e))?;
+                    if !self.tags.match_name(&name) || !self.tags.match_header(&src).map_err(|e| err(&e))? {
+                        excluded |= go;
+                        continue;
+                    }
+                    if !go {
+                        p.asm_files.push(path);
+                        continue;
+                    }
+                    let file = self.parse(&path, &src, out);
+                    let uses_cgo = !self.tags.contains("cgo") && file.imports.iter().any(|i| i.path == "C");
+                    if uses_cgo || file.package.name == "documentation" {
+                        excluded = true;
+                        continue;
+                    }
+                    if !p.name.is_empty() && !file.package.name.is_empty() && file.package.name != p.name {
+                        let first = p.file_names[0].file_name().unwrap_or_default().display();
+                        let (a, b) = (&p.name, &file.package.name);
+                        return Err(format!("found packages {a} ({first}) and {b} ({name}) in {}", dir.display()));
+                    }
+                    self.add_file(&mut p, path, file);
+                }
+                if p.files.is_empty() {
+                    let what = if excluded { "build constraints exclude all Go files in" } else { "no Go files in" };
+                    return Err(format!("{what} {}", dir.display()));
+                }
+                p.dir = dir;
+            }
+        }
+        Ok(p)
+    }
+
+    fn add_file(&mut self, p: &mut Package, path: PathBuf, file: File) {
+        if p.name.is_empty() {
+            p.name = file.package.name.clone();
+        }
+        // The checker keeps references into the tree for the whole compilation.
+        p.files.push(Box::leak(Box::new(file)));
+        p.file_names.push(path);
+    }
+
+    fn parse(&mut self, path: &Path, src: &[u8], out: &mut Program) -> File {
+        let base = self.source_map.borrow_mut().add(&path.display().to_string(), src);
+        let (file, errors) = parse(src, base, &mut self.next_id);
+        out.syntax_errors.extend(errors);
+        file
+    }
+}
+
+/// path.Join for import paths.
+fn join(base: &str, rel: &str) -> String {
+    let mut parts: Vec<&str> = base.split('/').collect();
+    for p in rel.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => drop(parts.pop()),
+            p => parts.push(p),
+        }
+    }
+    parts.join("/")
+}
+
+/// `None` if there is no module line.
+fn parse_go_mod(text: &str, dir: &Path) -> Option<Module> {
+    let (mut path, mut go) = (None, "1.16");
+    let mut in_block = false;
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap_or("").trim();
+        if in_block {
+            in_block = line != ")";
+            continue;
+        }
+        in_block = line.ends_with('(');
+        match line.split_once(char::is_whitespace) {
+            Some(("module", p)) => path = Some(p.trim().trim_matches(['"', '`']).to_string()),
+            Some(("go", v)) => go = v.trim(),
+            _ => {}
+        }
+    }
+    Some(Module { path: path?, dir: dir.into(), go_version: format!("go{go}") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn go_mod() {
+        let text = "// hi\nmodule \"example.com/m\" // c\n\ngo 1.21.3\n\nrequire (\n\tgo 1.2\n)\nrequire x v1\n";
+        let m = parse_go_mod(text, Path::new("/m")).unwrap();
+        assert_eq!((m.path.as_str(), m.go_version.as_str()), ("example.com/m", "go1.21.3"));
+        assert_eq!(parse_go_mod("go 1.2\n", Path::new("/m")), None);
+        assert_eq!(join("test", "./a"), "test/a");
+        assert_eq!(join("m/x", "../y/z"), "m/y/z");
+    }
+}

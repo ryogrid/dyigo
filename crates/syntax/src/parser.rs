@@ -1,76 +1,41 @@
-//! Recursive-descent parser. Stops at the first error (M2 adds recovery).
+//! Port of parser.go: a recursive-descent parser that reports all errors and
+//! resumes after them.
 
 use crate::ast::*;
-use crate::scanner::{scan, Kw, Tok};
-use crate::{Error, Pos};
+use crate::line;
+use crate::printer::list_string;
+use crate::scanner::{quote, unquote, unquote_char, Comments, Event, LitKind, Op, Scanner, Tok};
+use crate::{constraint, Error, Pos};
 
-type R<T> = Result<T, Error>;
-
-struct Parser<'a> {
-    toks: Vec<(Pos, Tok)>,
-    i: usize,
-    next_id: &'a mut ExprId,
-    /// Negative inside control clause headers, where `T {` opens the block.
-    expr_lev: i32,
-    depth: u32,
-}
-
-/// Parses one file. `next_id` supplies expression ids and is advanced.
-pub fn parse_file(src: &[u8], base: Pos, next_id: &mut ExprId) -> R<File> {
-    let scanned = scan(src, base)?;
-    let mut p = Parser { toks: scanned.toks, i: 0, next_id, expr_lev: 0, depth: 0 };
-    let mut f = p.file()?;
+/// Parses one file. `base` is the result of `SourceMap::add`; `next_id` supplies
+/// expression ids and is advanced. Errors are in the order of their detection. If
+/// the package clause is wrong the file is empty, otherwise it contains what could
+/// be parsed, with `ExprKind::Bad` in place of missing or malformed expressions.
+pub fn parse(src: &[u8], base: Pos, next_id: &mut ExprId) -> (File, Vec<Error>) {
+    let mut p = Parser {
+        s: Scanner::new(src, base, Comments::Directives), src, base, next_id, errors: vec![], check_errors: vec![],
+        top: true, go_version: String::new(), directives: vec![], pragmas: vec![], pending: vec![], fnest: 0, xnest: 0,
+        depth: 0, prev: base,
+    };
+    p.next();
+    p.prev = base;
+    let mut f = p.file().unwrap_or_default();
     f.pos = base;
-    f.directives = scanned.directives;
-    Ok(f)
+    f.eof = base + src.len() as Pos;
+    f.go_version = p.go_version;
+    f.directives = p.directives;
+    f.pragmas = p.pragmas;
+    f.check_errors = p.check_errors;
+    (f, p.errors)
 }
 
-fn describe(t: &Tok) -> String {
-    match t {
-        Tok::Eof => "EOF".into(),
-        Tok::Ident(s) => format!("name {s}"),
-        Tok::Int(s) | Tok::Float(s) => format!("literal {s}"),
-        Tok::Imag(s) => format!("literal {s}i"),
-        Tok::Char(c) => format!("literal {:?}", char::from_u32(*c).unwrap_or('?')),
-        Tok::Str(s) => format!("literal {:?}", String::from_utf8_lossy(s)),
-        Tok::Op(o) => o.text().into(),
-        Tok::OpAssign(o) => format!("{}=", o.text()),
-        Tok::Star => "*".into(),
-        Tok::Not => "!".into(),
-        Tok::Tilde => "~".into(),
-        Tok::Arrow => "<-".into(),
-        Tok::Assign => "=".into(),
-        Tok::Define => ":=".into(),
-        Tok::Inc => "++".into(),
-        Tok::Dec => "--".into(),
-        Tok::LParen => "(".into(),
-        Tok::RParen => ")".into(),
-        Tok::LBrack => "[".into(),
-        Tok::RBrack => "]".into(),
-        Tok::LBrace => "{".into(),
-        Tok::RBrace => "}".into(),
-        Tok::Comma => "comma".into(),
-        Tok::Colon => ":".into(),
-        Tok::Dot => ".".into(),
-        Tok::DotDotDot => "...".into(),
-        Tok::Semi(s) => (*s).into(),
-        Tok::Kw(k) => format!("keyword {}", k.text()),
+/// Like `parse`, for callers that stop at the first error.
+pub fn parse_file(src: &[u8], base: Pos, next_id: &mut ExprId) -> Result<File, Error> {
+    let (f, errors) = parse(src, base, next_id);
+    match errors.into_iter().chain(f.check_errors.iter().cloned()).next() {
+        Some(e) => Err(e),
+        None => Ok(f),
     }
-}
-
-fn precedence(t: &Tok) -> Option<(BinOp, u8)> {
-    use BinOp::*;
-    Some(match t {
-        Tok::Star => (Mul, 5),
-        Tok::Op(o) => (*o, match o {
-            LOr => 1,
-            LAnd => 2,
-            Eq | Ne | Lt | Le | Gt | Ge => 3,
-            Add | Sub | Or | Xor => 4,
-            Mul | Div | Rem | And | AndNot | Shl | Shr => 5,
-        }),
-        _ => return None,
-    })
 }
 
 pub fn unparen(mut e: &Expr) -> &Expr {
@@ -79,174 +44,389 @@ pub fn unparen(mut e: &Expr) -> &Expr {
     }
     e
 }
+fn into_unparen(mut e: Expr) -> Expr {
+    while let ExprKind::Paren(x) = e.kind {
+        e = *x;
+    }
+    e
+}
+
+/// The text of literal `e`, which is at offset `off`. `None` for other expressions.
+pub(crate) fn literal_text(src: &[u8], off: usize, e: &Expr) -> Option<String> {
+    let mut s = Scanner::new(src.get(off..)?, 0, Comments::Directives);
+    s.next();
+    let is_lit = s.tok == Tok::Literal && (s.bad || !matches!(e.kind, ExprKind::Bad));
+    is_lit.then(|| String::from_utf8_lossy(s.lit()).into_owned())
+}
+
+/// Nesting beyond this is rejected to protect the stack.
+const MAX_DEPTH: u32 = 1000;
+
+struct Parser<'a> {
+    s: Scanner<'a>,
+    src: &'a [u8],
+    base: Pos,
+    next_id: &'a mut ExprId,
+    errors: Vec<Error>,
+    check_errors: Vec<Error>,
+    /// Before the package clause.
+    top: bool,
+    go_version: String,
+    directives: Vec<Directive>,
+    pragmas: Vec<Pragma>,
+    /// Indices of pragmas that no declaration has accepted yet.
+    pending: Vec<usize>,
+    /// Function nesting.
+    fnest: u32,
+    /// Negative inside control clause headers, where `T {` opens the block.
+    xnest: i32,
+    depth: u32,
+    /// Position of the token before the current one.
+    prev: Pos,
+}
+
+/// A parameter being parsed: a name, a type, or both.
+#[derive(Clone)]
+struct Par {
+    name: Option<Ident>,
+    ty: Option<Expr>,
+    /// Position of `...` before the type.
+    dots: Option<Pos>,
+}
+
+enum ArrayOrTArgs {
+    Type(Expr),
+    TArgs(Vec<Expr>),
+}
+
+enum Simple {
+    Stmt(Stmt),
+    Range { lhs: Vec<Expr>, define: bool, x: Expr },
+    /// `x := y.(type)`
+    Guard(Pos, Ident, Expr),
+}
+
+#[derive(Default)]
+struct Header {
+    init: Option<Simple>,
+    cond: Option<Expr>,
+    /// The variable of a type switch.
+    bind: Option<Ident>,
+    post: Option<Box<Stmt>>,
+}
+
+const fn set(toks: &[Tok]) -> u64 {
+    let (mut s, mut i) = (0, 0);
+    while i < toks.len() {
+        s |= 1 << toks[i] as u8;
+        i += 1;
+    }
+    s
+}
+
+/// Keywords that start a statement: good points to resume after an error.
+const STOPSET: u64 = set(&[
+    Tok::Break, Tok::Const, Tok::Continue, Tok::Defer, Tok::Fallthrough, Tok::For, Tok::Go, Tok::Goto, Tok::If,
+    Tok::Return, Tok::Select, Tok::Switch, Tok::Type, Tok::Var,
+]);
+
+fn tokstring(t: Tok) -> String {
+    match t {
+        Tok::Comma => "comma".into(),
+        Tok::Semi => "semicolon or newline".into(),
+        t if t.is_keyword() => format!("keyword {}", t.text()),
+        t => t.text().into(),
+    }
+}
+
+fn binop(op: Op) -> BinOp {
+    match op {
+        Op::Add => BinOp::Add, Op::Sub => BinOp::Sub, Op::Mul => BinOp::Mul, Op::Div => BinOp::Div, Op::Rem => BinOp::Rem,
+        Op::And => BinOp::And, Op::Or => BinOp::Or, Op::Xor => BinOp::Xor, Op::AndNot => BinOp::AndNot,
+        Op::Shl => BinOp::Shl, Op::Shr => BinOp::Shr, Op::AndAnd => BinOp::LAnd, Op::OrOr => BinOp::LOr,
+        Op::Eql => BinOp::Eq, Op::Neq => BinOp::Ne, Op::Lss => BinOp::Lt, Op::Leq => BinOp::Le, Op::Gtr => BinOp::Gt,
+        Op::Geq => BinOp::Ge,
+        Op::Not | Op::Tilde => unreachable!("unary operator"),
+    }
+}
+
+fn name_expr(id: &mut ExprId, n: Ident) -> Expr {
+    *id += 1;
+    Expr { id: *id - 1, pos: n.pos, end: n.pos, kind: ExprKind::Ident(n.name) }
+}
 
 impl Parser<'_> {
-    fn tok(&self) -> &Tok {
-        &self.toks[self.i].1
+    // ---- tokens
+
+    fn next(&mut self) {
+        self.prev = self.s.pos();
+        self.s.next();
+        if !self.s.events.is_empty() {
+            for e in std::mem::take(&mut self.s.events) {
+                match e {
+                    Event::Error(pos, msg) => self.error_at(pos, msg),
+                    Event::Comment { start, len, blank } => self.directive(start, len, blank),
+                }
+            }
+        }
     }
-    fn peek(&self, n: usize) -> &Tok {
-        &self.toks[(self.i + n).min(self.toks.len() - 1)].1
+    fn tok(&self) -> Tok {
+        self.s.tok
+    }
+    fn is_op(&self, op: Op) -> bool {
+        self.s.tok == Tok::Operator && self.s.op == op
     }
     fn pos(&self) -> Pos {
-        self.toks[self.i].0
+        self.s.pos()
     }
-    fn next(&mut self) -> Tok {
-        let t = self.toks[self.i].1.clone();
-        if self.i + 1 < self.toks.len() {
-            self.i += 1;
-        }
-        t
-    }
-    fn got(&mut self, t: &Tok) -> bool {
+    fn got(&mut self, t: Tok) -> bool {
         let g = self.tok() == t;
         if g {
             self.next();
         }
         g
     }
-    fn got_kw(&mut self, k: Kw) -> bool {
-        self.got(&Tok::Kw(k))
-    }
-    fn unexpected<T>(&self, context: &str) -> R<T> {
-        Err(Error { pos: self.pos(), msg: format!("syntax error: unexpected {}{context}", describe(self.tok())) })
-    }
-    fn error<T>(&self, pos: Pos, msg: impl Into<String>) -> R<T> {
-        Err(Error { pos, msg: format!("syntax error: {}", msg.into()) })
-    }
-    fn want(&mut self, t: Tok) -> R<Pos> {
-        let pos = self.pos();
-        if self.got(&t) {
-            Ok(pos)
-        } else {
-            self.unexpected(&format!(", expected {}", describe(&t)))
+    fn want(&mut self, t: Tok) {
+        if !self.got(t) {
+            self.syntax_error(&format!("expected {}", tokstring(t)));
+            self.advance(&[]);
         }
     }
+    /// Accepts `=`, and also `:=` after a complaint.
+    fn got_assign(&mut self) -> bool {
+        if self.tok() == Tok::Define {
+            self.syntax_error("expected =");
+        }
+        let g = matches!(self.tok(), Tok::Define | Tok::Assign);
+        if g {
+            self.next();
+        }
+        g
+    }
+
+    fn directive(&mut self, start: usize, len: usize, blank: bool) {
+        let pos = self.base + start as Pos;
+        let raw = &self.src[start..start + len];
+        let text = String::from_utf8_lossy(raw).trim_end().to_string();
+        if let Some((off, msg)) = line::check(self.src, start, len) {
+            self.error_at(self.base + off as Pos, msg);
+        }
+        if text.starts_with("//go:") {
+            if self.top && text.starts_with("//go:build") {
+                if let Some(x) = constraint::parse(&text) {
+                    self.go_version = x.go_version();
+                }
+            }
+            self.pending.push(self.pragmas.len());
+            self.pragmas.push(Pragma { pos: pos + 2, text: text[2..].into(), blank, owner: None });
+        }
+        if text.starts_with("//") {
+            self.directives.push(Directive { pos, text });
+        }
+    }
+    /// Gives the pragmas seen so far to the declaration at `pos`.
+    fn take_pragma(&mut self, pos: Pos) {
+        for i in self.pending.drain(..) {
+            self.pragmas[i].owner = Some(pos);
+        }
+    }
+    /// Marks the pragmas seen so far as misplaced.
+    fn clear_pragma(&mut self) {
+        self.pending.clear();
+    }
+
+    // ---- errors
+
+    fn error_at(&mut self, pos: Pos, msg: impl Into<String>) {
+        self.errors.push(Error { pos, msg: msg.into() });
+    }
+    fn error(&mut self, msg: &str) {
+        self.error_at(self.pos(), msg);
+    }
+    fn syntax_error(&mut self, msg: &str) {
+        self.syntax_error_at(self.pos(), msg);
+    }
+    /// Messages that begin with "in", "at", "after" or "expected" are preceded by
+    /// a description of the current token.
+    fn syntax_error_at(&mut self, pos: Pos, msg: &str) {
+        if self.tok() == Tok::Eof && !self.errors.is_empty() {
+            return; // Only a consequence of earlier errors.
+        }
+        let sep = if ["in ", "at ", "after "].iter().any(|p| msg.starts_with(p)) {
+            " "
+        } else if msg.starts_with("expected ") {
+            ", "
+        } else {
+            return self.error_at(pos, format!("syntax error: {msg}"));
+        };
+        let lit = || String::from_utf8_lossy(self.s.lit()).into_owned();
+        let tok = match self.tok() {
+            Tok::Name => format!("name {}", lit()),
+            Tok::Semi => self.s.semi().into(),
+            Tok::Literal => format!("literal {}", lit()),
+            Tok::Operator => self.s.op.text().into(),
+            Tok::AssignOp => format!("{}=", self.s.op.text()),
+            Tok::IncOp => self.s.op.text().repeat(2),
+            t => tokstring(t),
+        };
+        self.error_at(pos, format!("syntax error: unexpected {tok}{sep}{msg}"));
+    }
+
+    /// Skips to a token of the list, or inside functions to the start of a
+    /// statement. With an empty list skips one token to ensure progress.
+    fn advance(&mut self, follow: &[Tok]) {
+        let mut stop = set(&[Tok::Eof]) | set(follow);
+        if !follow.is_empty() && self.fnest > 0 {
+            stop |= STOPSET;
+        }
+        while stop & (1 << self.tok() as u8) == 0 {
+            self.next();
+            if follow.is_empty() {
+                break;
+            }
+        }
+    }
+
+    /// Runs `f` one level deeper, or ends the file if that is too deep.
+    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.depth += 1;
+        if self.depth == MAX_DEPTH {
+            self.syntax_error("exceeded maximum nesting depth");
+            self.s.stop();
+        }
+        let r = f(self);
+        self.depth -= 1;
+        r
+    }
+
+    // ---- nodes
+
     fn mk(&mut self, pos: Pos, kind: ExprKind) -> Expr {
         let id = *self.next_id;
         *self.next_id += 1;
-        let end = self.toks[self.i.saturating_sub(1)].0.max(pos);
-        Expr { id, pos, end, kind }
+        Expr { id, pos, end: self.prev.max(pos), kind }
     }
-    fn ident(&mut self) -> R<Ident> {
+    fn name_expr(&mut self, n: Ident) -> Expr {
+        name_expr(self.next_id, n)
+    }
+    fn bad(&mut self) -> Expr {
         let pos = self.pos();
-        if let Tok::Ident(name) = self.tok() {
-            let name = name.clone();
-            self.next();
-            Ok(Ident { pos, name })
-        } else {
-            self.unexpected(", expected name")
-        }
+        self.bad_at(pos)
     }
-    /// A statement or declaration ends at `;` or before a closing `)` or `}`.
-    fn end_of(&mut self, context: &str) -> R<()> {
-        match self.tok() {
-            Tok::Semi(_) => {
-                self.next();
-                Ok(())
+    fn bad_at(&mut self, pos: Pos) -> Expr {
+        let mut e = self.mk(pos, ExprKind::Bad);
+        e.end = pos;
+        e
+    }
+    /// `syntax.String` of the expressions.
+    fn string(&self, list: &[Expr]) -> String {
+        list_string(list, &|e| literal_text(self.src, (e.pos - self.base) as usize, e))
+    }
+
+    // ---- files
+
+    fn file(&mut self) -> Option<File> {
+        self.top = false;
+        if !self.got(Tok::Package) {
+            self.syntax_error("package statement must be first");
+            return None;
+        }
+        self.take_pragma(self.pos());
+        let mut f = File { package: self.name(), ..File::default() };
+        self.want(Tok::Semi);
+        if !self.errors.is_empty() {
+            return None;
+        }
+
+        const DECLS: &[Tok] = &[Tok::Import, Tok::Const, Tok::Type, Tok::Var, Tok::Func];
+        let mut prev = Tok::Import;
+        // Imports are accepted anywhere, with a complaint.
+        while self.tok() != Tok::Eof {
+            if self.tok() == Tok::Import && prev != Tok::Import {
+                self.syntax_error("imports must appear before other declarations");
             }
-            Tok::RParen | Tok::RBrace => Ok(()),
-            _ => self.unexpected(context),
+            prev = self.tok();
+            match self.tok() {
+                Tok::Import => {
+                    self.next();
+                    self.group(|p, _| p.import_decl(&mut f));
+                }
+                Tok::Const | Tok::Type | Tok::Var => self.gen_decl(&mut f.decls),
+                Tok::Func => {
+                    self.next();
+                    let d = self.func_decl();
+                    f.decls.push(Decl::Func(Box::new(d)));
+                }
+                t => {
+                    if t == Tok::LBrace && matches!(f.decls.last(), Some(Decl::Func(d)) if d.body.is_none()) {
+                        // The { of a function on the next line.
+                        self.syntax_error("unexpected semicolon or newline before {");
+                    } else {
+                        self.syntax_error("non-declaration statement outside function body");
+                    }
+                    self.advance(DECLS);
+                    continue;
+                }
+            }
+            // Before the semicolon is consumed, since comments after it may
+            // contain pragmas for the next declaration.
+            self.clear_pragma();
+            if self.tok() != Tok::Eof && !self.got(Tok::Semi) {
+                self.syntax_error("after top level declaration");
+                self.advance(DECLS);
+            }
         }
-    }
-    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let old = std::mem::replace(&mut self.expr_lev, 0);
-        let r = f(self);
-        self.expr_lev = old;
-        r
+        self.clear_pragma();
+        Some(f)
     }
 
     // ---- declarations
 
-    fn file(&mut self) -> R<File> {
-        if !self.got_kw(Kw::Package) {
-            return self.error(self.pos(), "package statement must be first");
-        }
-        let package = self.ident()?;
-        self.end_of(" after package clause")?;
-        let mut imports = vec![];
-        while self.got_kw(Kw::Import) {
-            self.group(|p, _| {
-                let pos = p.pos();
-                let name = match p.tok() {
-                    Tok::Dot => {
-                        p.next();
-                        Some(Ident { pos, name: ".".into() })
-                    }
-                    Tok::Ident(_) => Some(p.ident()?),
-                    _ => None,
-                };
-                match p.next() {
-                    Tok::Str(s) => {
-                        let path = String::from_utf8_lossy(&s).into_owned();
-                        imports.push(Import { pos, name, path });
-                        Ok(())
-                    }
-                    _ => p.error(pos, "missing import path; require quoted string"),
-                }
-            })?;
-            self.end_of(" after top level declaration")?;
-        }
-        let mut decls = vec![];
-        while *self.tok() != Tok::Eof {
-            match self.tok() {
-                Tok::Semi(_) => {
-                    self.next();
-                    continue;
-                }
-                Tok::Kw(Kw::Func) => {
-                    let d = self.func_decl()?;
-                    decls.push(Decl::Func(Box::new(d)));
-                }
-                Tok::Kw(Kw::Const | Kw::Var | Kw::Type) => self.gen_decl(&mut decls)?,
-                Tok::Kw(Kw::Import) => return self.error(self.pos(), "imports must appear before other declarations"),
-                _ => return self.error(self.pos(), "non-declaration statement outside function body"),
-            }
-            if *self.tok() != Tok::Eof {
-                match self.tok() {
-                    Tok::Semi(_) => {
-                        self.next();
-                    }
-                    _ => return self.unexpected(" after top level declaration"),
+    /// Parses a possibly empty list of elements separated, and optionally followed,
+    /// by `sep`, up to `close`. No more elements are accepted after `f` returns
+    /// true. Returns the position of the closing token.
+    fn list(&mut self, context: &str, sep: Tok, close: Tok, mut f: impl FnMut(&mut Self) -> bool) -> Pos {
+        let mut done = false;
+        while self.tok() != Tok::Eof && self.tok() != close && !done {
+            done = f(self);
+            if !self.got(sep) && self.tok() != close {
+                self.syntax_error(&format!("in {context}; possibly missing {} or {}", tokstring(sep), tokstring(close)));
+                self.advance(&[Tok::RParen, Tok::RBrack, Tok::RBrace]);
+                if self.tok() != close {
+                    return self.pos();
                 }
             }
         }
-        Ok(File { pos: 0, package, imports, decls, directives: vec![] })
+        let pos = self.pos();
+        self.want(close);
+        pos
     }
 
-    fn group(&mut self, mut f: impl FnMut(&mut Self, u32) -> R<()>) -> R<()> {
-        if !self.got(&Tok::LParen) {
+    /// One spec or a parenthesized group; `f` gets the index in the group.
+    fn group(&mut self, mut f: impl FnMut(&mut Self, u32)) {
+        if self.tok() != Tok::LParen {
             return f(self, 0);
         }
+        self.clear_pragma();
+        self.next();
         let mut n = 0;
-        while *self.tok() != Tok::RParen {
-            f(self, n)?;
+        self.list("grouped declaration", Tok::Semi, Tok::RParen, |p| {
+            f(p, n);
             n += 1;
-            self.end_of(", expected semicolon, newline, or )")?;
-        }
-        self.want(Tok::RParen)?;
-        Ok(())
+            false
+        });
     }
 
-    fn gen_decl(&mut self, out: &mut Vec<Decl>) -> R<()> {
-        let kw = self.next();
+    fn gen_decl(&mut self, out: &mut Vec<Decl>) {
+        let kw = self.tok();
+        self.next();
         match kw {
-            Tok::Kw(Kw::Type) => self.group(|p, _| {
-                let d = p.type_spec()?;
-                out.push(Decl::Type(d));
-                Ok(())
-            }),
-            Tok::Kw(Kw::Var) => self.group(|p, _| {
-                let s = p.value_spec(0)?;
-                if s.ty.is_none() && s.values.is_empty() {
-                    return p.unexpected(", expected type");
-                }
-                out.push(Decl::Var(s));
-                Ok(())
-            }),
+            Tok::Type => self.group(|p, _| out.push(Decl::Type(p.type_decl()))),
+            Tok::Var => self.group(|p, _| out.push(Decl::Var(p.var_decl()))),
             _ => {
                 let mut prev: Option<(Option<Expr>, Vec<Expr>)> = None;
                 self.group(|p, iota| {
-                    let mut s = p.value_spec(iota)?;
+                    let mut s = p.const_decl(iota);
                     if s.values.is_empty() && s.ty.is_none() {
                         // Implicit repetition. Ids are renewed because each copy is
                         // checked with its own iota.
@@ -260,7 +440,6 @@ impl Parser<'_> {
                         prev = Some((s.ty.clone(), s.values.clone()));
                     }
                     out.push(Decl::Const(s));
-                    Ok(())
                 })
             }
         }
@@ -289,976 +468,1430 @@ impl Parser<'_> {
         }
     }
 
-    fn value_spec(&mut self, iota: u32) -> R<ValueSpec> {
+    fn import_decl(&mut self, f: &mut File) {
         let pos = self.pos();
-        let mut names = vec![self.ident()?];
-        while self.got(&Tok::Comma) {
-            names.push(self.ident()?);
-        }
-        let ty = match self.tok() {
-            Tok::Assign | Tok::Semi(_) | Tok::RParen | Tok::RBrace => None,
-            _ => Some(self.ty()?),
+        self.take_pragma(pos);
+        let name = match self.tok() {
+            Tok::Name => Some(self.name()),
+            Tok::Dot => {
+                self.next();
+                Some(Ident { pos, name: ".".into() })
+            }
+            _ => None,
         };
-        let values = if self.got(&Tok::Assign) { self.expr_list()? } else { vec![] };
-        Ok(ValueSpec { pos, names, ty, values, iota, inherited: false })
-    }
-
-    fn type_spec(&mut self) -> R<TypeSpec> {
-        let name = self.ident()?;
-        let mut tparams = vec![];
-        if *self.tok() == Tok::LBrack && self.looks_like_tparams() {
-            tparams = self.type_params()?;
-        }
-        let alias = self.got(&Tok::Assign);
-        let ty = self.ty()?;
-        Ok(TypeSpec { name, tparams, alias, ty })
-    }
-
-    /// At `[` in a type declaration: are these type parameters or an array length?
-    fn looks_like_tparams(&self) -> bool {
-        if !matches!(self.peek(1), Tok::Ident(_)) {
-            return false;
-        }
-        match self.peek(2) {
-            Tok::Ident(_) | Tok::Comma | Tok::Tilde | Tok::LBrack | Tok::Arrow => true,
-            Tok::Kw(_) => true,
-            // `[P *T]` is an array length; `[P *T,]` and `[P *T|...]` are not.
-            Tok::Star | Tok::LParen => {
-                let mut depth = 0;
-                for (_, t) in &self.toks[self.i + 2..] {
-                    match t {
-                        Tok::LParen | Tok::LBrack | Tok::LBrace => depth += 1,
-                        Tok::RBrack if depth == 0 => return false,
-                        Tok::RParen | Tok::RBrack | Tok::RBrace => depth -= 1,
-                        Tok::Comma | Tok::Op(BinOp::Or) | Tok::Tilde if depth == 0 => return true,
-                        Tok::Kw(Kw::Interface) | Tok::Eof | Tok::Semi(_) => return matches!(t, Tok::Kw(_)),
-                        _ => {}
-                    }
-                }
-                false
+        let path_pos = self.pos();
+        match self.literal() {
+            None => {
+                self.syntax_error("missing import path");
+                self.advance(&[Tok::Semi, Tok::RParen]);
             }
-            _ => false,
+            Some(Expr { kind: ExprKind::Str(s), .. }) => {
+                f.imports.push(Import { pos, name, path: String::from_utf8_lossy(&s).into_owned() });
+                f.import_paths.push(path_pos);
+            }
+            Some(Expr { kind: ExprKind::Bad, .. }) => {}
+            Some(_) => self.syntax_error_at(path_pos, "import path must be a string"),
         }
     }
 
-    fn type_params(&mut self) -> R<Vec<TypeParam>> {
-        self.want(Tok::LBrack)?;
-        if *self.tok() == Tok::RBrack {
-            return self.error(self.pos(), "empty type parameter list");
-        }
-        let mut out = vec![];
-        while *self.tok() != Tok::RBrack {
-            let mut names = vec![self.ident()?];
-            while self.got(&Tok::Comma) {
-                names.push(self.ident()?);
-            }
-            let constraint = self.nested(|p| p.constraint())?;
-            out.extend(names.into_iter().map(|name| TypeParam { name, constraint: constraint.clone() }));
-            if !self.got(&Tok::Comma) {
-                break;
-            }
-        }
-        self.want(Tok::RBrack)?;
-        Ok(out)
-    }
-
-    /// A union of possibly `~`-prefixed types.
-    fn constraint(&mut self) -> R<Expr> {
-        let mut x = self.constraint_term()?;
-        while *self.tok() == Tok::Op(BinOp::Or) {
-            let pos = self.pos();
-            self.next();
-            let y = self.constraint_term()?;
-            x = self.mk(pos, ExprKind::Binary(BinOp::Or, Box::new(x), Box::new(y)));
-        }
-        Ok(x)
-    }
-    fn constraint_term(&mut self) -> R<Expr> {
+    fn const_decl(&mut self, iota: u32) -> ValueSpec {
         let pos = self.pos();
-        if self.got(&Tok::Tilde) {
-            let t = self.ty()?;
-            return Ok(self.mk(pos, ExprKind::Unary(UnOp::Tilde, Box::new(t))));
+        self.take_pragma(pos);
+        let names = self.name_list(None);
+        let (mut ty, mut values) = (None, vec![]);
+        if !matches!(self.tok(), Tok::Eof | Tok::Semi | Tok::RParen) {
+            ty = self.type_or_nil();
+            if self.got_assign() {
+                values = self.expr_list();
+            }
         }
-        self.ty()
+        ValueSpec { pos, names, ty, values, iota, inherited: false }
     }
 
-    fn func_decl(&mut self) -> R<FuncDecl> {
+    fn var_decl(&mut self) -> ValueSpec {
         let pos = self.pos();
-        self.next();
-        let mut recv = None;
-        if *self.tok() == Tok::LParen {
-            let rpos = self.pos();
-            let (mut list, variadic) = self.params()?;
-            match list.len() {
-                0 => return self.error(rpos, "method has no receiver"),
-                1 if !variadic => recv = list.pop(),
-                1 => return self.error(rpos, "invalid use of ..."),
-                _ => return self.error(rpos, "method has multiple receivers"),
-            }
-        }
-        let name = self.ident()?;
-        let tparams = if *self.tok() == Tok::LBrack { self.type_params()? } else { vec![] };
-        let sig = self.signature(pos)?;
-        let body = if *self.tok() == Tok::LBrace { Some(self.nested(|p| p.block())?) } else { None };
-        Ok(FuncDecl { pos, recv, name, tparams, sig, body })
-    }
-
-    fn signature(&mut self, pos: Pos) -> R<FuncType> {
-        if *self.tok() != Tok::LParen {
-            return self.unexpected(", expected (");
-        }
-        let (params, variadic) = self.params()?;
-        let results = if *self.tok() == Tok::LParen {
-            let rpos = self.pos();
-            let (r, v) = self.params()?;
-            if v {
-                return self.error(rpos, "can only use ... with final parameter in list");
-            }
-            r
-        } else if let Some(ty) = self.try_type()? {
-            vec![Param { name: None, ty }]
+        self.take_pragma(pos);
+        let names = self.name_list(None);
+        let (mut ty, mut values) = (None, vec![]);
+        if self.got_assign() {
+            values = self.expr_list();
         } else {
-            vec![]
-        };
-        Ok(FuncType { pos, params, results, variadic })
+            ty = Some(self.ty());
+            if self.got_assign() {
+                values = self.expr_list();
+            }
+        }
+        ValueSpec { pos, names, ty, values, iota: 0, inherited: false }
     }
 
-    /// Parses `(a, b T, c ...U)` or `(T, U)`.
-    fn params(&mut self) -> R<(Vec<Param>, bool)> {
-        self.want(Tok::LParen)?;
-        self.nested(|p| {
-            // Each entry is (name, type, has dots); an entry with one part is
-            // either a type or a name whose type follows later.
-            let mut entries: Vec<(Option<Ident>, Option<Expr>, bool)> = vec![];
-            let mut named = false;
-            while *p.tok() != Tok::RParen {
-                if p.got(&Tok::DotDotDot) {
-                    let t = p.ty()?;
-                    entries.push((None, Some(t), true));
-                } else {
-                    let starts_named = matches!(p.tok(), Tok::Ident(_))
-                        && !matches!(p.peek(1), Tok::Comma | Tok::RParen | Tok::Dot)
-                        && !(*p.peek(1) == Tok::LBrack && p.bracket_is_instantiation());
-                    if starts_named {
-                        let name = p.ident()?;
-                        let dots = p.got(&Tok::DotDotDot);
-                        let t = p.ty()?;
-                        named = true;
-                        entries.push((Some(name), Some(t), dots));
-                    } else {
-                        let t = p.ty()?;
-                        entries.push((None, Some(t), false));
+    fn type_decl(&mut self) -> TypeSpec {
+        self.take_pragma(self.pos());
+        let name = self.name();
+        let (mut tparams, mut alias) = (vec![], false);
+        let pos = self.pos();
+        let ty = if self.got(Tok::LBrack) {
+            match self.tok() {
+                Tok::Name => {
+                    // An array length or the first type parameter: parse an expression
+                    // and look at it. Index expressions cannot be array lengths, so
+                    // after "name [" there must be a constraint like []E.
+                    let n = self.name();
+                    let mut x = self.name_expr(n);
+                    if self.tok() != Tok::LBrack {
+                        self.xnest += 1;
+                        x = self.pexpr(Some(x), false);
+                        x = self.binary_expr(Some(x), 0);
+                        self.xnest -= 1;
                     }
-                }
-                if !p.got(&Tok::Comma) {
-                    if *p.tok() != Tok::RParen {
-                        return p.unexpected(", expected )");
-                    }
-                    break;
-                }
-            }
-            let end = p.want(Tok::RParen)?;
-            let last = entries.len().saturating_sub(1);
-            if let Some((i, _)) = entries.iter().enumerate().find(|(i, e)| e.2 && *i != last) {
-                let pos = entries[i].1.as_ref().unwrap().pos;
-                return p.error(pos, "can only use ... with final parameter in list");
-            }
-            let variadic = entries.last().is_some_and(|e| e.2);
-            let mut out = vec![];
-            if !named {
-                out.extend(entries.into_iter().map(|(_, t, _)| Param { name: None, ty: t.unwrap() }));
-            } else {
-                let mut ty: Option<Expr> = None;
-                for (name, t, _) in entries.into_iter().rev() {
-                    if let Some(name) = name {
-                        ty = t;
-                        out.push(Param { name: Some(name), ty: ty.clone().unwrap() });
-                    } else {
-                        let t = t.unwrap();
-                        match (t.kind, &ty) {
-                            (ExprKind::Ident(name), Some(ty)) => {
-                                out.push(Param { name: Some(Ident { pos: t.pos, name }), ty: ty.clone() })
-                            }
-                            (ExprKind::Ident(_), None) => return p.error(end, "mixed named and unnamed parameters"),
-                            _ => return p.error(t.pos, "mixed named and unnamed parameters"),
+                    match extract_name(x, self.tok() == Tok::Comma) {
+                        Ok((n, ptype)) if ptype.is_some() || self.tok() != Tok::RBrack => {
+                            let list = self.param_list(Some(n), ptype, Tok::RBrack, true, false);
+                            tparams = to_tparams(list);
+                            alias = self.got_assign();
+                            self.type_or_nil()
                         }
+                        Ok((n, _)) => {
+                            let x = self.name_expr(n);
+                            Some(self.array_type(pos, Some(x)))
+                        }
+                        Err(x) => Some(self.array_type(pos, Some(x))),
                     }
                 }
-                out.reverse();
-            }
-            Ok((out, variadic))
-        })
-    }
-
-    /// At `name [` in a parameter list: `name[T]` (a type) or `name []T`?
-    fn bracket_is_instantiation(&self) -> bool {
-        if *self.peek(2) == Tok::RBrack {
-            return false;
-        }
-        // Find the matching bracket; an array type is followed by its element.
-        let mut depth = 0;
-        for (k, (_, t)) in self.toks[self.i + 1..].iter().enumerate() {
-            match t {
-                Tok::LBrack | Tok::LParen | Tok::LBrace => depth += 1,
-                Tok::RBrack | Tok::RParen | Tok::RBrace => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return matches!(self.peek(k + 2), Tok::Comma | Tok::RParen);
-                    }
-                }
-                Tok::Eof => break,
-                _ => {}
-            }
-        }
-        false
-    }
-
-    // ---- types
-
-    fn ty(&mut self) -> R<Expr> {
-        match self.try_type()? {
-            Some(t) => Ok(t),
-            None => self.unexpected(", expected type"),
-        }
-    }
-
-    fn try_type(&mut self) -> R<Option<Expr>> {
-        let pos = self.pos();
-        Ok(Some(match self.tok() {
-            Tok::Ident(_) => self.type_name()?,
-            Tok::Star => {
-                self.next();
-                let t = self.ty()?;
-                self.mk(pos, ExprKind::Star(Box::new(t)))
-            }
-            Tok::LParen => {
-                self.next();
-                let t = self.nested(|p| p.ty())?;
-                self.want(Tok::RParen)?;
-                self.mk(pos, ExprKind::Paren(Box::new(t)))
-            }
-            Tok::LBrack => {
-                self.next();
-                if self.got(&Tok::RBrack) {
-                    let t = self.ty()?;
-                    return Ok(Some(self.mk(pos, ExprKind::SliceType(Box::new(t)))));
-                }
-                let len = if self.got(&Tok::DotDotDot) {
-                    ArrayLen::Auto
-                } else {
-                    ArrayLen::Expr(Box::new(self.nested(|p| p.expr())?))
-                };
-                self.want(Tok::RBrack)?;
-                let t = self.ty()?;
-                self.mk(pos, ExprKind::ArrayType(len, Box::new(t)))
-            }
-            Tok::Arrow => {
-                self.next();
-                if !self.got_kw(Kw::Chan) {
-                    return self.unexpected(", expected chan");
-                }
-                let t = self.ty()?;
-                self.mk(pos, ExprKind::ChanType(ChanDir::Recv, Box::new(t)))
-            }
-            Tok::Kw(Kw::Chan) => {
-                self.next();
-                let dir = if self.got(&Tok::Arrow) { ChanDir::Send } else { ChanDir::Both };
-                let t = self.ty()?;
-                self.mk(pos, ExprKind::ChanType(dir, Box::new(t)))
-            }
-            Tok::Kw(Kw::Map) => {
-                self.next();
-                self.want(Tok::LBrack)?;
-                let k = self.nested(|p| p.ty())?;
-                self.want(Tok::RBrack)?;
-                let v = self.ty()?;
-                self.mk(pos, ExprKind::MapType(Box::new(k), Box::new(v)))
-            }
-            Tok::Kw(Kw::Func) => {
-                self.next();
-                let sig = self.signature(pos)?;
-                self.mk(pos, ExprKind::FuncType(sig))
-            }
-            Tok::Kw(Kw::Struct) => self.struct_type()?,
-            Tok::Kw(Kw::Interface) => self.interface_type()?,
-            _ => return Ok(None),
-        }))
-    }
-
-    fn type_name(&mut self) -> R<Expr> {
-        let id = self.ident()?;
-        let mut x = self.mk(id.pos, ExprKind::Ident(id.name));
-        if self.got(&Tok::Dot) {
-            let sel = self.ident()?;
-            x = self.mk(x.pos, ExprKind::Selector(Box::new(x), sel));
-        }
-        if *self.tok() == Tok::LBrack {
-            self.next();
-            let args = self.nested(|p| p.type_list())?;
-            self.want(Tok::RBrack)?;
-            x = self.mk(x.pos, ExprKind::Index(Box::new(x), args));
-        }
-        Ok(x)
-    }
-
-    fn type_list(&mut self) -> R<Vec<Expr>> {
-        let mut v = vec![self.ty()?];
-        while self.got(&Tok::Comma) && *self.tok() != Tok::RBrack {
-            v.push(self.ty()?);
-        }
-        Ok(v)
-    }
-
-    fn struct_type(&mut self) -> R<Expr> {
-        let pos = self.pos();
-        self.next();
-        self.want(Tok::LBrace)?;
-        let fields = self.nested(|p| {
-            let mut fields = vec![];
-            while *p.tok() != Tok::RBrace {
-                let start = fields.len();
-                let embedded = match p.tok() {
-                    Tok::Star | Tok::LParen => true,
-                    Tok::Ident(_) => match p.peek(1) {
-                        Tok::Semi(_) | Tok::RBrace | Tok::Dot | Tok::Str(_) => true,
-                        // `T[int]` embedded or `a [n]T`.
-                        Tok::LBrack => p.embedded_instance(),
-                        _ => false,
-                    },
-                    _ => return p.unexpected(", expected field name or embedded type"),
-                };
-                if embedded {
-                    if *p.tok() == Tok::LParen {
-                        return p.error(p.pos(), "cannot parenthesize embedded type");
-                    }
-                    let ty = p.ty()?;
-                    let name = embedded_name(&ty).ok_or_else(|| Error { pos: ty.pos, msg: "syntax error: invalid embedded field type".into() })?;
-                    fields.push(Field { name, ty, embedded: true, tag: None });
-                } else {
-                    let mut names = vec![p.ident()?];
-                    while p.got(&Tok::Comma) {
-                        names.push(p.ident()?);
-                    }
-                    let ty = p.ty()?;
-                    fields.extend(names.into_iter().map(|name| Field { name, ty: ty.clone(), embedded: false, tag: None }));
-                }
-                if let Tok::Str(s) = p.tok() {
-                    let tag = s.clone();
-                    p.next();
-                    fields[start..].iter_mut().for_each(|f| f.tag = Some(tag.clone()));
-                }
-                p.end_of(", expected semicolon, newline, or } after struct field")?;
-            }
-            Ok(fields)
-        })?;
-        self.want(Tok::RBrace)?;
-        Ok(self.mk(pos, ExprKind::StructType(fields)))
-    }
-
-    /// At `name [` in a struct: an embedded instance ends right after `]`.
-    fn embedded_instance(&self) -> bool {
-        let mut depth = 0;
-        for (k, (_, t)) in self.toks[self.i + 1..].iter().enumerate() {
-            match t {
-                Tok::LBrack => depth += 1,
                 Tok::RBrack => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return k > 1 && matches!(self.peek(k + 2), Tok::Semi(_) | Tok::RBrace | Tok::Str(_));
-                    }
+                    self.next();
+                    Some(self.slice_type(pos))
                 }
-                Tok::Eof => break,
-                _ => {}
+                _ => Some(self.array_type(pos, None)),
             }
-        }
-        false
+        } else {
+            alias = self.got_assign();
+            self.type_or_nil()
+        };
+        let ty = ty.unwrap_or_else(|| {
+            let b = self.bad();
+            self.syntax_error("in type declaration");
+            self.advance(&[Tok::Semi, Tok::RParen]);
+            b
+        });
+        TypeSpec { name, tparams, alias, ty }
     }
 
-    fn interface_type(&mut self) -> R<Expr> {
+    fn func_decl(&mut self) -> FuncDecl {
         let pos = self.pos();
-        self.next();
-        self.want(Tok::LBrace)?;
-        let elems = self.nested(|p| {
-            let mut elems = vec![];
-            while *p.tok() != Tok::RBrace {
-                if matches!(p.tok(), Tok::Ident(_)) && *p.peek(1) == Tok::LParen {
-                    let name = p.ident()?;
-                    let sig = p.signature(name.pos)?;
-                    elems.push(InterfaceElem::Method(name, sig));
-                } else {
-                    elems.push(InterfaceElem::Embedded(p.constraint()?));
-                }
-                p.end_of(", expected semicolon, newline, or } after interface element")?;
+        self.take_pragma(pos);
+        let (mut recv, mut has_recv) = (None, false);
+        if self.got(Tok::LParen) {
+            has_recv = true;
+            let list = self.param_list(None, None, Tok::RParen, false, false);
+            match list.len() {
+                0 => self.error("method has no receiver"),
+                1 => {}
+                _ => self.error("method has multiple receivers"),
             }
-            Ok(elems)
-        })?;
-        self.want(Tok::RBrace)?;
-        Ok(self.mk(pos, ExprKind::InterfaceType(elems)))
+            recv = to_params(list).0.into_iter().next();
+        }
+        let (name, tparams, sig);
+        if self.tok() == Tok::Name {
+            name = self.name();
+            (tparams, sig) = self.func_type("");
+        } else {
+            let pos = self.pos();
+            name = Ident { pos, name: "_".into() };
+            tparams = vec![];
+            sig = FuncType { pos, params: vec![], results: vec![], variadic: false };
+            self.syntax_error(if has_recv { "expected name" } else { "expected name or (" });
+            self.advance(&[Tok::LBrace, Tok::Semi]);
+        }
+        let body = if self.tok() == Tok::LBrace { Some(self.func_body()) } else { None };
+        FuncDecl { pos, recv, name, tparams, sig, body }
+    }
+
+    fn func_body(&mut self) -> Block {
+        self.fnest += 1;
+        let b = self.block("");
+        self.fnest -= 1;
+        b
     }
 
     // ---- expressions
 
-    fn expr_list(&mut self) -> R<Vec<Expr>> {
-        let mut v = vec![self.expr()?];
-        while self.got(&Tok::Comma) {
-            v.push(self.expr()?);
-        }
-        Ok(v)
+    fn expr(&mut self) -> Expr {
+        self.binary_expr(None, 0)
     }
 
-    fn expr(&mut self) -> R<Expr> {
-        self.depth += 1;
-        if self.depth > 5000 {
-            return self.error(self.pos(), "exceeded maximum nesting depth");
-        }
-        let r = self.binary(1);
-        self.depth -= 1;
-        r
-    }
-
-    fn binary(&mut self, min: u8) -> R<Expr> {
-        let mut x = self.unary()?;
-        while let Some((op, prec)) = precedence(self.tok()) {
-            if prec < min {
-                break;
-            }
-            let pos = self.pos();
+    fn binary_expr(&mut self, x: Option<Expr>, prec: u8) -> Expr {
+        let mut x = match x {
+            Some(x) => x,
+            None => self.unary_expr(),
+        };
+        while matches!(self.tok(), Tok::Operator | Tok::Star) && self.s.op.prec() > prec {
+            let (pos, op) = (self.pos(), self.s.op);
             self.next();
-            let y = self.binary(prec + 1)?;
-            x = self.mk(pos, ExprKind::Binary(op, Box::new(x), Box::new(y)));
+            let y = self.binary_expr(None, op.prec());
+            x = self.mk(pos, ExprKind::Binary(binop(op), Box::new(x), Box::new(y)));
         }
-        Ok(x)
+        x
     }
 
-    fn unary(&mut self) -> R<Expr> {
+    fn unary_expr(&mut self) -> Expr {
+        self.nested(Self::unary_expr1)
+    }
+    fn unary_expr1(&mut self) -> Expr {
         let pos = self.pos();
-        let op = match self.tok() {
-            Tok::Op(BinOp::Sub) => UnOp::Neg,
-            Tok::Op(BinOp::Add) => UnOp::Plus,
-            Tok::Op(BinOp::Xor) => UnOp::Compl,
-            Tok::Op(BinOp::And) => UnOp::Addr,
-            Tok::Not => UnOp::Not,
-            Tok::Tilde => UnOp::Tilde,
-            Tok::Arrow if *self.peek(1) == Tok::Kw(Kw::Chan) => {
-                let t = self.ty()?;
-                return self.primary_suffix(t);
-            }
-            Tok::Arrow => UnOp::Recv,
+        match self.tok() {
             Tok::Star => {
                 self.next();
-                let x = self.unary()?;
-                return Ok(self.mk(pos, ExprKind::Star(Box::new(x))));
+                let x = self.unary_expr();
+                return self.mk(pos, ExprKind::Star(Box::new(x)));
             }
-            _ => return self.primary(),
-        };
+            Tok::Operator => {
+                let op = match self.s.op {
+                    Op::Add => UnOp::Plus,
+                    Op::Sub => UnOp::Neg,
+                    Op::Not => UnOp::Not,
+                    Op::Xor => UnOp::Compl,
+                    Op::Tilde => UnOp::Tilde,
+                    Op::And => UnOp::Addr,
+                    _ => return self.pexpr(None, true),
+                };
+                self.next();
+                let mut x = self.unary_expr();
+                if op == UnOp::Addr {
+                    x = into_unparen(x);
+                }
+                return self.mk(pos, ExprKind::Unary(op, Box::new(x)));
+            }
+            Tok::Arrow => {}
+            _ => return self.pexpr(None, true),
+        }
+
+        // A receive operation <-x or a channel type <-chan E. Which one is known only
+        // after the operand; in the second case <- must be re-associated:
+        // <-(chan E) is (<-chan E), <-(chan<- E) is (<-chan (<-E)).
         self.next();
-        let x = self.unary()?;
-        Ok(self.mk(pos, ExprKind::Unary(op, Box::new(x))))
+        let mut x = self.unary_expr();
+        if !matches!(x.kind, ExprKind::ChanType(..)) {
+            return self.mk(pos, ExprKind::Unary(UnOp::Recv, Box::new(x)));
+        }
+        let mut t = &mut x;
+        let msg = loop {
+            if !matches!(t.kind, ExprKind::ChanType(..)) {
+                break Some(format!("unexpected {}, expected chan", self.string(std::slice::from_ref(t))));
+            }
+            let ExprKind::ChanType(dir, elem) = &mut t.kind else { unreachable!() };
+            match std::mem::replace(dir, ChanDir::Recv) {
+                ChanDir::Both => break None,
+                ChanDir::Recv => break Some("unexpected <-, expected chan".to_string()),
+                ChanDir::Send => t = elem,
+            }
+        };
+        if let Some(m) = msg {
+            self.syntax_error(&m);
+        }
+        x
     }
 
-    fn primary(&mut self) -> R<Expr> {
+    /// The call of a go or defer statement.
+    fn call_stmt(&mut self) -> Stmt {
+        let (pos, tok) = (self.pos(), self.tok());
+        self.next();
+        let mut x = self.pexpr(None, self.tok() == Tok::LParen);
+        if matches!(x.kind, ExprKind::Paren(_)) {
+            self.error_at(x.pos, format!("expression in {} must not be parenthesized", tok.text()));
+            x = into_unparen(x);
+        }
+        Stmt { pos, kind: if tok == Tok::Go { StmtKind::Go(x) } else { StmtKind::Defer(x) } }
+    }
+
+    fn literal(&mut self) -> Option<Expr> {
+        if self.tok() != Tok::Literal {
+            return None;
+        }
+        let (pos, raw) = (self.pos(), self.s.lit());
+        let text = || String::from_utf8_lossy(raw).into_owned();
+        let kind = match self.s.kind {
+            _ if self.s.bad => ExprKind::Bad,
+            LitKind::Int => ExprKind::Int(text()),
+            LitKind::Float => ExprKind::Float(text()),
+            LitKind::Imag => ExprKind::Imag(text().trim_end_matches('i').into()),
+            LitKind::Rune => ExprKind::Char(unquote_char(raw)),
+            LitKind::Str => ExprKind::Str(unquote(raw)),
+        };
+        self.next();
+        Some(self.mk(pos, kind))
+    }
+
+    fn operand(&mut self, mut keep_parens: bool) -> Expr {
         let pos = self.pos();
-        let x = match self.tok().clone() {
-            Tok::Ident(s) => {
-                self.next();
-                self.mk(pos, ExprKind::Ident(s))
-            }
-            Tok::Int(s) => {
-                self.next();
-                self.mk(pos, ExprKind::Int(s))
-            }
-            Tok::Float(s) => {
-                self.next();
-                self.mk(pos, ExprKind::Float(s))
-            }
-            Tok::Imag(s) => {
-                self.next();
-                self.mk(pos, ExprKind::Imag(s))
-            }
-            Tok::Char(c) => {
-                self.next();
-                self.mk(pos, ExprKind::Char(c))
-            }
-            Tok::Str(s) => {
-                self.next();
-                self.mk(pos, ExprKind::Str(s))
+        match self.tok() {
+            Tok::Name => {
+                let n = self.name();
+                self.name_expr(n)
             }
             Tok::LParen => {
                 self.next();
-                let x = self.nested(|p| p.expr())?;
-                self.want(Tok::RParen)?;
-                self.mk(pos, ExprKind::Paren(Box::new(x)))
+                self.xnest += 1;
+                let x = self.expr();
+                self.xnest -= 1;
+                self.want(Tok::RParen);
+                // Parentheses are not permitted around the type of a composite
+                // literal; this may be one.
+                keep_parens |= self.tok() == Tok::LBrace;
+                if keep_parens { self.mk(pos, ExprKind::Paren(Box::new(x))) } else { x }
             }
-            Tok::Kw(Kw::Func) => {
+            Tok::Func => {
                 self.next();
-                let sig = self.signature(pos)?;
-                if *self.tok() == Tok::LBrace {
-                    let body = self.nested(|p| p.block())?;
-                    self.mk(pos, ExprKind::FuncLit { sig, body })
-                } else {
-                    self.mk(pos, ExprKind::FuncType(sig))
+                let (_, sig) = self.func_type("function type");
+                if self.tok() == Tok::LBrace {
+                    self.xnest += 1;
+                    let body = self.func_body();
+                    self.xnest -= 1;
+                    return self.mk(pos, ExprKind::FuncLit { sig, body });
                 }
+                self.mk(sig.pos, ExprKind::FuncType(sig))
             }
-            Tok::LBrack | Tok::Kw(Kw::Chan | Kw::Map | Kw::Struct | Kw::Interface) => self.ty()?,
-            _ => return self.unexpected(", expected expression"),
-        };
-        self.primary_suffix(x)
+            Tok::LBrack | Tok::Chan | Tok::Map | Tok::Struct | Tok::Interface => self.ty(),
+            _ => match self.literal() {
+                Some(x) => x,
+                None => {
+                    let x = self.bad();
+                    self.syntax_error("expected expression");
+                    self.advance(&[Tok::RParen, Tok::RBrack, Tok::RBrace]);
+                    x
+                }
+            },
+        }
     }
 
-    fn primary_suffix(&mut self, mut x: Expr) -> R<Expr> {
+    /// A primary expression; `x` is an operand parsed already.
+    fn pexpr(&mut self, x: Option<Expr>, keep_parens: bool) -> Expr {
+        let mut x = match x {
+            Some(x) => x,
+            None => self.operand(keep_parens),
+        };
         loop {
-            let _pos = self.pos();
+            let (pos, start) = (self.pos(), x.pos);
             match self.tok() {
                 Tok::Dot => {
                     self.next();
-                    if self.got(&Tok::LParen) {
-                        let t = if self.got_kw(Kw::Type) { None } else { Some(Box::new(self.nested(|p| p.ty())?)) };
-                        self.want(Tok::RParen)?;
-                        x = self.mk(x.pos, ExprKind::TypeAssert(Box::new(x), t));
-                    } else {
-                        let sel = self.ident()?;
-                        x = self.mk(x.pos, ExprKind::Selector(Box::new(x), sel));
+                    match self.tok() {
+                        Tok::Name => {
+                            let sel = self.name();
+                            x = self.mk(start, ExprKind::Selector(Box::new(x), sel));
+                        }
+                        Tok::LParen => {
+                            self.next();
+                            let t = if self.got(Tok::Type) { None } else { Some(Box::new(self.ty())) };
+                            self.want(Tok::RParen);
+                            x = self.mk(start, ExprKind::TypeAssert(Box::new(x), t));
+                        }
+                        _ => {
+                            self.syntax_error("expected name or (");
+                            self.advance(&[Tok::Semi, Tok::RParen]);
+                        }
                     }
                 }
                 Tok::LBrack => {
                     self.next();
-                    x = self.nested(|p| p.index_or_slice(x.pos, x))?;
+                    x = self.index_or_slice(pos, x);
                 }
                 Tok::LParen => {
                     self.next();
-                    let (args, spread) = self.nested(|p| {
-                        let (mut args, mut spread) = (vec![], false);
-                        while *p.tok() != Tok::RParen {
-                            args.push(p.expr()?);
-                            spread = p.got(&Tok::DotDotDot);
-                            if !p.got(&Tok::Comma) || spread {
-                                break;
-                            }
-                        }
-                        Ok((args, spread))
-                    })?;
-                    if *self.tok() != Tok::RParen {
-                        return self.unexpected(" in argument list; possibly missing comma or )");
-                    }
-                    self.next();
-                    x = self.mk(x.pos, ExprKind::Call { fun: Box::new(x), args, spread });
+                    let (args, spread) = self.arg_list();
+                    x = self.mk(start, ExprKind::Call { fun: Box::new(x), args, spread });
                 }
                 Tok::LBrace => {
-                    let named = match &x.kind {
-                        ExprKind::Ident(_) => true,
-                        ExprKind::Selector(b, _) => matches!(b.kind, ExprKind::Ident(_)),
-                        ExprKind::Index(b, _) => match &b.kind {
-                            ExprKind::Ident(_) => true,
-                            ExprKind::Selector(b, _) => matches!(b.kind, ExprKind::Ident(_)),
-                            _ => false,
-                        },
+                    // Does the brace belong to a composite literal or a block?
+                    let t = unparen(&x);
+                    let literal = match t.kind {
+                        ExprKind::Ident(_) | ExprKind::Selector(..) => self.xnest >= 0,
+                        ExprKind::Index(..) => self.xnest >= 0 && !is_value(t),
+                        ExprKind::ArrayType(..) | ExprKind::SliceType(_) | ExprKind::StructType(_) | ExprKind::MapType(..) => true,
                         _ => false,
                     };
-                    let literal = matches!(
-                        x.kind,
-                        ExprKind::ArrayType(..) | ExprKind::SliceType(_) | ExprKind::StructType(_) | ExprKind::MapType(..)
-                    );
-                    if !(literal || (named && self.expr_lev >= 0)) {
-                        return Ok(x);
+                    if !literal {
+                        return x;
                     }
-                    let pos = x.pos;
-                    let elems = self.literal_value()?;
-                    x = self.mk(pos, ExprKind::CompositeLit { ty: Some(Box::new(x)), elems });
+                    if matches!(x.kind, ExprKind::Paren(_)) {
+                        self.syntax_error("cannot parenthesize type in composite literal");
+                    }
+                    x = self.complit(start, Some(Box::new(x)));
                 }
-                _ => return Ok(x),
+                _ => return x,
             }
         }
     }
 
-    fn index_or_slice(&mut self, pos: Pos, x: Expr) -> R<Expr> {
-        if *self.tok() == Tok::RBrack {
-            return self.error(self.pos(), "expected operand");
-        }
+    /// After `x[`, which is at `pos`.
+    fn index_or_slice(&mut self, pos: Pos, x: Expr) -> Expr {
         let mut parts: [Option<Box<Expr>>; 3] = [None, None, None];
-        if *self.tok() != Tok::Colon {
-            let first = self.expr()?;
-            if *self.tok() != Tok::Colon {
-                let mut list = vec![first];
-                while self.got(&Tok::Comma) && *self.tok() != Tok::RBrack {
-                    list.push(self.ty()?);
-                }
-                self.want(Tok::RBrack)?;
-                return Ok(self.mk(pos, ExprKind::Index(Box::new(x), list)));
+        if self.tok() != Tok::Colon {
+            let (mut list, comma) = if self.tok() == Tok::RBrack {
+                // Accepted after a complaint.
+                self.syntax_error("expected operand");
+                (vec![self.bad()], false)
+            } else {
+                self.type_list(false)
+            };
+            if comma || self.tok() == Tok::RBrack {
+                self.want(Tok::RBrack);
+                return self.mk(x.pos, ExprKind::Index(Box::new(x), list));
             }
-            parts[0] = Some(Box::new(first));
+            parts[0] = list.pop().map(Box::new);
         }
-        let mut n = 1;
-        while n < 3 && self.got(&Tok::Colon) {
-            if !matches!(self.tok(), Tok::Colon | Tok::RBrack) {
-                parts[n] = Some(Box::new(self.expr()?));
-            }
-            n += 1;
+        if !self.got(Tok::Colon) {
+            self.syntax_error("expected comma, : or ]");
+            self.advance(&[Tok::Comma, Tok::Colon, Tok::RBrack]);
         }
-        if n == 3 {
+        self.xnest += 1;
+        if self.tok() != Tok::Colon && self.tok() != Tok::RBrack {
+            parts[1] = Some(Box::new(self.expr()));
+        }
+        if self.tok() == Tok::Colon {
             if parts[1].is_none() {
-                return self.error(self.pos(), "middle index required in 3-index slice");
+                self.error("middle index required in 3-index slice");
+                parts[1] = Some(Box::new(self.bad()));
             }
-            if parts[2].is_none() {
-                return self.error(self.pos(), "final index required in 3-index slice");
-            }
+            self.next();
+            parts[2] = Some(Box::new(if self.tok() != Tok::RBrack {
+                self.expr()
+            } else {
+                self.error("final index required in 3-index slice");
+                self.bad()
+            }));
         }
-        self.want(Tok::RBrack)?;
-        Ok(self.mk(pos, ExprKind::Slice(Box::new(x), parts)))
+        self.xnest -= 1;
+        self.want(Tok::RBrack);
+        self.mk(pos, ExprKind::Slice(Box::new(x), parts))
     }
 
-    fn literal_value(&mut self) -> R<Vec<Element>> {
-        self.want(Tok::LBrace)?;
-        let elems = self.nested(|p| {
-            let mut elems = vec![];
-            while *p.tok() != Tok::RBrace {
-                let mut value = p.element()?;
-                let mut key = None;
-                if p.got(&Tok::Colon) {
-                    key = Some(value);
-                    value = p.element()?;
-                }
-                elems.push(Element { key, value });
-                if !p.got(&Tok::Comma) {
-                    break;
-                }
-            }
-            Ok(elems)
-        })?;
-        if *self.tok() != Tok::RBrace {
-            return self.unexpected(" in composite literal; possibly missing comma or }");
-        }
-        self.next();
-        Ok(elems)
-    }
-    fn element(&mut self) -> R<Expr> {
-        if *self.tok() == Tok::LBrace {
+    /// An expression, or a composite literal without type.
+    fn element(&mut self) -> Expr {
+        if self.tok() == Tok::LBrace {
             let pos = self.pos();
-            let elems = self.literal_value()?;
-            return Ok(self.mk(pos, ExprKind::CompositeLit { ty: None, elems }));
+            return self.nested(|p| p.complit(pos, None));
         }
         self.expr()
     }
 
-    // ---- statements
-
-    fn block(&mut self) -> R<Block> {
-        let pos = self.want(Tok::LBrace)?;
-        let stmts = self.stmts()?;
-        let end = self.want(Tok::RBrace)?;
-        Ok(Block { pos, stmts, end })
+    fn complit(&mut self, pos: Pos, ty: Option<Box<Expr>>) -> Expr {
+        self.xnest += 1;
+        self.want(Tok::LBrace);
+        let mut elems = vec![];
+        self.list("composite literal", Tok::Comma, Tok::RBrace, |p| {
+            let mut value = p.element();
+            let mut key = None;
+            if p.got(Tok::Colon) {
+                key = Some(value);
+                value = p.element();
+            }
+            elems.push(Element { key, value });
+            false
+        });
+        self.xnest -= 1;
+        self.mk(pos, ExprKind::CompositeLit { ty, elems })
     }
 
-    fn stmts(&mut self) -> R<Vec<Stmt>> {
-        let mut v = vec![];
-        while !matches!(self.tok(), Tok::RBrace | Tok::Eof | Tok::Kw(Kw::Case | Kw::Default)) {
-            let s = self.stmt()?;
-            if !matches!(s.kind, StmtKind::Empty) {
-                v.push(s);
-            }
-            match self.tok() {
-                Tok::Semi(_) => {
-                    self.next();
-                }
-                Tok::RBrace | Tok::Kw(Kw::Case | Kw::Default) => {}
-                _ => return self.unexpected(" at end of statement"),
-            }
-        }
-        Ok(v)
-    }
+    // ---- types
 
-    fn stmt(&mut self) -> R<Stmt> {
-        let pos = self.pos();
-        let kind = match self.tok() {
-            Tok::Semi(_) | Tok::RBrace => StmtKind::Empty,
-            Tok::LBrace => StmtKind::Block(self.block()?),
-            Tok::Ident(_) if *self.peek(1) == Tok::Colon => {
-                let label = self.ident()?;
-                self.next();
-                if *self.tok() == Tok::RBrace {
-                    StmtKind::Labeled(label, Box::new(Stmt { pos, kind: StmtKind::Empty }))
-                } else {
-                    StmtKind::Labeled(label, Box::new(self.stmt()?))
-                }
-            }
-            Tok::Kw(k) => match k {
-                Kw::Const | Kw::Var | Kw::Type => {
-                    let mut d = vec![];
-                    self.gen_decl(&mut d)?;
-                    StmtKind::Decl(d)
-                }
-                Kw::Go | Kw::Defer => {
-                    let is_go = *k == Kw::Go;
-                    let what = k.text();
-                    self.next();
-                    let x = self.expr()?;
-                    if !matches!(unparen(&x).kind, ExprKind::Call { .. }) {
-                        return self.error(x.pos, format!("expression in {what} must be function call"));
-                    }
-                    if matches!(x.kind, ExprKind::Paren(_)) {
-                        return self.error(x.pos, format!("expression in {what} must not be parenthesized"));
-                    }
-                    if is_go { StmtKind::Go(x) } else { StmtKind::Defer(x) }
-                }
-                Kw::Return => {
-                    self.next();
-                    StmtKind::Return(if matches!(self.tok(), Tok::Semi(_) | Tok::RBrace) { vec![] } else { self.expr_list()? })
-                }
-                Kw::Break | Kw::Continue => {
-                    let b = *k == Kw::Break;
-                    self.next();
-                    let label = if matches!(self.tok(), Tok::Ident(_)) { Some(self.ident()?) } else { None };
-                    if b { StmtKind::Break(label) } else { StmtKind::Continue(label) }
-                }
-                Kw::Goto => {
-                    self.next();
-                    StmtKind::Goto(self.ident()?)
-                }
-                Kw::Fallthrough => {
-                    self.next();
-                    StmtKind::Fallthrough
-                }
-                Kw::If => self.if_stmt()?,
-                Kw::For => self.for_stmt()?,
-                Kw::Switch => self.switch_stmt()?,
-                Kw::Select => self.select_stmt()?,
-                Kw::Func | Kw::Struct | Kw::Map | Kw::Chan | Kw::Interface => self.simple_stmt()?.kind,
-                _ => return self.unexpected(", expected }"),
-            },
-            _ => self.simple_stmt()?.kind,
-        };
-        Ok(Stmt { pos, kind })
-    }
-
-    fn simple_stmt(&mut self) -> R<Stmt> {
-        let start = self.pos();
-        let lhs = self.expr_list()?;
-        let pos = self.pos();
-        let single = lhs.len() == 1;
-        let kind = match self.tok().clone() {
-            Tok::Define => {
-                self.next();
-                StmtKind::Define { lhs, rhs: self.expr_list()? }
-            }
-            Tok::Assign => {
-                self.next();
-                StmtKind::Assign { op: None, lhs, rhs: self.expr_list()? }
-            }
-            _ if !single => return self.unexpected(", expected := or = or comma"),
-            Tok::OpAssign(op) => {
-                self.next();
-                StmtKind::Assign { op: Some(op), lhs, rhs: vec![self.expr()?] }
-            }
-            Tok::Inc | Tok::Dec => {
-                let inc = self.next() == Tok::Inc;
-                StmtKind::IncDec(lhs.into_iter().next().unwrap(), inc)
-            }
-            Tok::Arrow => {
-                self.next();
-                let v = self.expr()?;
-                StmtKind::Send(lhs.into_iter().next().unwrap(), v)
-            }
-            _ => {
-                return Ok(Stmt { pos: start, kind: StmtKind::Expr(lhs.into_iter().next().unwrap()) });
-            }
-        };
-        Ok(Stmt { pos, kind })
-    }
-
-    /// Runs `f` with composite literals of bare type names disabled.
-    fn header<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
-        let old = std::mem::replace(&mut self.expr_lev, -1);
-        let r = f(self);
-        self.expr_lev = old;
-        r
-    }
-
-    fn if_stmt(&mut self) -> R<StmtKind> {
-        self.next();
-        if *self.tok() == Tok::LBrace {
-            return self.error(self.pos(), "missing condition in if statement");
-        }
-        let (init, cond) = self.header(|p| {
-            let mut init = None;
-            if !matches!(p.tok(), Tok::Semi(_)) {
-                let s = p.simple_stmt()?;
-                if !matches!(p.tok(), Tok::Semi(_)) {
-                    return Ok((None, s));
-                }
-                init = Some(Box::new(s));
-            }
-            p.next();
-            if *p.tok() == Tok::LBrace {
-                return p.error(p.pos(), "missing condition in if statement");
-            }
-            Ok((init, p.simple_stmt()?))
-        })?;
-        let StmtKind::Expr(cond) = cond.kind else {
-            return self.error(cond.pos, "cannot use assignment or other statement as value");
-        };
-        let then = self.block()?;
-        let els = if self.got_kw(Kw::Else) {
-            let pos = self.pos();
-            let kind = match self.tok() {
-                Tok::Kw(Kw::If) => self.if_stmt()?,
-                Tok::LBrace => StmtKind::Block(self.block()?),
-                _ => return self.error(self.pos(), "else must be followed by if or statement block"),
-            };
-            Some(Box::new(Stmt { pos, kind }))
-        } else {
-            None
-        };
-        Ok(StmtKind::If { init, cond, then, els })
-    }
-
-    fn range_clause(&mut self, lhs: Vec<Expr>, define: bool) -> R<StmtKind> {
-        self.next(); // range
-        let x = self.expr()?;
-        if lhs.len() > 2 {
-            return self.error(lhs[2].pos, "range clause permits at most two iteration variables");
-        }
-        let mut it = lhs.into_iter();
-        let (key, value) = (it.next(), it.next());
-        let empty = Block { pos: x.pos, stmts: vec![], end: x.pos };
-        Ok(StmtKind::Range { key, value, define, x, body: empty })
-    }
-
-    fn for_stmt(&mut self) -> R<StmtKind> {
-        self.next();
-        let mut s = self.header(|p| {
-            let (mut init, mut cond, mut post) = (None, None, None);
-            if *p.tok() == Tok::Kw(Kw::Range) {
-                return p.range_clause(vec![], false);
-            }
-            if *p.tok() != Tok::LBrace {
-                if !matches!(p.tok(), Tok::Semi(_)) {
-                    // Look for `lhs = range x` before committing to a statement.
-                    let start = p.pos();
-                    let lhs = p.expr_list()?;
-                    if matches!(p.tok(), Tok::Define | Tok::Assign) && *p.peek(1) == Tok::Kw(Kw::Range) {
-                        let define = p.next() == Tok::Define;
-                        return p.range_clause(lhs, define);
-                    }
-                    p.i = p.toks.partition_point(|t| t.0 < start);
-                    init = Some(Box::new(p.simple_stmt()?));
-                }
-                if matches!(p.tok(), Tok::Semi(_)) {
-                    p.next();
-                    if !matches!(p.tok(), Tok::Semi(_)) {
-                        if *p.tok() == Tok::LBrace {
-                            return p.error(p.pos(), "expected for loop condition");
-                        }
-                        cond = Some(p.simple_stmt()?);
-                    }
-                    if !matches!(p.tok(), Tok::Semi(_)) {
-                        return p.unexpected(", expected { after for clause");
-                    }
-                    p.next();
-                    if *p.tok() != Tok::LBrace {
-                        let s = p.simple_stmt()?;
-                        if matches!(s.kind, StmtKind::Define { .. }) {
-                            return p.error(s.pos, "cannot declare in post statement of for loop");
-                        }
-                        post = Some(Box::new(s));
-                    }
-                } else {
-                    cond = init.take().map(|s| *s);
-                }
-            }
-            let cond = match cond {
-                None => None,
-                Some(Stmt { kind: StmtKind::Expr(e), .. }) => Some(e),
-                Some(s) => return p.error(s.pos, "cannot use assignment or other statement as value"),
-            };
-            let body = Block { pos: 0, stmts: vec![], end: 0 };
-            Ok(StmtKind::For { init, cond, post, body })
-        })?;
-        if *self.tok() != Tok::LBrace {
-            return self.unexpected(", expected { after for clause");
-        }
-        let b = self.block()?;
-        match &mut s {
-            StmtKind::For { body, .. } | StmtKind::Range { body, .. } => *body = b,
-            _ => unreachable!(),
-        }
-        Ok(s)
-    }
-
-    fn switch_stmt(&mut self) -> R<StmtKind> {
-        self.next();
-        let (init, tag) = self.header(|p| {
-            let (mut init, mut tag) = (None, None);
-            if *p.tok() != Tok::LBrace {
-                if !matches!(p.tok(), Tok::Semi(_)) {
-                    tag = Some(p.simple_stmt()?);
-                }
-                if matches!(p.tok(), Tok::Semi(_)) {
-                    p.next();
-                    init = tag.take().map(Box::new);
-                    if *p.tok() != Tok::LBrace {
-                        tag = Some(p.simple_stmt()?);
-                    }
-                }
-            }
-            Ok((init, tag))
-        })?;
-        self.want(Tok::LBrace)?;
-        let mut cases = vec![];
-        while *self.tok() != Tok::RBrace {
-            let pos = self.pos();
-            let exprs = if self.got_kw(Kw::Case) {
-                Some(self.expr_list()?)
-            } else if self.got_kw(Kw::Default) {
-                None
-            } else {
-                return self.unexpected(", expected case or default or }");
-            };
-            self.want(Tok::Colon)?;
-            let body = self.stmts()?;
-            cases.push(CaseClause { pos, exprs, body });
-        }
-        self.want(Tok::RBrace)?;
-        let guard = |e: &Expr| matches!(e.kind, ExprKind::TypeAssert(_, None));
-        Ok(match tag {
-            None => StmtKind::Switch { init, tag: None, cases },
-            Some(Stmt { kind: StmtKind::Expr(e), .. }) if guard(&e) => {
-                let ExprKind::TypeAssert(x, _) = e.kind else { unreachable!() };
-                StmtKind::TypeSwitch { init, bind: None, x: *x, cases }
-            }
-            Some(Stmt { kind: StmtKind::Expr(e), .. }) => StmtKind::Switch { init, tag: Some(e), cases },
-            Some(Stmt { kind: StmtKind::Define { mut lhs, mut rhs }, .. })
-                if lhs.len() == 1 && rhs.len() == 1 && guard(&rhs[0]) && matches!(lhs[0].kind, ExprKind::Ident(_)) =>
-            {
-                let l = lhs.pop().unwrap();
-                let ExprKind::Ident(name) = l.kind else { unreachable!() };
-                let ExprKind::TypeAssert(x, _) = rhs.pop().unwrap().kind else { unreachable!() };
-                StmtKind::TypeSwitch { init, bind: Some(Ident { pos: l.pos, name }), x: *x, cases }
-            }
-            Some(s) => return self.error(s.pos, "cannot use assignment or other statement as value"),
+    fn ty(&mut self) -> Expr {
+        self.type_or_nil().unwrap_or_else(|| {
+            let b = self.bad();
+            self.syntax_error("expected type");
+            self.advance(&[Tok::Comma, Tok::Colon, Tok::Semi, Tok::RParen, Tok::RBrack, Tok::RBrace]);
+            b
         })
     }
 
-    fn select_stmt(&mut self) -> R<StmtKind> {
-        self.next();
-        self.want(Tok::LBrace)?;
-        let mut cases = vec![];
-        while *self.tok() != Tok::RBrace {
-            let pos = self.pos();
-            let comm = if self.got_kw(Kw::Case) {
-                Some(Box::new(self.simple_stmt()?))
-            } else if self.got_kw(Kw::Default) {
-                None
+    /// Returns `None` without a message if there is no type.
+    fn type_or_nil(&mut self) -> Option<Expr> {
+        self.nested(Self::type_or_nil1)
+    }
+    fn type_or_nil1(&mut self) -> Option<Expr> {
+        let pos = self.pos();
+        let kind = match self.tok() {
+            Tok::Star => {
+                self.next();
+                ExprKind::Star(Box::new(self.ty()))
+            }
+            Tok::Arrow => {
+                self.next();
+                self.want(Tok::Chan);
+                ExprKind::ChanType(ChanDir::Recv, self.chan_elem())
+            }
+            Tok::Func => {
+                self.next();
+                let (_, sig) = self.func_type("function type");
+                return Some(self.mk(sig.pos, ExprKind::FuncType(sig)));
+            }
+            Tok::LBrack => {
+                self.next();
+                return Some(if self.got(Tok::RBrack) { self.slice_type(pos) } else { self.array_type(pos, None) });
+            }
+            Tok::Chan => {
+                self.next();
+                let dir = if self.got(Tok::Arrow) { ChanDir::Send } else { ChanDir::Both };
+                ExprKind::ChanType(dir, self.chan_elem())
+            }
+            Tok::Map => {
+                self.next();
+                self.want(Tok::LBrack);
+                let k = self.ty();
+                self.want(Tok::RBrack);
+                ExprKind::MapType(Box::new(k), Box::new(self.ty()))
+            }
+            Tok::Struct => {
+                self.next();
+                self.want(Tok::LBrace);
+                let mut fields = vec![];
+                self.list("struct type", Tok::Semi, Tok::RBrace, |p| {
+                    p.field_decl(&mut fields);
+                    false
+                });
+                ExprKind::StructType(fields)
+            }
+            Tok::Interface => {
+                self.next();
+                self.want(Tok::LBrace);
+                let mut elems = vec![];
+                self.list("interface type", Tok::Semi, Tok::RBrace, |p| {
+                    let mut e = if p.tok() == Tok::Name {
+                        p.method_decl()
+                    } else {
+                        InterfaceElem::Embedded(p.embedded_term())
+                    };
+                    if let InterfaceElem::Embedded(t) = e {
+                        e = InterfaceElem::Embedded(p.embedded_elem(t));
+                    }
+                    elems.push(e);
+                    false
+                });
+                ExprKind::InterfaceType(elems)
+            }
+            Tok::Name => return Some(self.qualified_name(None)),
+            Tok::LParen => {
+                // The parentheses are not kept.
+                self.next();
+                let t = self.ty();
+                self.want(Tok::RParen);
+                return Some(t);
+            }
+            _ => return None,
+        };
+        Some(self.mk(pos, kind))
+    }
+
+    /// `context` is empty if type parameters are permitted.
+    fn func_type(&mut self, context: &str) -> (Vec<TypeParam>, FuncType) {
+        let pos = self.pos();
+        let mut tparams = vec![];
+        if self.got(Tok::LBrack) {
+            if !context.is_empty() {
+                self.syntax_error_at(pos, &format!("{context} must have no type parameters"));
+            }
+            if self.tok() == Tok::RBrack {
+                self.syntax_error("empty type parameter list");
+                self.next();
             } else {
-                return self.unexpected(", expected case or default or }");
-            };
-            self.want(Tok::Colon)?;
-            let body = self.stmts()?;
-            cases.push(CommClause { pos, comm, body });
+                tparams = to_tparams(self.param_list(None, None, Tok::RBrack, true, false));
+            }
         }
-        self.want(Tok::RBrace)?;
-        Ok(StmtKind::Select(cases))
+        self.want(Tok::LParen);
+        let (params, variadic) = to_params(self.param_list(None, None, Tok::RParen, false, true));
+        let results = if self.got(Tok::LParen) {
+            to_params(self.param_list(None, None, Tok::RParen, false, false)).0
+        } else {
+            self.type_or_nil().into_iter().map(|ty| Param { name: None, ty }).collect()
+        };
+        (tparams, FuncType { pos, params, results, variadic })
+    }
+
+    /// After `[`, which is at `pos`; `len` is a length parsed already.
+    fn array_type(&mut self, pos: Pos, len: Option<Expr>) -> Expr {
+        let len = match len {
+            Some(x) => ArrayLen::Expr(Box::new(x)),
+            None if self.got(Tok::DotDotDot) => ArrayLen::Auto,
+            None => {
+                self.xnest += 1;
+                let x = self.expr();
+                self.xnest -= 1;
+                ArrayLen::Expr(Box::new(x))
+            }
+        };
+        if self.tok() == Tok::Comma {
+            // Unlike in type parameter lists.
+            self.syntax_error("unexpected comma; expected ]");
+            self.next();
+        }
+        self.want(Tok::RBrack);
+        let t = self.ty();
+        self.mk(pos, ExprKind::ArrayType(len, Box::new(t)))
+    }
+    fn slice_type(&mut self, pos: Pos) -> Expr {
+        let t = self.ty();
+        self.mk(pos, ExprKind::SliceType(Box::new(t)))
+    }
+    fn chan_elem(&mut self) -> Box<Expr> {
+        Box::new(self.type_or_nil().unwrap_or_else(|| {
+            let b = self.bad();
+            self.syntax_error("missing channel element type");
+            b
+        }))
+    }
+
+    fn field_decl(&mut self, fields: &mut Vec<Field>) {
+        let pos = self.pos();
+        match self.tok() {
+            Tok::Name => {
+                let name = self.name();
+                if matches!(self.tok(), Tok::Dot | Tok::Literal | Tok::Semi | Tok::RBrace) {
+                    let t = self.qualified_name(Some(name));
+                    return self.embedded_field(fields, t);
+                }
+                let names = self.name_list(Some(name));
+                // An embedded instance T[P] or a field T of type [P]E or []E?
+                let ty = if names.len() == 1 && self.tok() == Tok::LBrack {
+                    match self.array_or_targs() {
+                        ArrayOrTArgs::Type(t) => t,
+                        ArrayOrTArgs::TArgs(args) => {
+                            let t = self.instance(names.into_iter().next().expect("one name"), args);
+                            return self.embedded_field(fields, t);
+                        }
+                    }
+                } else {
+                    self.ty()
+                };
+                let tag = self.tag();
+                fields.extend(names.into_iter().map(|name| Field { name, ty: ty.clone(), embedded: false, tag: tag.clone() }));
+            }
+            Tok::Star => {
+                self.next();
+                let t = if self.tok() == Tok::LParen {
+                    self.syntax_error("cannot parenthesize embedded type");
+                    self.next();
+                    let t = self.qualified_name(None);
+                    self.got(Tok::RParen);
+                    t
+                } else {
+                    self.qualified_name(None)
+                };
+                let t = self.mk(pos, ExprKind::Star(Box::new(t)));
+                self.embedded_field(fields, t);
+            }
+            Tok::LParen => {
+                self.syntax_error("cannot parenthesize embedded type");
+                self.next();
+                let pos = self.pos();
+                let star = self.got(Tok::Star);
+                let mut t = self.qualified_name(None);
+                if star {
+                    t = self.mk(pos, ExprKind::Star(Box::new(t)));
+                }
+                self.got(Tok::RParen);
+                self.embedded_field(fields, t);
+            }
+            _ => {
+                self.syntax_error("expected field name or embedded type");
+                self.advance(&[Tok::Semi, Tok::RBrace]);
+            }
+        }
+    }
+    fn embedded_field(&mut self, fields: &mut Vec<Field>, ty: Expr) {
+        let tag = self.tag();
+        let name = embedded_name(&ty).unwrap_or(Ident { pos: ty.pos, name: "_".into() });
+        fields.push(Field { name, ty, embedded: true, tag });
+    }
+    fn tag(&mut self) -> Option<Vec<u8>> {
+        let raw = self.s.lit();
+        let t = self.literal()?;
+        match t.kind {
+            ExprKind::Str(s) => return Some(s),
+            ExprKind::Bad => {}
+            _ => {
+                let msg = format!("invalid syntax tree: incorrect tag syntax: {}", quote(raw));
+                self.check_errors.push(Error { pos: t.pos, msg });
+            }
+        }
+        None
+    }
+
+    /// `name[args]`
+    fn instance(&mut self, name: Ident, args: Vec<Expr>) -> Expr {
+        let x = self.name_expr(name);
+        self.mk(x.pos, ExprKind::Index(Box::new(x), args))
+    }
+
+    /// After a name: an array or slice type, or type arguments.
+    fn array_or_targs(&mut self) -> ArrayOrTArgs {
+        let pos = self.pos();
+        self.want(Tok::LBrack);
+        if self.got(Tok::RBrack) {
+            return ArrayOrTArgs::Type(self.slice_type(pos));
+        }
+        // x [n]E or x[n,], x[n1, n2], ...
+        let (mut args, comma) = self.type_list(false);
+        self.want(Tok::RBrack);
+        if !comma {
+            if let Some(elem) = self.type_or_nil() {
+                let len = ArrayLen::Expr(Box::new(args.pop().expect("one argument")));
+                return ArrayOrTArgs::Type(self.mk(pos, ExprKind::ArrayType(len, Box::new(elem))));
+            }
+        }
+        ArrayOrTArgs::TArgs(args)
+    }
+
+    /// A method or an embedded type that starts with a name.
+    fn method_decl(&mut self) -> InterfaceElem {
+        const CONTEXT: &str = "interface method";
+        let name = self.name();
+        match self.tok() {
+            Tok::LParen => InterfaceElem::Method(name, self.func_type(CONTEXT).1),
+            Tok::LBrack => {
+                // A generic method m[T C](x T), accepted with a complaint, or an
+                // embedded instance T[P1, P2]. Empty lists are treated as absent.
+                let pos = self.pos();
+                self.next();
+                if self.tok() == Tok::RBrack {
+                    let pos = self.pos();
+                    self.next();
+                    if self.tok() == Tok::LParen {
+                        self.error_at(pos, "empty type parameter list");
+                        return InterfaceElem::Method(name, self.func_type(CONTEXT).1);
+                    }
+                    self.error_at(pos, "empty type argument list");
+                    return InterfaceElem::Embedded(self.name_expr(name));
+                }
+                // Type arguments look like a parameter list with only types.
+                let list = self.param_list(None, None, Tok::RBrack, false, false);
+                match list.first() {
+                    None if self.tok() == Tok::LParen => InterfaceElem::Method(name, self.func_type(CONTEXT).1),
+                    None => InterfaceElem::Embedded(self.name_expr(name)),
+                    Some(Par { name: Some(_), .. }) => {
+                        let sig = self.func_type(CONTEXT).1;
+                        self.error_at(pos, "interface method must have no type parameters");
+                        InterfaceElem::Method(name, sig)
+                    }
+                    _ => {
+                        let args = list.into_iter().filter_map(|p| p.ty).collect();
+                        InterfaceElem::Embedded(self.instance(name, args))
+                    }
+                }
+            }
+            _ => InterfaceElem::Embedded(self.qualified_name(Some(name))),
+        }
+    }
+
+    /// The rest of a union that starts with `t`.
+    fn embedded_elem(&mut self, mut t: Expr) -> Expr {
+        while self.is_op(Op::Or) {
+            let pos = self.pos();
+            self.next();
+            let y = self.embedded_term();
+            t = self.mk(pos, ExprKind::Binary(BinOp::Or, Box::new(t), Box::new(y)));
+        }
+        t
+    }
+    fn embedded_term(&mut self) -> Expr {
+        let pos = self.pos();
+        if self.is_op(Op::Tilde) {
+            self.next();
+            let t = self.ty();
+            return self.mk(pos, ExprKind::Unary(UnOp::Tilde, Box::new(t)));
+        }
+        self.type_or_nil().unwrap_or_else(|| {
+            let b = self.bad();
+            self.syntax_error("expected ~ term or type");
+            self.advance(&[Tok::Operator, Tok::Semi, Tok::RParen, Tok::RBrack, Tok::RBrace]);
+            b
+        })
+    }
+
+    /// One entry of a parameter list; `name` was parsed already.
+    fn param_decl(&mut self, name: Option<Ident>, follow: Tok) -> Option<Par> {
+        // Type sets are permitted in type parameter lists.
+        let sets = follow == Tok::RBrack;
+        let typed = |name, ty| Some(Par { name, ty: Some(ty), dots: None });
+        if name.is_none() && sets && self.is_op(Op::Tilde) {
+            let t = self.embedded_term();
+            return typed(None, self.embedded_elem(t));
+        }
+
+        let mut par = Par { name: None, ty: None, dots: None };
+        if self.tok() == Tok::Name || name.is_some() {
+            let name = name.unwrap_or_else(|| self.name());
+            match self.tok() {
+                Tok::LBrack => {
+                    // name[args] or name [n]E
+                    let (name, mut t) = match self.array_or_targs() {
+                        ArrayOrTArgs::Type(t) => (Some(name), t),
+                        ArrayOrTArgs::TArgs(args) => (None, self.instance(name, args)),
+                    };
+                    if sets {
+                        t = self.embedded_elem(t);
+                    }
+                    return typed(name, t);
+                }
+                Tok::Dot => {
+                    let mut t = self.qualified_name(Some(name));
+                    if sets {
+                        t = self.embedded_elem(t);
+                    }
+                    return typed(None, t);
+                }
+                _ if sets && self.is_op(Op::Or) => {
+                    let t = self.name_expr(name);
+                    return typed(None, self.embedded_elem(t));
+                }
+                _ => par.name = Some(name),
+            }
+        }
+
+        let pos = self.pos();
+        if self.got(Tok::DotDotDot) {
+            par.ty = self.type_or_nil();
+            if par.ty.is_some() {
+                par.dots = Some(pos);
+            } else {
+                par.ty = Some(self.bad());
+                self.syntax_error("... is missing type");
+            }
+            return Some(par);
+        }
+        if sets && self.is_op(Op::Tilde) {
+            let t = self.embedded_term();
+            par.ty = Some(self.embedded_elem(t));
+            return Some(par);
+        }
+        par.ty = self.type_or_nil();
+        if sets {
+            par.ty = par.ty.map(|t| self.embedded_elem(t));
+        }
+        if par.name.is_some() || par.ty.is_some() {
+            return Some(par);
+        }
+        self.syntax_error(&format!("expected {}", tokstring(follow)));
+        self.advance(&[Tok::Comma, follow]);
+        None
+    }
+
+    /// Parses a parameter list after its opening token. `name` and `ty` were parsed
+    /// already; `ty` only with `name`. In the result either all or no entries have
+    /// names, and all have types. Dots are permitted before the last type if `dots_ok`.
+    fn param_list(&mut self, name: Option<Ident>, ty: Option<Expr>, close: Tok, require_names: bool, dots_ok: bool) -> Vec<Par> {
+        if ty.is_some() && self.tok() == close {
+            self.next();
+            return vec![Par { name, ty, dots: None }];
+        }
+        let (mut name, mut ty) = (name, ty);
+        // Entries with name and type, and entries with a type.
+        let (mut named, mut typed) = (0, 0);
+        let mut list: Vec<Par> = vec![];
+        let end = self.list("parameter list", Tok::Comma, close, |p| {
+            let par = match ty.take() {
+                Some(t) => Some(Par { name: name.take(), ty: Some(t), dots: None }),
+                None => p.param_decl(name.take(), close),
+            };
+            if let Some(par) = par {
+                named += (par.name.is_some() && par.ty.is_some()) as usize;
+                typed += par.ty.is_some() as usize;
+                list.push(par);
+            }
+            false
+        });
+        if list.is_empty() {
+            return list;
+        }
+
+        if named == 0 && !require_names {
+            // Names alone are types.
+            for p in &mut list {
+                if let Some(n) = p.name.take() {
+                    p.ty = Some(self.name_expr(n));
+                }
+            }
+        } else if named != list.len() {
+            // Some are named, so all must be. Distribute types from right to left.
+            let mut err_pos = None; // The leftmost.
+            let mut cur: Option<(Expr, Option<Pos>)> = None;
+            for p in list.iter_mut().rev() {
+                if let Some(t) = &p.ty {
+                    cur = Some((t.clone(), p.dots));
+                    if p.name.is_none() {
+                        let pos = p.dots.unwrap_or(t.start());
+                        err_pos = Some(pos);
+                        p.name = Some(Ident { pos, name: "_".into() });
+                    }
+                } else if let Some((t, dots)) = &cur {
+                    (p.ty, p.dots) = (Some(t.clone()), *dots);
+                } else {
+                    let pos = p.name.as_ref().map_or(0, |n| n.pos);
+                    err_pos = Some(pos);
+                    p.ty = Some(self.bad_at(pos));
+                }
+            }
+            if let Some(mut pos) = err_pos {
+                let msg = if named == typed {
+                    // Entries at the end have no type.
+                    pos = end;
+                    if require_names { "missing type constraint" } else { "missing parameter type" }
+                } else if !require_names {
+                    "missing parameter name"
+                } else if list.len() == 1 {
+                    "missing type parameter name or invalid array length"
+                } else {
+                    "missing type parameter name"
+                };
+                self.syntax_error_at(pos, msg);
+            }
+        }
+
+        let last = list.len() - 1;
+        let mut first = true;
+        for (i, p) in list.iter_mut().enumerate() {
+            if let (Some(pos), true) = (p.dots, !dots_ok || i < last) {
+                if std::mem::replace(&mut first, false) {
+                    let msg = if dots_ok { "can only use ... with final parameter" } else { "invalid use of ..." };
+                    self.errors.push(Error { pos, msg: msg.into() });
+                }
+                p.dots = None;
+            }
+        }
+        list
+    }
+
+    // ---- statements
+
+    /// `lhs` was parsed already. `keyword` is the one of the enclosing header.
+    fn simple_stmt(&mut self, lhs: Option<Vec<Expr>>, keyword: Option<Tok>) -> Simple {
+        if keyword == Some(Tok::For) && self.tok() == Tok::Range {
+            return self.range_clause(vec![], false);
+        }
+        let mut lhs = match lhs {
+            Some(l) => l,
+            None => self.expr_list(),
+        };
+        let pos = self.pos();
+        let kind = match self.tok() {
+            Tok::Assign | Tok::Define => {
+                let define = self.tok() == Tok::Define;
+                self.next();
+                if keyword == Some(Tok::For) && self.tok() == Tok::Range {
+                    return self.range_clause(lhs, define);
+                }
+                let mut rhs = self.expr_list();
+                if keyword == Some(Tok::Switch) && define {
+                    if let ([Expr { pos, kind: ExprKind::Ident(n), .. }], [Expr { kind: ExprKind::TypeAssert(_, None), .. }]) = (&lhs[..], &rhs[..]) {
+                        let id = Ident { pos: *pos, name: n.clone() };
+                        return Simple::Guard(*pos, id, rhs.remove(0));
+                    }
+                }
+                if define { StmtKind::Define { lhs, rhs } } else { StmtKind::Assign { op: None, lhs, rhs } }
+            }
+            Tok::AssignOp if lhs.len() == 1 => {
+                let op = Some(binop(self.s.op));
+                self.next();
+                StmtKind::Assign { op, lhs, rhs: vec![self.expr()] }
+            }
+            Tok::IncOp if lhs.len() == 1 => {
+                let inc = self.s.op == Op::Add;
+                self.next();
+                StmtKind::IncDec(lhs.remove(0), inc)
+            }
+            Tok::Arrow if lhs.len() == 1 => {
+                self.next();
+                StmtKind::Send(lhs.remove(0), self.expr())
+            }
+            _ => {
+                if lhs.len() > 1 {
+                    self.syntax_error("expected := or = or comma");
+                    self.advance(&[Tok::Semi, Tok::RBrace]);
+                }
+                let x = lhs.remove(0);
+                return Simple::Stmt(Stmt { pos: x.pos, kind: StmtKind::Expr(x) });
+            }
+        };
+        Simple::Stmt(Stmt { pos, kind })
+    }
+
+    fn range_clause(&mut self, lhs: Vec<Expr>, define: bool) -> Simple {
+        self.next();
+        Simple::Range { lhs, define, x: self.expr() }
+    }
+
+    /// `context` is what precedes the block in messages; empty if the current token
+    /// is known to be `{`.
+    fn block(&mut self, context: &str) -> Block {
+        let pos = self.pos();
+        if !self.got(Tok::LBrace) {
+            self.syntax_error(&format!("expected {{ after {context}"));
+            self.advance(&[Tok::Name, Tok::RBrace]);
+            let end = self.pos();
+            if self.got(Tok::RBrace) {
+                return Block { pos, stmts: vec![], end };
+            }
+        }
+        let stmts = self.stmt_list();
+        let end = self.pos();
+        self.want(Tok::RBrace);
+        Block { pos, stmts, end }
+    }
+
+    fn stmt_list(&mut self) -> Vec<Stmt> {
+        let mut v = vec![];
+        while !matches!(self.tok(), Tok::Eof | Tok::RBrace | Tok::Case | Tok::Default) {
+            let s = self.stmt_or_nil();
+            self.clear_pragma();
+            let Some(s) = s else { break };
+            if !matches!(s.kind, StmtKind::Empty) {
+                v.push(s);
+            }
+            if !self.got(Tok::Semi) && self.tok() != Tok::RBrace {
+                self.syntax_error("at end of statement");
+                self.advance(&[Tok::Semi, Tok::RBrace, Tok::Case, Tok::Default]);
+                self.got(Tok::Semi);
+            }
+        }
+        v
+    }
+
+    fn stmt_or_nil(&mut self) -> Option<Stmt> {
+        self.nested(Self::stmt_or_nil1)
+    }
+    fn stmt_or_nil1(&mut self) -> Option<Stmt> {
+        let (pos, tok) = (self.pos(), self.tok());
+        if tok == Tok::Name {
+            self.clear_pragma();
+            let mut lhs = self.expr_list();
+            if self.tok() == Tok::Colon && matches!(lhs[..], [Expr { kind: ExprKind::Ident(_), .. }]) {
+                let ExprKind::Ident(name) = lhs.remove(0).kind else { unreachable!() };
+                return self.labeled_stmt(Ident { pos, name });
+            }
+            return Some(self.plain_stmt(Some(lhs)));
+        }
+        if matches!(tok, Tok::Var | Tok::Const | Tok::Type) {
+            let mut d = vec![];
+            self.gen_decl(&mut d);
+            return Some(Stmt { pos, kind: StmtKind::Decl(d) });
+        }
+        self.clear_pragma();
+        let kind = match tok {
+            Tok::LBrace => StmtKind::Block(self.block("")),
+            Tok::Operator if !matches!(self.s.op, Op::Add | Op::Sub | Op::And | Op::Xor | Op::Not) => return None,
+            Tok::Operator | Tok::Star | Tok::Literal | Tok::Func | Tok::LParen | Tok::LBrack | Tok::Struct | Tok::Map
+            | Tok::Chan | Tok::Interface | Tok::Arrow => return Some(self.plain_stmt(None)),
+            Tok::For => self.for_stmt(),
+            Tok::Switch => self.switch_stmt(),
+            Tok::Select => self.select_stmt(),
+            Tok::If => self.if_stmt(),
+            Tok::Fallthrough => {
+                self.next();
+                StmtKind::Fallthrough
+            }
+            Tok::Break | Tok::Continue => {
+                self.next();
+                let label = if self.tok() == Tok::Name { Some(self.name()) } else { None };
+                if tok == Tok::Break { StmtKind::Break(label) } else { StmtKind::Continue(label) }
+            }
+            Tok::Go | Tok::Defer => return Some(self.call_stmt()),
+            Tok::Goto => {
+                self.next();
+                StmtKind::Goto(self.name())
+            }
+            Tok::Return => {
+                self.next();
+                StmtKind::Return(if matches!(self.tok(), Tok::Semi | Tok::RBrace) { vec![] } else { self.expr_list() })
+            }
+            Tok::Semi => StmtKind::Empty,
+            _ => return None,
+        };
+        Some(Stmt { pos, kind })
+    }
+
+    /// A simple statement outside headers.
+    fn plain_stmt(&mut self, lhs: Option<Vec<Expr>>) -> Stmt {
+        let s = self.simple_stmt(lhs, None);
+        self.to_stmt(s)
+    }
+    fn to_stmt(&mut self, s: Simple) -> Stmt {
+        match s {
+            Simple::Stmt(s) => s,
+            // Not in a place where a type switch guard is valid; the checker reports it.
+            Simple::Guard(pos, n, x) => {
+                let lhs = vec![self.name_expr(n)];
+                Stmt { pos, kind: StmtKind::Define { lhs, rhs: vec![x] } }
+            }
+            Simple::Range { .. } => unreachable!("range clause outside for header"),
+        }
+    }
+
+    fn labeled_stmt(&mut self, label: Ident) -> Option<Stmt> {
+        let pos = self.pos();
+        self.want(Tok::Colon);
+        let s = if self.tok() == Tok::RBrace {
+            // The semicolon after an empty statement is optional here.
+            Some(Stmt { pos: self.pos(), kind: StmtKind::Empty })
+        } else {
+            self.stmt_or_nil()
+        };
+        match s {
+            Some(s) => Some(Stmt { pos, kind: StmtKind::Labeled(label, Box::new(s)) }),
+            None => {
+                self.syntax_error_at(pos, "missing statement after label");
+                None
+            }
+        }
+    }
+
+    fn header(&mut self, keyword: Tok) -> Header {
+        self.want(keyword);
+        let mut h = Header::default();
+        if self.tok() == Tok::LBrace {
+            if keyword == Tok::If {
+                self.syntax_error("missing condition in if statement");
+                h.cond = Some(self.bad());
+            }
+            return h;
+        }
+        let outer = std::mem::replace(&mut self.xnest, -1);
+        self.header_clauses(keyword, &mut h);
+        self.xnest = outer;
+        h
+    }
+
+    fn header_clauses(&mut self, keyword: Tok, h: &mut Header) {
+        if self.tok() != Tok::Semi {
+            if self.got(Tok::Var) {
+                self.syntax_error(&format!("var declaration not allowed in {} initializer", keyword.text()));
+            }
+            h.init = Some(self.simple_stmt(None, Some(keyword)));
+            if matches!(h.init, Some(Simple::Range { .. })) {
+                return;
+            }
+        }
+
+        let mut cond = None;
+        let mut semi = None;
+        if self.tok() == Tok::LBrace {
+            cond = h.init.take();
+        } else {
+            if self.tok() == Tok::Semi {
+                semi = Some((self.pos(), self.s.semi()));
+                self.next();
+            } else {
+                // Asking for '{' rather than ';' gives a better message.
+                self.want(Tok::LBrace);
+                if self.tok() != Tok::LBrace {
+                    self.advance(&[Tok::LBrace, Tok::RBrace]);
+                }
+            }
+            if keyword != Tok::For {
+                if self.tok() != Tok::LBrace {
+                    cond = Some(self.simple_stmt(None, Some(keyword)));
+                }
+            } else if self.tok() == Tok::LBrace {
+                self.syntax_error("expected for loop condition");
+            } else {
+                if self.tok() != Tok::Semi {
+                    cond = Some(self.simple_stmt(None, None));
+                }
+                self.want(Tok::Semi);
+                if self.tok() != Tok::LBrace {
+                    let post = self.plain_stmt(None);
+                    if matches!(post.kind, StmtKind::Define { .. }) {
+                        self.syntax_error_at(post.pos, "cannot declare in post statement of for loop");
+                    }
+                    h.post = Some(Box::new(post));
+                }
+            }
+        }
+
+        match cond {
+            None => {
+                if let (Tok::If, Some((pos, lit))) = (keyword, semi) {
+                    if lit != "semicolon" {
+                        self.syntax_error_at(pos, &format!("unexpected {lit}, expected {{ after if clause"));
+                    } else {
+                        self.syntax_error_at(pos, "missing condition in if statement");
+                    }
+                    h.cond = Some(self.bad_at(pos));
+                }
+            }
+            Some(Simple::Stmt(Stmt { kind: StmtKind::Expr(x), .. })) => h.cond = Some(x),
+            Some(Simple::Guard(_, n, x)) => {
+                h.bind = Some(n);
+                h.cond = Some(x);
+            }
+            Some(Simple::Range { .. }) => unreachable!("range clause as condition"),
+            Some(Simple::Stmt(s)) => {
+                // Often '=' written for '=='; make that stand out.
+                let one = std::slice::from_ref;
+                let text = match &s.kind {
+                    StmtKind::Assign { op: None, lhs, rhs } => format!("assignment {} = {}", self.emphasize(lhs), self.emphasize(rhs)),
+                    StmtKind::Assign { op: Some(op), lhs, rhs } => format!("{} {}= {}", self.string(lhs), op.text(), self.string(rhs)),
+                    StmtKind::Define { lhs, rhs } => format!("{} := {}", self.string(lhs), self.string(rhs)),
+                    StmtKind::IncDec(x, inc) => format!("{}{}", self.string(one(x)), if *inc { "++" } else { "--" }),
+                    StmtKind::Send(c, v) => format!("{} <- {}", self.string(one(c)), self.string(one(v))),
+                    _ => unreachable!("not a simple statement"),
+                };
+                self.syntax_error_at(s.pos, &format!("cannot use {text} as value"));
+            }
+        }
+    }
+    /// The text of x, with parentheses if it is a binary expression.
+    fn emphasize(&self, x: &[Expr]) -> String {
+        match x {
+            [Expr { kind: ExprKind::Binary(..), .. }] => format!("({})", self.string(x)),
+            _ => self.string(x),
+        }
+    }
+
+    fn if_stmt(&mut self) -> StmtKind {
+        let pos = self.pos();
+        let h = self.header(Tok::If);
+        let init = h.init.map(|s| Box::new(self.to_stmt(s)));
+        let cond = h.cond.unwrap_or_else(|| self.bad_at(pos));
+        let then = self.block("if clause");
+        let mut els = None;
+        if self.got(Tok::Else) {
+            let pos = self.pos();
+            let kind = match self.tok() {
+                Tok::If => Some(self.nested(Self::if_stmt)),
+                Tok::LBrace => Some(StmtKind::Block(self.block(""))),
+                _ => {
+                    self.syntax_error("else must be followed by if or statement block");
+                    self.advance(&[Tok::Name, Tok::RBrace]);
+                    None
+                }
+            };
+            els = kind.map(|kind| Box::new(Stmt { pos, kind }));
+        }
+        StmtKind::If { init, cond, then, els }
+    }
+
+    fn for_stmt(&mut self) -> StmtKind {
+        let h = self.header(Tok::For);
+        let body = self.block("for clause");
+        match h.init {
+            Some(Simple::Range { lhs, define, x }) => {
+                if let Some(e) = lhs.get(2) {
+                    let msg = "range clause permits at most two iteration variables".into();
+                    self.check_errors.push(Error { pos: e.start(), msg });
+                }
+                let mut it = lhs.into_iter();
+                StmtKind::Range { key: it.next(), value: it.next(), define, x, body }
+            }
+            init => {
+                let init = init.map(|s| Box::new(self.to_stmt(s)));
+                StmtKind::For { init, cond: h.cond, post: h.post, body }
+            }
+        }
+    }
+
+    /// The braces of a switch or select statement; `f` parses a clause.
+    fn clauses<T>(&mut self, keyword: &str, mut f: impl FnMut(&mut Self) -> T) -> Vec<T> {
+        if !self.got(Tok::LBrace) {
+            self.syntax_error(&format!("missing {{ after {keyword} clause"));
+            self.advance(&[Tok::Case, Tok::Default, Tok::RBrace]);
+        }
+        let mut v = vec![];
+        while self.tok() != Tok::Eof && self.tok() != Tok::RBrace {
+            v.push(f(self));
+        }
+        self.want(Tok::RBrace);
+        v
+    }
+    /// `f` parses what follows `case`. The result is `None` for `default`.
+    fn clause<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (Pos, Option<T>, Vec<Stmt>) {
+        let pos = self.pos();
+        let mut x = None;
+        match self.tok() {
+            Tok::Case => {
+                self.next();
+                x = Some(f(self));
+            }
+            Tok::Default => self.next(),
+            _ => {
+                self.syntax_error("expected case or default or }");
+                self.advance(&[Tok::Colon, Tok::Case, Tok::Default, Tok::RBrace]);
+            }
+        }
+        self.want(Tok::Colon);
+        (pos, x, self.stmt_list())
+    }
+
+    fn switch_stmt(&mut self) -> StmtKind {
+        let h = self.header(Tok::Switch);
+        let init = h.init.map(|s| Box::new(self.to_stmt(s)));
+        let cases = self.clauses("switch", |p| {
+            let (pos, exprs, body) = p.clause(Self::expr_list);
+            CaseClause { pos, exprs, body }
+        });
+        match h.cond {
+            Some(Expr { kind: ExprKind::TypeAssert(x, None), .. }) => StmtKind::TypeSwitch { init, bind: h.bind, x: *x, cases },
+            tag => StmtKind::Switch { init, tag, cases },
+        }
+    }
+
+    fn select_stmt(&mut self) -> StmtKind {
+        self.next();
+        StmtKind::Select(self.clauses("select", |p| {
+            let (pos, comm, body) = p.clause(|p| Box::new(p.plain_stmt(None)));
+            CommClause { pos, comm, body }
+        }))
+    }
+
+    // ---- common productions
+
+    fn arg_list(&mut self) -> (Vec<Expr>, bool) {
+        let (mut args, mut spread) = (vec![], false);
+        self.xnest += 1;
+        self.list("argument list", Tok::Comma, Tok::RParen, |p| {
+            args.push(p.expr());
+            spread = p.got(Tok::DotDotDot);
+            spread
+        });
+        self.xnest -= 1;
+        (args, spread)
+    }
+
+    fn name(&mut self) -> Ident {
+        let pos = self.pos();
+        if self.tok() == Tok::Name {
+            let name = String::from_utf8_lossy(self.s.lit()).into_owned();
+            self.next();
+            return Ident { pos, name };
+        }
+        self.syntax_error("expected name");
+        self.advance(&[]);
+        Ident { pos, name: "_".into() }
+    }
+    fn name_list(&mut self, first: Option<Ident>) -> Vec<Ident> {
+        let mut v = vec![first.unwrap_or_else(|| self.name())];
+        while self.got(Tok::Comma) {
+            v.push(self.name());
+        }
+        v
+    }
+
+    /// `name` was parsed already.
+    fn qualified_name(&mut self, name: Option<Ident>) -> Expr {
+        let n = match name {
+            Some(n) => n,
+            None if self.tok() == Tok::Name => self.name(),
+            None => {
+                let n = Ident { pos: self.pos(), name: "_".into() };
+                self.syntax_error("expected name");
+                self.advance(&[Tok::Dot, Tok::Semi, Tok::RBrace]);
+                n
+            }
+        };
+        let mut x = self.name_expr(n);
+        if self.got(Tok::Dot) {
+            let sel = self.name();
+            x = self.mk(x.pos, ExprKind::Selector(Box::new(x), sel));
+        }
+        if self.got(Tok::LBrack) {
+            let args = if self.tok() == Tok::RBrack {
+                self.syntax_error("expected type argument list");
+                vec![self.bad()]
+            } else {
+                self.type_list(true).0
+            };
+            self.want(Tok::RBrack);
+            x = self.mk(x.pos, ExprKind::Index(Box::new(x), args));
+        }
+        x
+    }
+
+    fn expr_list(&mut self) -> Vec<Expr> {
+        let mut v = vec![self.expr()];
+        while self.got(Tok::Comma) {
+            v.push(self.expr());
+        }
+        v
+    }
+
+    /// A non-empty list of types and whether it contains a comma, maybe at the end.
+    /// Unless `strict`, the first element may be an ordinary expression.
+    fn type_list(&mut self, strict: bool) -> (Vec<Expr>, bool) {
+        self.xnest += 1;
+        let mut v = vec![if strict { self.ty() } else { self.expr() }];
+        let mut comma = false;
+        while self.got(Tok::Comma) {
+            comma = true;
+            match self.type_or_nil() {
+                Some(t) => v.push(t),
+                None => break,
+            }
+        }
+        self.xnest -= 1;
+        (v, comma)
     }
 }
 
+fn to_params(list: Vec<Par>) -> (Vec<Param>, bool) {
+    let variadic = list.last().is_some_and(|p| p.dots.is_some());
+    (list.into_iter().filter_map(|p| Some(Param { name: p.name, ty: p.ty? })).collect(), variadic)
+}
+fn to_tparams(list: Vec<Par>) -> Vec<TypeParam> {
+    list.into_iter().filter_map(|p| Some(TypeParam { name: p.name?, constraint: p.ty? })).collect()
+}
+
+/// Can `x` only be a type element? False if it could also be a value.
+fn is_type_elem(x: &Expr) -> bool {
+    match &x.kind {
+        ExprKind::ArrayType(..) | ExprKind::StructType(_) | ExprKind::FuncType(_) | ExprKind::InterfaceType(_)
+        | ExprKind::SliceType(_) | ExprKind::MapType(..) | ExprKind::ChanType(..) | ExprKind::Unary(UnOp::Tilde, _) => true,
+        ExprKind::Star(x) | ExprKind::Unary(_, x) | ExprKind::Paren(x) => is_type_elem(x),
+        ExprKind::Binary(_, x, y) => is_type_elem(x) || is_type_elem(y),
+        _ => false,
+    }
+}
+
+/// Must `x` syntactically be a value?
+fn is_value(x: &Expr) -> bool {
+    match &x.kind {
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Imag(_) | ExprKind::Char(_) | ExprKind::Str(_)
+        | ExprKind::CompositeLit { .. } | ExprKind::FuncLit { .. } | ExprKind::Slice(..) | ExprKind::TypeAssert(..)
+        | ExprKind::Call { .. } | ExprKind::Unary(..) | ExprKind::Binary(..) => true,
+        ExprKind::Paren(x) => is_value(x),
+        ExprKind::Index(x, args) => is_value(x) || matches!(&args[..], [a] if is_value(a)),
+        _ => false,
+    }
+}
+
+/// Splits the start of a type parameter list that was parsed as an expression into
+/// a name and a type, e.g. `P *E` into P and *E. Unless `force`, only if the type can
+/// be nothing else. A mere name has no type. `Err` returns the expression.
+fn extract_name(x: Expr, force: bool) -> Result<(Ident, Option<Expr>), Expr> {
+    if !splits(&x, force) && !matches!(x.kind, ExprKind::Ident(_)) {
+        return Err(x);
+    }
+    let Expr { id, pos, end, kind } = x;
+    Ok(match kind {
+        ExprKind::Ident(name) => (Ident { pos, name }, None),
+        ExprKind::Binary(BinOp::Or, l, r) => {
+            let force = force || is_type_elem(&r);
+            let (n, lhs) = extract_name(*l, force)?;
+            let lhs = lhs.expect("checked by splits");
+            (n, Some(Expr { id, pos, end, kind: ExprKind::Binary(BinOp::Or, Box::new(lhs), r) }))
+        }
+        ExprKind::Binary(_, n, t) => (extract_name(*n, false)?.0, Some(Expr { id, pos, end, kind: ExprKind::Star(t) })),
+        ExprKind::Call { fun, mut args, .. } => (extract_name(*fun, false)?.0, args.pop().map(into_unparen)),
+        _ => unreachable!("checked by splits"),
+    })
+}
+fn splits(x: &Expr, force: bool) -> bool {
+    let is_name = |x: &Expr| matches!(x.kind, ExprKind::Ident(_));
+    match &x.kind {
+        ExprKind::Binary(BinOp::Mul, n, t) => is_name(n) && (force || is_type_elem(t)),
+        ExprKind::Binary(BinOp::Or, l, r) => splits(l, force || is_type_elem(r)),
+        ExprKind::Call { fun, args, spread: false } => is_name(fun) && matches!(&args[..], [a] if force || is_type_elem(a)),
+        _ => false,
+    }
+}
+
+/// The name of an embedded field of the given type.
 fn embedded_name(t: &Expr) -> Option<Ident> {
     match &t.kind {
         ExprKind::Ident(n) => Some(Ident { pos: t.pos, name: n.clone() }),
@@ -1266,5 +1899,69 @@ fn embedded_name(t: &Expr) -> Option<Ident> {
         ExprKind::Star(x) if !matches!(x.kind, ExprKind::Star(_)) => embedded_name(x),
         ExprKind::Index(x, _) => embedded_name(x),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SourceMap;
+
+    fn errors(src: &str) -> Vec<String> {
+        let mut m = SourceMap::default();
+        let base = m.add("dir/x.go", src.as_bytes());
+        parse(src.as_bytes(), base, &mut 0).1.into_iter().map(|e| format!("{}: {}", m.position(e.pos), e.msg)).collect()
+    }
+
+    #[test]
+    fn reports_all_errors() {
+        let src = "package p\nfunc f() {\n\tif x = 1 {\n\t}\n\tfor i := 0; i < 1 {\n\t}\n}\nvar x = 0x\nfunc g(a int, string)\n";
+        let want = [
+            "dir/x.go:3:7: syntax error: cannot use assignment x = 1 as value",
+            "dir/x.go:5:20: syntax error: unexpected {, expected semicolon or newline",
+            "dir/x.go:6:2: syntax error: unexpected }, expected expression",
+            "dir/x.go:6:2: syntax error: unexpected }, expected { after for clause",
+            "dir/x.go:8:11: hexadecimal literal has no digits",
+            "dir/x.go:9:21: syntax error: missing parameter type",
+        ];
+        assert_eq!(errors(src), want);
+    }
+
+    #[test]
+    fn line_directives() {
+        let src = "package p\n//line a.go:10\nvar 1\n//line /b.go:5:3\nvar 2\n/*line :7:1*/var 3\n//line c.go:0\n";
+        let want = [
+            "dir/a.go:10: syntax error: unexpected literal 1, expected name",
+            "/b.go:5:7: syntax error: unexpected literal 2, expected name",
+            "/b.go:7:5: syntax error: unexpected literal 3, expected name",
+            "/b.go:8:13: invalid line number: 0",
+        ];
+        let got: Vec<_> = errors(src).into_iter().filter(|e| !e.ends_with("type")).collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn versions_and_pragmas() {
+        let src = b"//go:build linux && go1.21\n\npackage p\n\n//go:noinline\nfunc f() {}\n\n//go:nosplit\nimport \"x\"\nvar x = 1 //go:foo\n";
+        let (f, errs) = parse(src, 1, &mut 0);
+        assert_eq!((f.go_version.as_str(), errs.len()), ("go1.21", 1));
+        let owners: Vec<_> = f.pragmas.iter().map(|p| (&p.text[..], p.owner.is_some(), p.blank)).collect();
+        assert_eq!(owners, [("go:build linux && go1.21", true, true), ("go:noinline", true, true), ("go:nosplit", true, true), ("go:foo", false, false)]);
+    }
+
+    /// Deeply nested input must not exhaust the stack of the main thread.
+    #[test]
+    fn nesting() {
+        let check = || {
+            for (open, mid) in [("(", "x"), ("[]int{", "1"), ("func() { x := ", "1"), ("- ", "1"), ("[]", "int"), ("struct { a ", "int")] {
+                let e = errors(&format!("package p\nvar _ = {}{mid}", open.repeat(20000)));
+                assert!(e[0].ends_with("exceeded maximum nesting depth"), "{open}: {e:?}");
+            }
+            for s in ["{", "if x {} else ", "if x {", "L: ", "switch { case x: "] {
+                let e = errors(&format!("package p\nfunc f() {{ {}", s.repeat(20000)));
+                assert!(e[0].ends_with("exceeded maximum nesting depth"), "{s}: {e:?}");
+            }
+        };
+        std::thread::Builder::new().stack_size(8 << 20).spawn(check).unwrap().join().unwrap();
     }
 }

@@ -6,6 +6,7 @@ license-file.workspace = true
 
 [dependencies]
 dyigo-syntax = { path = "../syntax" }
+dyigo-load = { path = "../load" }
 dyigo-types2 = { path = "../types2" }
 dyigo-lower = { path = "../lower" }
 dyigo-emit = { path = "../emit" }

@@ -1,0 +1,8 @@
+[package]
+name = "dyigo-load"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+dyigo-syntax = { path = "../syntax" }

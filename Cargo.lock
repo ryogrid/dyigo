@@ -14,6 +14,7 @@ version = "0.1.0"
 dependencies = [
  "dyigo-emit",
  "dyigo-llvm",
+ "dyigo-load",
  "dyigo-lower",
  "dyigo-syntax",
  "dyigo-types2",
@@ -29,6 +30,13 @@ dependencies = [
 [[package]]
 name = "dyigo-llvm"
 version = "0.1.0"
+
+[[package]]
+name = "dyigo-load"
+version = "0.1.0"
+dependencies = [
+ "dyigo-syntax",
+]
 
 [[package]]
 name = "dyigo-lower"
