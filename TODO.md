@@ -231,8 +231,7 @@ It was merged at the user's request before all measurements were done.
 
 **What is in, and what it gained.** User cycles and instructions relative to gc (default `GOAMD64`), geometric mean over the 22 queries
 on 1/20 of the data of SF=1, no parallel workers, `GOGC=100`, paired runs, spread 0.5 to 1 %. gc against a copy of itself
-gives 0.998. **All figures are from before the merge with M6**, with the collector of M5, which did next to nothing at this size
-of the data.
+gives 0.998. **The figures of this table are from before the merge with M6**; those after it follow below.
 
 | State, each with all above | Cycles | Instructions |
 |---|---|---|
@@ -260,15 +259,26 @@ In goopg, 5290 calls of interface methods have the following numbers of possible
 three 201, four 1426, more the rest. The hot ones are calls of `executor.Operator.Next` with 78 targets, so only the profile
 helps there. Of 6161 calls of func values, 2746 have one possible target, 601 two.
 
+**With M6** (commit 6ed07b2, SF=1, GOGC=100, no profile):
+
+| | gc | M6 without O1 | M6 with O1 |
+|---|---|---|---|
+| Instructions, 8 queries (1, 3, 6, 9, 12, 13, 18, 21), no parallel workers, geometric mean | 1.00 (its copy 1.00) | 0.91 | **0.70** |
+| Elapsed time, 22 queries, default workers, one round of two runs each | 1.00 | | 0.85 |
+| CPU time of the server in that round, with a warm-up | 265 s | | 191 s |
+| Peak memory in that round | 5.7 GB | | 5.8 GB |
+
+The elapsed times are from a machine with other work, where gc against its own copy was off by up to 0.22 on the same evening: they are
+no proof yet. The instructions are reliable.
+
 **Not measured:**
 
-- The final state on goopg, that is with local linkage, lifetimes of large variables, and everything since the merge
-  with M6, whose effect on the cycles is unknown (@M6)
-- Elapsed time, which needs a machine without other work; parallel workers; `GOGC=off`; SF=1; short queries (`pgbench -S`)
+- Elapsed time on a machine without other work; `GOGC=off`; `pgbench -S` (`target/tpch/sel.sh`)
+- gc with `GOAMD64=v3` and profiles together with M6
 - `GOAMD64=v1` to `v4` against `zen3` on goopg
 - The tables under "Speed" above, which are from M4
 
-**Cost.** Building goopg without the cache takes gc 42 s. Here it was 116 s with M5, 91 s (502 s of processor time, 5.1 GB) before the
+**Cost.** Building goopg without the cache takes gc 42 s, the merged state 173 s (756 s of processor time, 3.9 GB, machine in use). Here it was 116 s with M5, 91 s (502 s of processor time, 5.1 GB) before the
 larger limits for inlining, and 776 s of processor time and 5.8 GB with them. The program grew from 69 to 83 MB.
 
 **Off by default:** profiles, unless `-pgo=file` is given or the main package has a `default.pgo`. Experiments:
@@ -277,11 +287,20 @@ larger limits for inlining, and 776 s of processor time and 5.8 GB with them. Th
 **Package runtime** gets less, since it relies on more than the language promises: its functions are neither imported nor moved to other
 modules, those with loops are not inlined elsewhere, and interface calls in it stay.
 
-**Known failures:** @FAIL
+**Known failures:** `fixedbugs/issue32477.go` (conservative stacks). `rangegen.go` compiles in 35 s (17 s before O1), so the limit of
+`dyigo-testdir` is 180 s now, for CI.
 
 **Checks:**
 
-@CHECKS
+| Check | On | Result |
+|---|---|---|
+| `test/` | 396598d | 2423 pass, 1 fails, ratchet holds |
+| `cargo test --workspace` | 6ed07b2 | passes |
+| `tests/diff/bigresults.go` under stress (crash fixed in 3eb0daf) | 396598d | 24,804 runs, no crash |
+| 348 `run` tests, a collection at every allocation, `gccheckmark`, `clobberfree` | 6ed07b2 | same output as without |
+| `tools/check-barriers.py`, with and without optimisation | 396598d | no barriers where none may be |
+| goopg, TPC-H, 22 queries | 396598d | same results as gc |
+| Library ratchet, types2 data, barrier matrix `tests/gc/run.sh`, cgo tests, stress of the scheduler | | **not run since the merge with M6** |
 
 **Tried without gain:** a higher budget only for calls in loops (0.831 against 0.810 for 200 everywhere); a budget of 500 for
 inlining (969 s of processor time, 8 GB; not measured); `allockind` for the allocator, which crashes InstCombine of LLVM 18; type-based aliasing and
