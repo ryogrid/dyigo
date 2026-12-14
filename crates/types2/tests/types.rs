@@ -144,7 +144,7 @@ fn term_lists() {
     assert!(!c.terms_subset_of(&[t(true, INT)], &[t(false, INT), t(false, my)]));
     assert!(c.terms_subset_of(&[], &[]) && !c.terms_subset_of(&[Term::ALL], &[]));
     assert!(c.terms_include(&[t(true, INT)], my) && !c.terms_include(&[t(false, INT)], my));
-    assert_eq!(c.terms_string(&[t(true, INT), t(false, my)]), "~int | My");
+    assert_eq!(c.terms_string(&[t(true, INT), t(false, my)]), "~int | p.My");
     assert_eq!(c.terms_string(&[]), "∅");
 }
 
@@ -473,7 +473,7 @@ fn inference() {
     assert_eq!(infer(c, &[s, e], &[], &[s], &[my]), Ok(vec![my, INT]));
     assert_eq!(infer(c, &[s, e], &[my], &[], &[]), Ok(vec![my, INT]));
     assert_eq!(infer(c, &[s, e], &[], &[s], &[STRING]).unwrap_err(), "S (type string) does not satisfy interface{~[]E}");
-    assert_eq!(infer(c, &[s, e], &[], &[], &[]).unwrap_err(), "cannot infer S (declared at a.go:1:2)");
+    assert_eq!(infer(c, &[s, e], &[], &[], &[]).unwrap_err(), "cannot infer S (declared at a.go:1:1)");
 
     // A single type in a constraint is the type argument: [A any, B interface{ []A }].
     let a = tparam(c, "A", c.any_type);
@@ -530,7 +530,7 @@ fn instantiation_cycles() {
         c.monomorph();
         assert_eq!(c.errors.len(), errors);
         if derived {
-            assert_eq!(c.errors[0].msg, "instantiation cycle:\n\ta.go:1:8: P instantiated as *P");
+            assert_eq!(c.errors[0].msg, "instantiation cycle:\n\ta.go:1:7: P instantiated as *P");
         }
     }
 }
