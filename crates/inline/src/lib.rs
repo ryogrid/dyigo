@@ -13,6 +13,8 @@ const PARAM_CALL: i32 = 17;
 /// Functions with so many nodes are big, and only the smallest ones are inlined into them.
 const BIG: i32 = 5000;
 const MAX_COST_IN_BIG: i32 = 20;
+/// A bulky function (see `is_bulky`) that another one calls from more places is not inlined there.
+const MAX_COPIES: u32 = 16;
 
 /// Inlines calls in all functions. Code generation implements the functions `known` itself.
 /// Returns the functions that could be inlined, and their costs.
@@ -27,11 +29,19 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
             || ((byte_order || f.package == "internal/byteorder") && name.contains("Uint"))
     };
     let calls = funcs.iter().map(|f| if cheap(f) { 0 } else if f.symbol == "runtime.throw" { MAX_COST } else { CALL }).collect();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], calls, at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], calls, bulky: vec![false; funcs.len()], calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
     let mut all = vec![];
     let order = components(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
     for c in order {
+        // For a function and its closures together, since LLVM may put them together.
+        i.calls_here.clear();
+        for f in &c {
+            walk(&i.funcs[*f as usize].body, &mut |s| match s {
+                Stmt::Call { callee: Callee::Static(g), .. } if i.bulky[*g as usize] => *i.calls_here.entry(*g).or_default() += 1,
+                _ => {}
+            });
+        }
         for f in &c {
             i.function(*f);
         }
@@ -44,6 +54,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
                 let cost = i.inlinable(f);
                 all.extend(cost.map(|n| (f, n)));
                 i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST);
+                i.bulky[f as usize] = cost.is_some() && i.is_bulky(f);
             }
         }
     }
@@ -115,10 +126,14 @@ struct Inliner<'a> {
     costs: Vec<Option<i32>>,
     /// What a call costs that is not inlined.
     calls: Vec<i32>,
+    /// See `is_bulky`.
+    bulky: Vec<bool>,
 
     // State of a function.
     at: u32,
     next_label: LabelId,
+    /// The number of calls of each bulky function in the component.
+    calls_here: HashMap<FuncId, u32>,
     /// Variables for parameters and results of inlined functions, which the syntax tree of gc
     /// does not have.
     passed: HashSet<VarId>,
@@ -152,6 +167,27 @@ impl Inliner<'_> {
         c.possible.then_some(c.total)
     }
 
+    /// Does inlining save little more than the call, although it adds much code? That is so for
+    /// functions whose statements become calls and several blocks each, unless a result can point
+    /// to what they allocate, or a parameter is a function that becomes known.
+    fn is_bulky(&self, f: FuncId) -> bool {
+        let x = &self.funcs[f as usize];
+        let types = &self.p.types;
+        let ty = |v: &VarId| self.p.vars[*v as usize].ty;
+        if x.results.iter().any(|v| types.has_pointers(ty(v))) || x.params.iter().any(|v| matches!(types.ukind(ty(v)), Kind::Func(_))) {
+            return false;
+        }
+        let mut found = false;
+        walk(&x.body, &mut |s| {
+            found |= matches!(
+                s,
+                Stmt::Append { .. } | Stmt::Extend { .. } | Stmt::MakeSlice { .. } | Stmt::MakeMap { .. } | Stmt::MakeChan { .. } | Stmt::MapGet { .. }
+                    | Stmt::MapSet { .. } | Stmt::MapSlot { .. } | Stmt::MapDelete { .. } | Stmt::Send(..) | Stmt::Recv { .. } | Stmt::Call { .. } | Stmt::Print { .. }
+            );
+        });
+        found
+    }
+
     fn function(&mut self, f: FuncId) {
         let x = &mut self.funcs[f as usize];
         // Deferred wrappers name the function that they call, for `recover`.
@@ -183,7 +219,10 @@ impl Inliner<'_> {
             match s {
                 Stmt::At(pos) => self.at = pos,
                 Stmt::Call { dsts, callee: Callee::Static(f), args, link: Link::Known }
-                    if self.costs[f as usize].is_some_and(|c| c <= max) && self.at != 0 && f != caller =>
+                    if self.costs[f as usize].is_some_and(|c| c <= max)
+                        && self.at != 0
+                        && f != caller
+                        && self.calls_here.get(&f).is_none_or(|n| *n <= MAX_COPIES) =>
                 {
                     self.expand(caller, f, dsts, args, &mut out);
                     continue;
@@ -349,6 +388,7 @@ impl Inliner<'_> {
         };
         self.funcs.push(copy);
         self.costs.push(None);
+        self.bulky.push(false);
         self.calls.push(CALL);
         let g = self.funcs.len() as FuncId - 1;
         c.funcs.insert(f, g);
