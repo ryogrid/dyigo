@@ -147,7 +147,11 @@ impl Emit {
             ExprKind::Func(f) => self.static_closure(*f),
             ExprKind::Closure(f) => self.make_closure(*f, e.mem),
             ExprKind::CodePtr(x) => {
-                let f = self.expr(x);
+                let mut f = self.expr(x);
+                // Func values are pointers, so an interface holds them directly.
+                if self.p.types.is_interface(x.ty) {
+                    f = self.extract("{ptr, ptr}", &f, 1);
+                }
                 let code = self.val(&format!("load ptr, ptr {f}"));
                 self.val(&format!("ptrtoint ptr {code} to i64"))
             }
