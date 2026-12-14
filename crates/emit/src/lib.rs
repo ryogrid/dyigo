@@ -427,10 +427,11 @@ impl Emit {
     }
     /// Returns first-class values.
     fn ret_values(&mut self, vals: &[String], tys: &[Ty]) {
-        for (i, (v, t)) in vals.iter().zip(tys).enumerate().filter(|x| self.is_out(*x.1.1)).collect::<Vec<_>>() {
+        let outs = self.outs(tys);
+        for (i, (v, t)) in vals.iter().zip(tys).enumerate().filter(|x| outs[x.0]) {
             self.store(*t, v, &format!("%r{i}"));
         }
-        let (vals, tys): (Vec<_>, Vec<_>) = vals.iter().zip(tys).filter(|x| !self.is_out(*x.1)).map(|(v, t)| (v.clone(), *t)).unzip();
+        let (vals, tys): (Vec<_>, Vec<_>) = vals.iter().zip(tys).zip(&outs).filter(|x| !x.1).map(|((v, t), _)| (v.clone(), *t)).unzip();
         let vals: Vec<_> = vals.iter().zip(&tys).map(|(v, t)| self.pack(*t, v)).collect();
         match vals.len() {
             0 => self.term("ret void"),
@@ -928,13 +929,48 @@ impl Emit {
         self.emit(&format!("store {from} {v}, ptr {a}, align 8"));
         self.val(&format!("load {to}, ptr {a}, align 8"))
     }
-    /// Is a result of this type stored where a parameter says?
-    fn is_out(&self, t: Ty) -> bool {
-        self.big(t) && !self.by_address(t)
+    /// Which results of a function are stored where parameters say: big ones, and others if not all fit in
+    /// the registers. LLVM would also return those in memory, but with the address in rax, where the
+    /// slow path of the check of the stack puts the closure context.
+    fn outs(&self, results: &[Ty]) -> Vec<bool> {
+        const REGISTERS: usize = 4; // of each kind
+        let mut outs: Vec<bool> = results.iter().map(|t| self.big(*t) && !self.by_address(*t)).collect();
+        let counts: Vec<_> = results.iter().map(|t| self.result_registers(*t)).collect();
+        loop {
+            let left = || counts.iter().enumerate().filter(|x| !outs[x.0]);
+            let (ints, floats) = left().fold((0, 0), |s, x| (s.0 + x.1.0, s.1 + x.1.1));
+            let largest = match () {
+                _ if ints > REGISTERS => left().max_by_key(|x| x.1.0),
+                _ if floats > REGISTERS => left().max_by_key(|x| x.1.1),
+                _ => return outs,
+            };
+            let i = largest.unwrap().0;
+            outs[i] = true;
+        }
+    }
+    /// The registers for integers and for floats that a result needs.
+    fn result_registers(&self, t: Ty) -> (usize, usize) {
+        if self.by_address(t) {
+            return (1, 0);
+        }
+        if let Some(ll) = self.packed(t) {
+            let floats = ll.matches("double").count();
+            return (ll.matches(',').count() + 1 - floats, floats);
+        }
+        let sum = |a: (usize, usize), b: (usize, usize)| (a.0 + b.0, a.1 + b.1);
+        match self.p.types.ukind(t) {
+            Kind::Struct(f) => f.iter().map(|f| self.result_registers(f.ty)).fold((0, 0), sum),
+            Kind::Array(n, e) => (0..*n).map(|_| self.result_registers(*e)).fold((0, 0), sum),
+            Kind::Slice(_) => (3, 0),
+            Kind::Interface(_) | Kind::Basic(Basic::String) => (2, 0),
+            Kind::Basic(Basic::Complex64 | Basic::Complex128) => (0, 2),
+            Kind::Basic(Basic::Float32 | Basic::Float64) => (0, 1),
+            _ => (1, 0),
+        }
     }
     /// The parameters for results, in front of the others.
     fn out_params(&self, results: &[Ty], name: impl Fn(usize) -> String) -> String {
-        let outs = results.iter().enumerate().filter(|r| self.is_out(*r.1));
+        let outs = self.outs(results).into_iter().enumerate().filter(|r| r.1);
         outs.map(|(i, _)| format!(", ptr noalias nocapture writeonly{}", name(i))).collect()
     }
     fn llty(&self, t: Ty) -> String {
@@ -971,7 +1007,7 @@ impl Emit {
         if self.by_address(t) { "ptr".into() } else { self.packed(t).unwrap_or_else(|| self.llty(t)) }
     }
     fn llty_results(&self, v: &[Ty]) -> String {
-        let v: Vec<_> = v.iter().copied().filter(|t| !self.is_out(*t)).collect();
+        let v: Vec<_> = v.iter().copied().zip(self.outs(v)).filter(|x| !x.1).map(|x| x.0).collect();
         match &v[..] {
             [] => "void".into(),
             [t] => self.llresult(*t),

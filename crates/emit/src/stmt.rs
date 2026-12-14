@@ -113,10 +113,11 @@ impl Emit {
             Callee::Static(_) => None,
         }).for_each(|e| crate::lifetime::variables(e, &mut |v| used.extend([v])));
         let mut out = vec![];
-        for (d, t) in dsts.iter().zip(&results) {
+        let outs = self.outs(&results);
+        for ((d, t), is_out) in dsts.iter().zip(&results).zip(&outs) {
             let direct = d.filter(|v| {
                 let x = &self.p.vars[*v as usize];
-                self.is_out(*t) && x.ty == *t && !x.by_ref() && !x.captured && self.f.dead.is_none() && used.insert(*v)
+                *is_out && x.ty == *t && !x.by_ref() && !x.captured && self.f.dead.is_none() && used.insert(*v)
             });
             out.push(match direct.map(|v| self.loc(v)) {
                 Some(crate::Loc::Stack { ptr, volatile: false }) => Some(ptr),
@@ -141,9 +142,10 @@ impl Emit {
     /// Calls a Go function and returns its results. Those that do not fit registers are stored at the
     /// addresses `out`, if given.
     pub(crate) fn call_values(&mut self, results: &[Ty], code: &str, ctx: &str, args: &str, out: &[Option<String>]) -> Vec<String> {
+        let outs = self.outs(results);
         let place = |(i, t): (usize, &Ty)| match out.get(i) {
             Some(Some(p)) => p.clone(),
-            _ if self.is_out(*t) => self.temp(*t),
+            _ if outs[i] => self.temp(*t),
             _ => String::new(),
         };
         let mut vals: Vec<_> = results.iter().enumerate().map(place).collect();
@@ -155,18 +157,24 @@ impl Emit {
         let s = format!("call {ret} {code}(ptr nest {ctx}{out}{args}{cold}");
         if ret == "void" {
             self.emit(&s);
-            return vals;
-        }
-        let r = self.val(&s);
-        let mut rest: Vec<_> = vals.iter_mut().filter(|v| v.is_empty()).collect();
-        if let [v] = &mut rest[..] {
-            **v = r;
         } else {
-            for (i, v) in rest.into_iter().enumerate() {
-                *v = self.extract(&ret, &r, i);
+            let r = self.val(&s);
+            let mut rest: Vec<_> = vals.iter_mut().filter(|v| v.is_empty()).collect();
+            if let [v] = &mut rest[..] {
+                **v = r;
+            } else {
+                for (i, v) in rest.into_iter().enumerate() {
+                    *v = self.extract(&ret, &r, i);
+                }
             }
         }
-        results.iter().zip(vals).map(|(t, v)| self.unpack_value(*t, &v)).collect()
+        let value = |((t, v), out): ((&Ty, String), bool)| match out {
+            false => self.unpack_value(*t, &v),
+            // The caller has no use for the value if it has said where to put it.
+            true if self.big(*t) => v,
+            true => self.load(*t, &v),
+        };
+        results.iter().zip(vals).zip(outs).map(value).collect()
     }
 
     /// Calls a function of the runtime for a map and a key: the variant for the key type, if there
