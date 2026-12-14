@@ -49,6 +49,12 @@ func sync_runtime_SemacquireRWMutex(addr *uint32, lifo bool, skipframes int) {
 
 //go:linkname sync_runtime_SemacquireWaitGroup sync.runtime_SemacquireWaitGroup
 func sync_runtime_SemacquireWaitGroup(addr *uint32, synctestDurable bool) {
+	if synctestDurable {
+		if !cansemacquire(addr) {
+			rt_semacquire_idle(addr)
+		}
+		return
+	}
 	semacquire(addr, false)
 }
 

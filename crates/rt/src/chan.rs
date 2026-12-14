@@ -1,8 +1,9 @@
 //! Channels and select under the runtime lock. Oracle: runtime/chan.go, select.go.
 
+use crate::bubble::Bubble;
 use crate::gc::{alloc_raw, random};
 use crate::plain_error;
-use crate::sched::{getg, lock, park, ready, unlock, G};
+use crate::sched::{getg, lock, park, park_idle, ready, unlock, G};
 use crate::timer::{self, Timer};
 use crate::types::Type;
 use std::ptr::{copy_nonoverlapping, null_mut, write_bytes};
@@ -20,6 +21,8 @@ pub struct Chan {
     sendq: Queue,
     /// Set for channels of package time's timers.
     pub timer: *mut Timer,
+    /// The bubble that made it. Only goroutines in there may use it.
+    bubble: *mut Bubble,
 }
 #[derive(Clone, Copy)]
 struct Queue {
@@ -90,7 +93,14 @@ pub unsafe extern "C" fn rt_makechan(elem: *const Type, n: i64) -> *mut Chan {
     (*c).cap = n;
     (*c).size = size;
     (*c).buf = buf;
+    (*c).bubble = (*getg()).bubble;
     c
+}
+
+unsafe fn check_bubble(c: *const Chan, operation: &str) {
+    if !c.is_null() && !(*c).bubble.is_null() && (*c).bubble != (*getg()).bubble {
+        crate::fatal(&format!("{operation} synctest channel from outside bubble"));
+    }
 }
 
 /// Attempts a send; the lock is held. `None` means it would block.
@@ -168,6 +178,8 @@ pub unsafe extern "C" fn rt_select(cases: *const Case, n: i64, block: bool, ok: 
     let n = n as usize;
     let case = |i: usize| &*cases.add(i);
     for i in 0..n {
+        let op = if n > 1 { "select on" } else if case(i).send != 0 { "send on" } else { "receive on" };
+        check_bubble(case(i).ch, op);
         timer::run_channel_timer(case(i));
     }
     lock();
@@ -234,7 +246,11 @@ unsafe fn wait(cases: *const Case, ws: *mut Waiter, n: usize, result: *mut WaitR
     for i in 0..n {
         timer::block(&*cases.add(i), 1);
     }
-    park();
+    if (0..n).map(|i| (*cases.add(i)).ch).all(|c| c.is_null() || !(*c).bubble.is_null()) {
+        park_idle();
+    } else {
+        park();
+    }
     lock();
     for i in 0..n {
         timer::block(&*cases.add(i), -1);
@@ -271,6 +287,7 @@ pub unsafe extern "C" fn rt_close(c: *mut Chan) {
     if c.is_null() {
         plain_error("close of nil channel");
     }
+    check_bubble(c, "close of");
     lock();
     if (*c).closed {
         unlock();

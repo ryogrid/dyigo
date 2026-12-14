@@ -361,6 +361,7 @@ impl Heap {
         }
         let (lo, n) = crate::timer::roots();
         self.scan(lo, lo + n);
+        crate::bubble::roots(|lo, hi| self.scan(lo, hi));
         let me = sched::getg();
         let mut g = sched::first_g();
         while !g.is_null() {
@@ -652,6 +653,8 @@ pub unsafe extern "C" fn rt_memstats(m: *mut MemStats) {
 // Kinds of specials, as in overlay/runtime/mfinal.go.
 const FINALIZER: usize = 0;
 const WEAK: usize = 2;
+/// Remembers the bubble of an object, see synctest_associate.
+const BUBBLE: usize = 3;
 
 /// Something to do when an object becomes unreachable.
 struct Special {
@@ -714,7 +717,7 @@ unsafe fn free_special(link: *mut u32) {
 #[no_mangle]
 pub unsafe extern "C" fn rt_special_add(p: usize, kind: usize, payload: *mut u8) -> bool {
     sched::lock();
-    let unique = kind == FINALIZER || kind == WEAK;
+    let unique = matches!(kind, FINALIZER | WEAK | BUBBLE);
     let ok = !unique || *find_special(p, kind, null_mut()) == 0;
     if ok {
         let i = if FREE_SPECIAL != 0 {
@@ -807,6 +810,11 @@ impl Heap {
             if !self.marked(s.ptr) {
                 *s.payload.cast::<usize>() = 0;
                 free_special(find_special(s.ptr, WEAK, s.payload));
+            }
+        }
+        for s in list.iter().filter(|s| s.ptr != 0 && s.kind == BUBBLE) {
+            if !self.marked(s.ptr) {
+                free_special(find_special(s.ptr, BUBBLE, s.payload));
             }
         }
         for kind in [FINALIZER, FINALIZER + 1] {

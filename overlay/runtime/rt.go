@@ -136,6 +136,11 @@ func rt_semacquire(addr *uint32, lifo bool)
 //go:linkname rt_semacquire_external rt_semacquire_external
 func rt_semacquire_external(addr *uint32)
 
+// rt_semacquire_idle is for semaphores that only the current bubble uses.
+//
+//go:linkname rt_semacquire_idle rt_semacquire_idle
+func rt_semacquire_idle(addr *uint32)
+
 //go:linkname rt_semrelease rt_semrelease
 func rt_semrelease(addr *uint32)
 
@@ -181,6 +186,9 @@ func rt_timer_set(t *timer, when, period int64) bool
 
 //go:linkname rt_timer_modify rt_timer_modify
 func rt_timer_modify(t *timer, when, period int64, seq uintptr)
+
+//go:linkname rt_timer_due rt_timer_due
+func rt_timer_due(t *timer, seq *uintptr, delta *int64) bool
 
 //go:linkname rt_timer_next rt_timer_next
 func rt_timer_next(seq *uintptr, delta *int64) *timer

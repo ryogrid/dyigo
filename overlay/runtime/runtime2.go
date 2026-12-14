@@ -132,6 +132,7 @@ func getg() *g {
 	gp.m = &gp.self
 	gp.goid = rt_goid()
 	gp.stack.lo, gp.stack.hi = rt_stack()
+	gp.bubble = rt_bubble()
 	rt_setg(unsafe.Pointer(gp))
 	mrandinit(gp.m)
 	return gp

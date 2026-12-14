@@ -1,6 +1,6 @@
 //! Semaphores and notification lists of package sync. Oracle: runtime/sema.go.
 
-use crate::sched::{getg, lock, park, ready, unlock, G};
+use crate::sched::{getg, lock, park, park_idle, ready, unlock, G};
 use std::ptr::{addr_of_mut, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering::*};
 
@@ -25,6 +25,14 @@ fn try_acquire(a: &AtomicU32) -> bool {
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool) {
+    semacquire(addr, lifo, park)
+}
+/// For semaphores that only the current bubble uses.
+#[no_mangle]
+pub unsafe extern "C" fn rt_semacquire_idle(addr: *const AtomicU32) {
+    semacquire(addr, false, park_idle)
+}
+unsafe fn semacquire(addr: *const AtomicU32, lifo: bool, park: unsafe fn()) {
     lock();
     // Releases look for waiters under the lock, after adding to the semaphore.
     if try_acquire(&*addr) {
@@ -94,7 +102,15 @@ pub unsafe extern "C" fn rt_notify_wait(l: *mut NotifyList, ticket: u32) {
         (*l.tail).next = w;
     }
     l.tail = w;
-    park();
+    park_idle();
+}
+/// Wakes a goroutine of a notification list.
+unsafe fn notify(g: *mut G) {
+    if !(*g).bubble.is_null() && (*g).bubble != (*getg()).bubble {
+        crate::write_stderr(format!("semaphore wake of synctest goroutine {} from outside bubble\n", (*g).id).as_bytes());
+        crate::fatal("semaphore wake of synctest goroutine from outside bubble");
+    }
+    ready(g);
 }
 
 #[no_mangle]
@@ -106,7 +122,7 @@ pub unsafe extern "C" fn rt_notify_all(l: *mut NotifyList) {
     (*l).notify.store((*l).wait.load(SeqCst), SeqCst);
     while !w.is_null() {
         let next = (*w).next; // `w` is gone as soon as its goroutine runs
-        ready((*w).g);
+        notify((*w).g);
         w = next;
     }
     unlock();
@@ -131,7 +147,7 @@ pub unsafe extern "C" fn rt_notify_one(l: *mut NotifyList) {
             if next.is_null() {
                 l.tail = prev;
             }
-            ready((*w).g);
+            notify((*w).g);
         }
     }
     unlock();

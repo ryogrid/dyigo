@@ -1,5 +1,6 @@
 //! Goroutines as kernel threads, the runtime lock, parking, and stopping the world.
 
+use crate::bubble::{self, Bubble};
 use crate::panic::{DeferFrame, Panic};
 use crate::types::Pair;
 use crate::Code;
@@ -46,6 +47,10 @@ pub struct G {
     /// Handshake of `recover`, see panic.rs.
     pub armed: bool,
     pub callee: *const u8,
+    /// The bubble of testing/synctest that it belongs to, or null.
+    pub bubble: *mut Bubble,
+    /// Parked so that only goroutines of the bubble can wake it.
+    idle: bool,
     /// In `uninterrupted`, and whether it was to stop meanwhile. Shared with the signal handler.
     busy: Cell<bool>,
     stop: Cell<bool>,
@@ -143,7 +148,7 @@ pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *m
     let g = Box::into_raw(Box::new(G {
         id: NEXT_ID, next: ALL, prev: null_mut(), status: if parked { Status::Parked } else { Status::Starting }, sp: 0, stack_hi: 0,
         stack_lo: 0, context: null_mut(), thread: 0, start, wake: AtomicU32::new(!parked as u32), go: null_mut(), system, pin: 0, pins: 0,
-        printing: 0, deadline: 0, frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
+        printing: 0, deadline: 0, frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), bubble: null_mut(), idle: false, busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
     }));
     NEXT_ID += 1;
     if !ALL.is_null() {
@@ -153,6 +158,11 @@ pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *m
     THREADS += 1;
     USER += !system as usize;
     RUNNING += !parked as usize;
+    if !system && !getg().is_null() && !(*getg()).bubble.is_null() {
+        (*g).bubble = (*getg()).bubble;
+        (*g).idle = parked;
+        bubble::count((*g).bubble, 1, !parked as i64);
+    }
     let mut attr = std::mem::zeroed();
     libc::pthread_attr_init(&mut attr);
     libc::pthread_attr_setstacksize(&mut attr, STACK_SIZE);
@@ -219,6 +229,9 @@ pub unsafe fn finish() -> ! {
     }
     (*g).cache.flush();
     RUNNING -= 1;
+    if !(*g).bubble.is_null() {
+        bubble::ended(g);
+    }
     THREADS -= 1;
     USER -= !(*g).system as usize;
     check_deadlock();
@@ -312,6 +325,12 @@ pub unsafe extern "C" fn rt_threads() -> usize {
 pub unsafe fn park() {
     park_until(i64::MAX)
 }
+/// The same if only goroutines of the same bubble can end the wait ("durably blocked",
+/// isIdleInSynctest).
+pub unsafe fn park_idle() {
+    (*getg()).idle = !(*getg()).bubble.is_null();
+    park()
+}
 /// The same until a time of CLOCK_MONOTONIC at most.
 pub unsafe fn park_until(deadline: i64) {
     let g = getg();
@@ -328,6 +347,9 @@ unsafe extern "C" fn park_at(sp: usize) {
         (*g).cache.flush();
     }
     RUNNING -= 1;
+    if (*g).idle {
+        bubble::count((*g).bubble, 0, -1);
+    }
     check_deadlock();
     unlock();
     while (*g).wake.load(Acquire) == 0 {
@@ -372,6 +394,9 @@ pub unsafe extern "C" fn rt_background() {
 /// Makes a parked goroutine runnable. Called with the lock held, so it cannot
 /// happen during a collection.
 pub unsafe fn ready(g: *mut G) {
+    if std::mem::take(&mut (*g).idle) {
+        bubble::count((*g).bubble, 0, 1);
+    }
     (*g).status = Status::Running;
     (*g).sp = 0;
     RUNNING += 1;
@@ -619,7 +644,7 @@ pub unsafe extern "C" fn rt_coro_switch(c: *mut Coro) -> bool {
     }
     (*c).g = getg();
     ready(next);
-    park();
+    park_idle();
     true
 }
 /// The last switch of a coroutine, which then ends.
