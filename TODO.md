@@ -8,15 +8,14 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2408 | 16 | 10 | 300 |
-| of these `run` (1053) | 1016 | 16 | 1 | 20 |
+| `test/**` all recipes (2734) | 2416 | 8 | 10 | 300 |
+| of these `run` (1053) | 1024 | 8 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
 With other work on the machine, `stack.go` can time out. `chan/goroutines.go` needs 10000 threads.
-All passing `run` tests also pass with a collection at every allocation, except
-16 that take too long. `net/http` and everything it imports type checks without errors.
+
 
 ### Tests of the standard library
 
@@ -101,12 +100,11 @@ Left over, without a failing test:
 
 ## M3 Standard library
 
-- [ ] Linkname manifest generator; use of the loader's overlay
+- [x] Overlay for the standard library; functions without implementation are build
+      errors (instead of the planned manifest of linknames)
 - [x] Generated files `internal/buildcfg/zbootstrap.go` and
       `internal/runtime/sys/zversion.go`, in the overlay
 - [x] Type descriptors with the layouts of `internal/abi`
-- [ ] Linkname manifest generator; use of the loader's overlay; generated files
-      `internal/buildcfg/zbootstrap.go` and `runtime/internal/sys/zversion.go`
 - [x] Split the module so that packages are compiled in parallel
 - [x] Intrinsics: atomics, `math/bits`
 - [x] `internal/runtime/maps` replaces the prototype map
@@ -117,11 +115,13 @@ Left over, without a failing test:
 - [x] Coroutines for `iter.Pull`
 - [x] `syscall`, `time`, `os`, `fmt`
 - [x] `testing` with a reduced `testdeps`; run the library's own tests
-- [ ] Export data and object cache
+- [x] Object cache, by the content of each module
 - [x] Minimal cgo, reusing `cmd/cgo`: calls in both directions, threads created by C, pointer
       checks (see [design/05](design/05-cgo-abi.md) for what M7 adds)
 
 ## M4 Quality of code
+
+Runs in parallel with M5.
 
 - [ ] Port escape analysis
 - [ ] Benchmarks against gc; bounds check elimination
@@ -154,6 +154,8 @@ many goroutines on few threads, switched in user space. Runs in parallel with M4
 
 ## M7 cgo and tools
 
+- [ ] Export data, so that packages can be checked and lowered separately (needed by
+      the `compile` tool protocol)
 - [ ] Complete cgo contract: `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
 - [ ] cgo in the standard library (`net`, `os/user`), SWIG
 - [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`

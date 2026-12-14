@@ -27,13 +27,13 @@ for `crypto/*` and `math/big`. Other packages select by `GOARCH` only, so the
 overlay supplies their generic variants. Performance-critical ones can be given
 Rust or LLVM implementations later, one at a time.
 
-## The linkname manifest
+## Functions without body
 
-The stdlib reaches the runtime through `//go:linkname` and functions without a
-body. A script extracts every such symbol reachable from each package into
-`overlay/linknames.txt` with its state (`done`, `stub`, `missing`). A missing
-symbol is a build error naming the symbol. A stub aborts with a clear message;
-it never returns a made-up value.
+The library reaches the runtime through `//go:linkname` and functions without a
+body. `crates/lower/src/link.rs` resolves them against the Go definitions of the
+whole program, the intrinsics of `crates/emit` and the `rt_*` functions of
+`crates/rt`. A reachable function without implementation is a build error that names
+it, so no list has to be maintained.
 
 ## Order
 

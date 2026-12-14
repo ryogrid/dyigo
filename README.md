@@ -5,13 +5,14 @@ a Rust port of the Go runtime. It is derived from the official Go distribution,
 which is included as the submodule `reference/go` and serves as the reference
 for all behaviour. The only target is x86-64 Linux.
 
-**Status: the language is complete, the library is not.** Everything in the Go 1.27
-language compiles, including generics, generic methods and range-over-func, and
-programs may consist of several packages. Importing the standard library is not
-possible yet except for `unsafe`; `dyigo check` does type check such programs. The
-runtime is a prototype: one kernel thread per goroutine and a simple
-stop-the-world collector. Progress is in [TODO.md](TODO.md), the design in
-[design/](design/README.md).
+**Status: programs using the standard library work; the runtime is still a
+prototype.** The complete Go 1.27 language compiles, and the official standard
+library is compiled from its sources: `fmt`, `os`, `reflect`, `encoding/json`, `net` and
+others pass nearly all of their own tests. cgo works in both directions. Still
+missing are escape analysis (so programs allocate more than with gc, and are
+slower) and the real runtime: at present each goroutine is a kernel thread, and
+collections stop the world. Numbers and plans are in [TODO.md](TODO.md), the
+design is in [design/](design/README.md).
 
 ## Building
 
@@ -32,11 +33,11 @@ Programs may contain `import "C"`. That needs the tool `cgo` of go1.27.4, which
 
     cargo build && cargo test --workspace
     target/debug/dyigo-testdir --ratchet tests/expected-pass.txt
-
     target/debug/dyigo-testdir --typesdata
+    target/debug/dyigo test -short strings fmt encoding/json
 
-The last two commands run the official tests in `reference/go/test` and the test data
-of the official type checker.
+The last three commands run the official tests in `reference/go/test`, the test data of
+the official type checker, and the tests of library packages.
 `tools/build-oracle.sh` builds the official toolchain for comparisons, and
 `tools/record-diff.sh` uses it to record the expected results of `tests/diff`.
 

@@ -54,4 +54,4 @@ its memory model, 64-bit words and Linux system calls need no abstraction layer.
 | R9 | Asynchronous preemption is unsafe in LLVM code (write barrier sequences, red zone, TLS addresses) | Lost objects, corruption | Cooperative polls at function entry and loop back-edges; signals only request a poll |
 | R10 | LLVM caches thread-local addresses across calls that switch threads | A goroutine uses another M's state | `g` is obtained only through opaque assembly; a disassembly test guards it |
 | R11 | Address space: reserved stacks limit the number of goroutines | Fewer goroutines or shallower recursion than gc | Reservation size shrinks as the number of goroutines grows (04) |
-| R8 | The stdlib reaches into `runtime` through hundreds of linknames | Long tail in M3 | The list is extracted mechanically and kept as a checked manifest (06) |
+| R8 | The stdlib reaches into `runtime` through hundreds of linknames | Long tail in M3 | A missing function is a build error that names it (06) |
