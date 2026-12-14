@@ -82,6 +82,18 @@ unsafe fn each(module: Ref, mut f: impl FnMut(Ref)) {
     }
 }
 
+/// Removes the calls that keep variables in one piece, see `keep_whole` in crates/emit/src/lib.rs.
+pub unsafe fn remove_marks(module: Ref) {
+    let mark = LLVMGetNamedFunction(module, c"dyigo.whole".as_ptr());
+    if !mark.is_null() {
+        each(module, |i| {
+            if !LLVMIsACallInst(i).is_null() && LLVMGetCalledValue(i) == mark {
+                LLVMInstructionEraseFromParent(i);
+            }
+        });
+    }
+}
+
 pub unsafe fn change(ctx: Ref, module: Ref) {
     let b = LLVMCreateBuilderInContext(ctx);
     each(module, |i| split(ctx, b, i));

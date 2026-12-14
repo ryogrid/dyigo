@@ -136,7 +136,7 @@ pub(crate) fn intrinsics(level: u8) -> HashMap<String, String> {
         let end = part.find("\n}").expect("unterminated intrinsic") + 2;
         let mut refs = BTreeSet::new();
         references(&part[..part.find('(').unwrap()], &mut refs);
-        map.insert(refs.into_iter().next().unwrap(), format!("define internal {} {}", crate::runtime::CC, part[..end].replacen(" {", " alwaysinline nounwind {", 1)));
+        map.insert(refs.into_iter().next().unwrap(), format!("define internal {} {}", crate::runtime::CC, part[..end].replacen(" {", " alwaysinline nounwind \"gc-leaf-function\" {", 1)));
     }
     map
 }
@@ -444,8 +444,9 @@ impl Modules {
             if own.contains(&s) || !done.insert(s.clone()) {
                 continue;
             }
-            // Functions of the runtime library do not look at the stack guard.
-            let leaf = if s.starts_with("rt_") { " \"gc-leaf-function\"" } else { "" };
+            // Functions of the runtime library do not look at the stack guard, whatever their names are: those of
+            // sync/atomic are in it, too.
+            let leaf = if s.starts_with("rt_") || self.externals.contains_key(&s) { " \"gc-leaf-function\"" } else { "" };
             if let Some(d) = self.defs.get(&s) {
                 ir += &d.decl;
             } else if let Some(d) = self.intrinsics.get(&s) {

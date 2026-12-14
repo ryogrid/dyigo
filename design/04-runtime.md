@@ -71,7 +71,8 @@ registers, including wide vectors if the program uses them, so that loops keep
 their values there. `matmul` does not get slower.
 
 Functions without calls of others that check have no check themselves (03, `Emit::drop_checks`). What they can need
-fits below the guard.
+fits below the guard. They are marked `gc-leaf-function`, and so are calls of functions not known, through func values
+and interfaces: for the pass these do not count as calls that check, so a loop with no others gets a poll.
 
 Consequences:
 

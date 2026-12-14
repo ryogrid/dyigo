@@ -259,22 +259,27 @@ In goopg, 5290 calls of interface methods have the following numbers of possible
 three 201, four 1426, more the rest. The hot ones are calls of `executor.Operator.Next` with 78 targets, so only the profile
 helps there. Of 6161 calls of func values, 2746 have one possible target, 601 two.
 
-**With M6** (commit 6ed07b2, SF=1, GOGC=100, no profile):
+**With M6** (SF=1, 22 queries, default workers, no profile, quiet machine, commit 6ed07b2, before the changes for huge functions below):
 
-| | gc | M6 without O1 | M6 with O1 |
-|---|---|---|---|
-| Instructions, 8 queries (1, 3, 6, 9, 12, 13, 18, 21), no parallel workers, geometric mean | 1.00 (its copy 1.00) | 0.91 | **0.70** |
-| Elapsed time, 22 queries, default workers, one round of two runs each | 1.00 | | 0.85 |
-| CPU time of the server in that round, with a warm-up | 265 s | | 191 s |
-| Peak memory in that round | 5.7 GB | | 5.8 GB |
+| | gc | its copy | gc, `GOAMD64=v3` | dyigo |
+|---|---|---|---|---|
+| TPC-H, `GOGC=100`, 4 rounds, elapsed, geometric mean | 1.00 | 1.00 | 1.01 | **0.87** |
+| CPU time of the server per round | 258 s | 259 s | 268 s | 191 s |
+| TPC-H, `GOGC=off`, 3 rounds, elapsed, geometric mean | 1.00 | 1.01 | | **0.85** |
+| `pgbench -S`, 100 clients, CPU time per transaction | 306.6 us | 306.7 | 310.7 | 313.1 |
+| Instructions, 8 queries, no parallel workers | 1.00 | 1.00 | | 0.70 |
 
-The elapsed times are from a machine with other work, where gc against its own copy was off by up to 0.22 on the same evening: they are
-no proof yet. The instructions are reliable.
+**Huge functions.** Functions with more than 2 MiB of IR were not optimised at all, among them `Parse` of goopg's SQL parser (yacc) and
+`evalFuncCall`. Now only those without loops are left out, which are tables. With that alone `Parse` became
+slower: LLVM split its variables of 1584 bytes into some 200 values, which moved between stack slots in each round of the loop. Variables
+of more than 256 bytes are kept whole now (`keep_whole`). Parsing the query of `pgbench -S`: 22.1 us split, 5.8 us
+whole, gc 5.9. `pgbench -S`: 305 us per transaction, gc 316, the state before 328 (4 rounds, in part with other work on
+the machine). Building goopg takes 104 s instead of 173 s. The time of TPC-H is still to be measured for this state.
 
 **Not measured:**
 
-- Elapsed time on a machine without other work; `GOGC=off`; `pgbench -S` (`target/tpch/sel.sh`)
-- gc with `GOAMD64=v3` and profiles together with M6
+- TPC-H with variables kept whole, on a quiet machine
+- Profiles together with M6, for gc and dyigo
 - `GOAMD64=v1` to `v4` against `zen3` on goopg
 - The tables under "Speed" above, which are from M4
 
@@ -290,17 +295,25 @@ modules, those with loops are not inlined elsewhere, and interface calls in it s
 **Known failures:** `fixedbugs/issue32477.go` (conservative stacks). `rangegen.go` compiles in 35 s (17 s before O1), so the limit of
 `dyigo-testdir` is 180 s now, for CI.
 
-**Checks:**
+**Checks** on the commit that adds this text, unless another one is given:
 
-| Check | On | Result |
-|---|---|---|
-| `test/` | 396598d | 2423 pass, 1 fails, ratchet holds |
-| `cargo test --workspace` | 6ed07b2 | passes |
-| `tests/diff/bigresults.go` under stress (crash fixed in 3eb0daf) | 396598d | 24,804 runs, no crash |
-| 348 `run` tests, a collection at every allocation, `gccheckmark`, `clobberfree` | 6ed07b2 | same output as without |
-| `tools/check-barriers.py`, with and without optimisation | 396598d | no barriers where none may be |
-| goopg, TPC-H, 22 queries | 396598d | same results as gc |
-| Library ratchet, types2 data, barrier matrix `tests/gc/run.sh`, cgo tests, stress of the scheduler | | **not run since the merge with M6** |
+| Check | Result |
+|---|---|
+| `test/` | 1 fails (above), ratchet holds |
+| `cargo test --workspace` | passes |
+| Standard library, all packages of `tests/expected-std.txt`, with cgo and `runtime` | ratchet holds; `TestDisableSSE3` of internal/cpu skips itself |
+| Data of types2 | no unexpected failures |
+| `tests/gc/run.sh`, 20 modes | all ok |
+| `tools/check-barriers.py`, with and without optimisation | no barriers where none may be |
+| `tests/diff/bigresults.go` under stress | 24,804 runs, no crash (396598d) |
+| 348 `run` tests, a collection at every allocation, `gccheckmark`, `clobberfree` | same output as without (6ed07b2) |
+| goopg, TPC-H, 22 queries | same results as gc (396598d) |
+| Stress of the scheduler | **not run since the merge with M6** |
+
+These checks found errors that O1 had brought, now fixed: loops that call only functions without a check of the stack, through func values,
+in `sync/atomic` or in crates/rt, had no poll, so the world could not stop (`tests/diff/preempt.go`); calls in functions inlined into
+the wrapper of a `go` statement were never inlined; finalizers with results in registers got wrong arguments
+(`tests/diff/finalizers.go`); a stale pointer in rax kept objects alive in `runtime.GC` (package weak).
 
 **Tried without gain:** a higher budget only for calls in loops (0.831 against 0.810 for 200 everywhere); a budget of 500 for
 inlining (969 s of processor time, 8 GB; not measured); `allockind` for the allocator, which crashes InstCombine of LLVM 18; type-based aliasing and

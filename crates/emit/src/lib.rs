@@ -48,6 +48,8 @@ struct FuncState {
     tmp: u32,
     block: String,
     terminated: bool,
+    /// Whether there are loops other than those by goto.
+    loops: bool,
     vars: HashMap<VarId, Loc>,
     /// Addresses in the frame of the function, besides those of allocas.
     in_frame: HashSet<String>,
@@ -130,6 +132,9 @@ pub struct Emit {
     calls: HashMap<String, (HashSet<String>, u64)>,
 }
 
+/// Variables of more bytes are not split, see `keep_whole`.
+const WHOLE: u64 = 256;
+
 /// The default level, see crates/rt/src/level.rs.
 const ZEN3: u8 = 35;
 
@@ -181,7 +186,7 @@ impl Emit {
         }
         self.p.globals = globals;
         let funcs = std::mem::take(&mut self.p.funcs);
-        self.no_calls = funcs.iter().map(|f| !f.external && calls_nothing(&f.body)).collect();
+        self.no_calls = funcs.iter().map(|f| if f.external { self.intrinsics.contains_key(&f.symbol) } else { calls_nothing(&f.body) }).collect();
         self.results = funcs.iter().map(|f| f.results.iter().map(|v| self.p.vars[*v as usize].ty).collect()).collect();
         // Symbols and captures are needed while bodies are emitted.
         self.p.funcs = funcs
@@ -393,16 +398,17 @@ impl Emit {
         self.calls.insert(units::key(&symbol), (s.calls, s.frame_size));
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
         let out = self.out_params(&results, |i| format!(" %r{i}"));
-        // The optimiser takes more than linear time on huge functions, which are
-        // initialisers of tables in practice. About half of the text are positions.
-        let huge = s.body.len() > 2 << 20;
+        // The optimiser takes more than linear time on huge functions. Those without loops are initialisers
+        // of tables in practice and run once. Others are parsers and interpreters, where it matters.
+        // About half of the text are positions.
+        let huge = s.body.len() > 2 << 20 && !s.loops;
         // The frame of a function that enters a system call is looked at during that.
         // Others want to know their caller.
         let noinline = f.noinline || ["runtime.entersyscall", "internal/runtime/sys.GetCaller"].iter().any(|n| s.body.contains(&format!("@\"{n}")));
         let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
-        // Tracebacks leave wrappers out, so they need no frame while the method runs.
+        // Tracebacks leave wrappers out, so they need no frame while the method runs, unless another function is in it.
         let mut attributes = self.attrs();
-        if f.wrapper {
+        if f.wrapper && s.inlines.is_empty() {
             attributes = attributes.replace(" \"disable-tail-calls\"=\"true\"", "");
         }
         if f.nosplit {
@@ -595,6 +601,7 @@ impl Emit {
             let (ll, (size, a)) = (self.llty(x.ty), self.p.types.size_align(x.ty));
             self.f.frame_size += size;
             let ptr = self.alloca_ll(&ll, a);
+            self.keep_whole(&ptr, size);
             if !x.by_ref() {
                 self.f.private.insert(ptr.clone());
             }
@@ -646,8 +653,13 @@ impl Emit {
         }
         // The frames of the callees have slots that are never set, in which earlier calls left pointers.
         self.emit("call preserve_allcc void @rt_clear_stack()");
-        let regs = ["ebx", "r12d", "r13d", "r14d", "r15d"].map(|r| format!("xorl %{r}, %{r}")).join("; ");
-        self.emit(&format!("call void asm sideeffect \"{regs}\", \"~{{rbx}},~{{r12}},~{{r13}},~{{r14}},~{{r15}},~{{dirflag}},~{{fpsr}},~{{flags}}\"()"));
+        // Functions push rax just to align the stack. Other scratch registers must not be listed: what they
+        // hold would be moved to the stack here.
+        let regs = ["ax", "bx"].map(|r| (format!("e{r}"), format!("r{r}"))).into_iter();
+        let regs: Vec<_> = regs.chain((12..16).map(|n| (format!("r{n}d"), format!("r{n}")))).collect();
+        let clear: Vec<_> = regs.iter().map(|(r, _)| format!("xorl %{r}, %{r}")).collect();
+        let clobbers: String = regs.iter().map(|(_, r)| format!("~{{{r}}},")).collect();
+        self.emit(&format!("call void asm sideeffect \"{}\", \"{clobbers}~{{dirflag}},~{{fpsr}},~{{flags}}\"()", clear.join("; ")));
     }
     /// Assigns the result of a statement to a temporary.
     fn set_dst(&mut self, v: Option<VarId>, val: &str) {
@@ -748,10 +760,14 @@ impl Emit {
     /// The text of an instruction, with the current position.
     fn line(&mut self, s: &str) -> String {
         // A call of a Go function.
-        let mut go_call = None;
+        let (mut go_call, mut unknown) = (None, "");
         if let Some(((dst, callee), args)) = s.split_once("(ptr nest ").and_then(|(head, args)| Some((head.split_once("call ")?, args))) {
             let args = args.strip_prefix("null").map_or(args.to_string(), |a| format!("poison{a}"));
             let target = callee.rsplit_once(" @").map_or(String::new(), |c| units::key(c.1));
+            if target.is_empty() {
+                // It may be without a check of the stack, see `drop_checks`, so loops need a poll besides such calls.
+                unknown = " \"gc-leaf-function\"";
+            }
             if !self.f.calls.contains(&target) {
                 self.f.calls.insert(target);
             }
@@ -765,7 +781,7 @@ impl Emit {
         if self.f.locations.last() != Some(&here) {
             self.f.locations.push(here);
         }
-        format!("  {s}{}, !dbg {}\n", if call { " nomerge" } else { "" }, units::location(self.f.locations.len() - 1))
+        format!("  {s}{unknown}{}, !dbg {}\n", if call { " nomerge" } else { "" }, units::location(self.f.locations.len() - 1))
     }
     fn val(&mut self, s: &str) -> String {
         self.f.tmp += 1;
@@ -853,6 +869,15 @@ impl Emit {
         writeln!(self.f.allocas, "  {t} = alloca {ll}, align {}", align.max(1)).unwrap();
         t
     }
+    /// Keeps LLVM from splitting a large variable into its words. They would become hundreds of values, which
+    /// are all moved between their places on the stack wherever control flow joins, as in the loops of
+    /// parsers made by yacc. The oracle does not do that for more than 4 words (CanSSA in ssagen/ssa.go).
+    /// dyigo_llvm removes the calls.
+    fn keep_whole(&mut self, p: &str, size: u64) {
+        if size > WHOLE {
+            writeln!(self.f.allocas, "  call void @dyigo.whole(ptr {p})").unwrap();
+        }
+    }
     /// Memory for a temporary value of type `t`.
     fn alloca(&mut self, t: Ty) -> String {
         if self.huge(t) {
@@ -861,6 +886,7 @@ impl Emit {
         let (ll, (size, a)) = (self.llty(t), self.p.types.size_align(t));
         self.f.frame_size += size;
         let p = self.alloca_ll(&ll, a);
+        self.keep_whole(&p, size);
         self.f.private.insert(p.clone());
         if self.f.dead.is_some() && self.p.types.has_pointers(t) {
             self.f.temps.push((p.clone(), size));

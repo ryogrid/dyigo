@@ -206,6 +206,7 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
             LLVMDisposeErrorMessage(m);
             return Err(s);
         }
+        late::remove_marks(module.get());
         if opt != OptLevel::None {
             keep::drop_frame_barriers(module.get());
             late::change(ctx.get(), module.get());

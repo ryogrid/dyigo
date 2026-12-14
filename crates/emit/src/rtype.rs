@@ -262,7 +262,8 @@ impl Emit {
             Kind::Func(s) => {
                 field!("i16", s.params.len());
                 field!("i16", s.results.len() as i64 - if s.variadic { 1 << 15 } else { 0 });
-                field!("i32", 0);
+                // Padding in the oracle. For finalizers, see overlay/runtime/mfinal_dyigo.go.
+                field!("i32", self.outs(&s.results).into_iter().filter(|o| *o).count());
                 in_out = s.params.iter().chain(&s.results).copied().collect();
                 19
             }

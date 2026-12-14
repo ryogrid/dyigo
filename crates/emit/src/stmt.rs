@@ -124,8 +124,8 @@ impl Emit {
                 _ => None,
             });
         }
-        // Wrappers make tail calls. What is inlined into them must not, since tracebacks show it.
-        if self.f.wrapper && !matches!(callee, Callee::Static(f) if self.no_calls[*f as usize]) {
+        // Wrappers make tail calls. What LLVM inlines into them must not, since tracebacks show it.
+        if self.f.wrapper && self.f.inline == 0 && !matches!(callee, Callee::Static(f) if self.no_calls[*f as usize]) {
             list.push(") noinline".into());
         }
         let vals = self.call_values(&results, &code, &ctx, &list.concat(), &out);
@@ -270,6 +270,7 @@ impl Emit {
                 self.label(&end);
             }
             Stmt::Loop { label, body, post } => {
+                self.f.loops = true;
                 let top = format!("L{label}.top");
                 self.label(&top);
                 self.stmts(body);

@@ -14,7 +14,8 @@ import (
 
 // SetFinalizer sets the finalizer associated with obj to the provided
 // finalizer function. See the oracle's mfinal.go for the complete documentation. The
-// only change: finalizer.nret is 0 if the results fit in registers.
+// only change: finalizer.nret has no bytes of results that are in registers, and the number of parameters for
+// the addresses of the others in its low bits.
 func SetFinalizer(obj any, finalizer any) {
 	e := efaceOf(&obj)
 	etyp := e._type
@@ -115,8 +116,13 @@ okarg:
 		nret = alignUp(nret, uintptr(t.Align_)) + t.Size_
 	}
 	nret = alignUp(nret, goarch.PtrSize)
-	if !resultsInMemory(ft) {
+	// The compiler has put their number behind the fields of the type.
+	if outs := uintptr(*(*uint32)(add(unsafe.Pointer(ft), unsafe.Offsetof(ft.OutCount)+2))); outs == 0 {
 		nret = 0
+	} else if outs < 4 {
+		nret |= outs
+	} else {
+		throw("runtime.SetFinalizer: not implemented: so many large results of the finalizer")
 	}
 
 	// make sure we have a finalizer goroutine
@@ -131,44 +137,6 @@ okarg:
 			setFinalizerContext(e.data, ot.Elem, callerpc, (*funcval)(f.data).fn)
 		}
 	})
-}
-
-// resultsInMemory reports whether results need more registers than the calling
-// convention of generated code has for them.
-func resultsInMemory(ft *functype) bool {
-	ints, floats := 0, 0
-	var count func(t *_type)
-	count = func(t *_type) {
-		if t.Size_ > 1024 {
-			ints++ // the address, see by_address in crates/emit
-			return
-		}
-		switch t.Kind() {
-		case abi.Float32, abi.Float64:
-			floats++
-		case abi.Complex64, abi.Complex128:
-			floats += 2
-		case abi.String, abi.Interface:
-			ints += 2
-		case abi.Slice:
-			ints += 3
-		case abi.Array:
-			a := (*arraytype)(unsafe.Pointer(t))
-			for i := uintptr(0); i < a.Len && ints <= 3 && floats <= 4; i++ {
-				count(a.Elem)
-			}
-		case abi.Struct:
-			for _, f := range (*structtype)(unsafe.Pointer(t)).Fields {
-				count(f.Typ)
-			}
-		default:
-			ints++
-		}
-	}
-	for _, t := range ft.OutSlice() {
-		count(t)
-	}
-	return ints > 3 || floats > 4
 }
 
 // This is the goroutine that runs all of the finalizers.
@@ -221,21 +189,29 @@ func runFinalizers() {
 	}
 }
 
-// callFinalizer passes the address of the results as a hidden first parameter if they need memory.
+// callFinalizer passes addresses for results that are not in registers as hidden first parameters. Nobody
+// reads them, so all are the same.
 //
 //go:noinline
 func callFinalizer(f *finalizer) {
-	var ret unsafe.Pointer
-	if f.nret != 0 {
-		ret = mallocgc(f.nret, nil, true)
+	outs := f.nret % goarch.PtrSize
+	var r unsafe.Pointer
+	if outs != 0 {
+		r = mallocgc(f.nret-outs, nil, true)
 	}
+	type ptr = unsafe.Pointer
 	fn := unsafe.Pointer(&f.fn)
 	switch f.fint.Kind() {
 	case abi.Pointer:
-		if ret != nil {
-			(*(*func(_, _ unsafe.Pointer))(fn))(ret, f.arg)
-		} else {
-			(*(*func(unsafe.Pointer))(fn))(f.arg)
+		switch outs {
+		case 0:
+			(*(*func(ptr))(fn))(f.arg)
+		case 1:
+			(*(*func(_, _ ptr))(fn))(r, f.arg)
+		case 2:
+			(*(*func(_, _, _ ptr))(fn))(r, r, f.arg)
+		case 3:
+			(*(*func(_, _, _, _ ptr))(fn))(r, r, r, f.arg)
 		}
 	case abi.Interface:
 		e := eface{&f.ot.Type, f.arg}
@@ -244,10 +220,16 @@ func callFinalizer(f *finalizer) {
 			// The first word of a non-empty interface is the itab.
 			e._type = (*_type)(unsafe.Pointer(assertE2I(ityp, e._type)))
 		}
-		if ret != nil {
-			(*(*func(unsafe.Pointer, any))(fn))(ret, *(*any)(unsafe.Pointer(&e)))
-		} else {
-			(*(*func(any))(fn))(*(*any)(unsafe.Pointer(&e)))
+		a := *(*any)(unsafe.Pointer(&e))
+		switch outs {
+		case 0:
+			(*(*func(any))(fn))(a)
+		case 1:
+			(*(*func(_ ptr, _ any))(fn))(r, a)
+		case 2:
+			(*(*func(_, _ ptr, _ any))(fn))(r, r, a)
+		case 3:
+			(*(*func(_, _, _ ptr, _ any))(fn))(r, r, r, a)
 		}
 	default:
 		throw("bad type kind in finalizer")
