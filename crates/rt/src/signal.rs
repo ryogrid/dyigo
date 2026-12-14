@@ -228,6 +228,9 @@ extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_
     }
 }
 
+// An empty table, in case that the program has none.
+std::arch::global_asm!(".section go_faultmaps,\"a\",@progbits", ".byte 1, 0, 0, 0", ".long 0", ".text");
+
 // Continues on the stack of the faulting goroutine as if it had called
 // rtSigpanic at the faulting instruction.
 std::arch::global_asm!(
@@ -239,6 +242,37 @@ extern "C" {
 }
 extern "C" fn sigpanic(sig: u32, code: usize, addr: usize, pc: usize) -> ! {
     (crate::program().hooks.sigpanic)(sig, code, addr, pc)
+}
+
+extern "C" {
+    // Made by the linker from the sections that LLVM's pass ImplicitNullChecks emits.
+    static __start_go_faultmaps: u8;
+    static __stop_go_faultmaps: u8;
+}
+
+/// Where to go on if the instruction at `pc` found a nil pointer: the call of rt_panic_nil that the
+/// check would have led to. The format is that of llvm/CodeGen/FaultMaps.h.
+unsafe fn nil_handler(pc: usize) -> Option<usize> {
+    let (mut p, end) = (&raw const __start_go_faultmaps, &raw const __stop_go_faultmaps);
+    let word = |p: *const u8| p.cast::<u32>().read_unaligned();
+    while p < end {
+        // Of each object file: version, number of functions.
+        let n = word(p.add(4));
+        p = p.add(8);
+        for _ in 0..n {
+            // Address, number of instructions, and for each: kind, its offset and that of the handler.
+            let (start, n) = (p.cast::<usize>().read_unaligned(), word(p.add(8)) as usize);
+            p = p.add(16);
+            if pc >= start {
+                let found = (0..n).map(|i| p.add(12 * i)).find(|e| start + word(e.add(4)) as usize == pc);
+                if let Some(e) = found {
+                    return Some(start + word(e.add(8)) as usize);
+                }
+            }
+            p = p.add(12 * n);
+        }
+    }
+    None
 }
 
 extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
@@ -263,6 +297,10 @@ extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         let mut set = std::mem::zeroed();
         libc::sigemptyset(&mut set);
         (*uc.cast::<libc::ucontext_t>()).uc_sigmask = set;
+        if let Some(handler) = nil_handler(pc as usize) {
+            regs[libc::REG_RIP as usize] = handler as i64;
+            return;
+        }
         let sp = sp - 128 - 8; // below the red zone, with the return address
         *(sp as *mut i64) = pc;
         regs[libc::REG_RSP as usize] = sp as i64;

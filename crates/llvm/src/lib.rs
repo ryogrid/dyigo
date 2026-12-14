@@ -91,7 +91,7 @@ fn init(args: &[String]) {
         LLVMInitializeX86AsmPrinter();
         LLVMInitializeX86AsmParser();
         // place-safepoints is for loops only: functions begin with a check of the stack.
-        let args: Vec<_> = ["dyigo", "-spp-no-entry"].into_iter().chain(args.iter().map(|a| &**a)).map(|a| CString::new(a).unwrap()).collect();
+        let args: Vec<_> = ["dyigo", "-spp-no-entry", "-enable-implicit-null-checks"].into_iter().chain(args.iter().map(|a| &**a)).map(|a| CString::new(a).unwrap()).collect();
         let options: Vec<_> = args.iter().map(|a| a.as_ptr()).collect();
         LLVMParseCommandLineOptions(options.len() as c_int, options.as_ptr(), std::ptr::null());
     });
@@ -173,20 +173,24 @@ pub fn compile(name: &str, ir: &str, t: &Target, out: Option<&Path>, print: bool
             if LLVMTargetMachineEmitToFile(tm.get(), module.get(), file.as_ptr(), 1, &mut msg) != 0 {
                 return Err(take_message(msg));
             }
-            hide_split_stack(out).map_err(|e| e.to_string())?;
+            rename_sections(out).map_err(|e| e.to_string())?;
         }
         Ok(printed)
     }
 }
 
 /// Renames the section that tells linkers about the checks of the stack. They would change the checks
-/// in functions that call C code, which in our case has room enough below the guard.
-fn hide_split_stack(object: &Path) -> std::io::Result<()> {
-    const NAME: &[u8] = b".note.GNU-split-stack\0";
+/// in functions that call C code, which in our case has room enough below the guard. The one with the
+/// instructions that check for nil gets a name for which linkers define symbols.
+fn rename_sections(object: &Path) -> std::io::Result<()> {
+    const NAMES: [(&[u8], &[u8]); 2] = [(b".note.GNU-split-stack\0", b".note.xNU-split-stack\0"), (b".llvm_faultmaps\0", b"go_faultmaps\0")];
     let mut data = std::fs::read(object)?;
-    // Names of sections are near the end.
-    let Some(i) = data.windows(NAME.len()).rposition(|w| w == NAME) else { return Ok(()) };
-    data[i + 10] = b'x';
+    for (old, new) in NAMES {
+        // Names of sections are near the end. They can be the end of a longer one, ".rela...".
+        if let Some(i) = data.windows(old.len()).rposition(|w| w == old) {
+            data[i..i + new.len()].copy_from_slice(new);
+        }
+    }
     std::fs::write(object, data)
 }
 

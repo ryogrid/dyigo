@@ -601,7 +601,7 @@ fn link(o: &Options, modules: &[dyigo_emit::Module], builds: &[cgo::Build], out:
     let linker = if builds.is_empty() { vec!["cc".into()] } else { cgo::linker(builds.iter().any(|b| b.cxx()))? };
     let r = Command::new(&linker[0])
         .args(&linker[1..])
-        .args(["-fuse-ld=lld", "-no-pie", "-Wl,-z,now", "-Wl,--gc-sections", "-o"])
+        .args(["-fuse-ld=lld", "-no-pie", "-Wl,-z,now", "-Wl,--gc-sections", "-Wl,-z,nostart-stop-gc", "-o"])
         .arg(out)
         .args(&objs)
         .arg(&rt)

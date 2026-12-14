@@ -685,7 +685,13 @@ impl Emit {
         }
         let p = null(p);
         let c = self.val(&format!("icmp eq ptr {p}, null"));
-        self.check(&c, "@rt_panic_nil(ptr nest null)");
+        let (bad, ok) = (self.new_label("bad"), self.new_label("ok"));
+        // LLVM's pass ImplicitNullChecks may leave the check to the processor, see crates/rt/src/signal.rs.
+        self.term(&format!("br i1 {c}, label %{bad}, label %{ok}, !make.implicit !{{}}"));
+        self.label(&bad);
+        self.emit("call void @rt_panic_nil(ptr nest null)");
+        self.term("unreachable");
+        self.label(&ok);
     }
     /// Allocates a zeroed object of type `t` on the heap.
     fn new_object(&mut self, t: Ty) -> String {
