@@ -304,7 +304,8 @@ impl Emit {
         // initialisers of tables in practice. About half of the text are positions.
         let huge = s.body.len() > 2 << 20;
         // The frame of a function that enters a system call is looked at during that.
-        let noinline = f.noinline || s.body.contains("@\"runtime.entersyscall");
+        // Others want to know their caller.
+        let noinline = f.noinline || ["runtime.entersyscall", "internal/runtime/sys.GetCaller"].iter().any(|n| s.body.contains(&format!("@\"{n}")));
         let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
         let (attributes, gc) = if f.nosplit { (self.attrs().replace(" \"split-stack\"", ""), "") } else { (self.attrs(), GC) };
         // A section of its own lets the linker drop unused functions.

@@ -9,8 +9,9 @@ use std::sync::Mutex;
 
 pub(crate) struct Def {
     unit: String,
-    /// Taken when its module is made.
+    /// Taken when its module is made, unless others can import it.
     text: Mutex<String>,
+    importable: bool,
     /// What other modules declare.
     decl: String,
     scope: Option<Scope>,
@@ -55,6 +56,14 @@ pub(crate) struct Inline {
 /// Functions per module; larger packages are split by file, so that most of
 /// their modules are the same for programs that use different parts of them.
 const MAX_FUNCS: usize = 300;
+/// Functions of other modules up to this length of text, about 70 bytes for an instruction, are there
+/// for LLVM to inline them. The limit becomes smaller for those that only such functions call, as in
+/// LLVM's ThinLTO.
+const IMPORT: usize = 8 << 10;
+fn import_limit() -> usize {
+    static L: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *L.get_or_init(|| std::env::var("DYIGO_IMPORT").ok().and_then(|v| v.parse().ok()).unwrap_or(IMPORT))
+}
 const DATALAYOUT: &str = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
 /// Stands for the debug information of the function in its text.
@@ -130,7 +139,7 @@ impl Def {
     }
     /// A function without debug information.
     pub fn plain(unit: &str, text: &str, decl: &str) -> Def {
-        Def { unit: unit.into(), text: Mutex::new(text.into()), decl: decl.into(), scope: None }
+        Def { unit: unit.into(), text: Mutex::new(text.into()), importable: false, decl: decl.into(), scope: None }
     }
 }
 
@@ -141,12 +150,13 @@ impl Emit {
         self.defined.insert(sym.to_string());
         let text = format!("{sym} = hidden {kind}{body}\n");
         let decl = format!("{sym} = external hidden {kind}i8\n");
-        self.defs.insert(k, Def { unit: "data".into(), text: Mutex::new(text), decl, scope: None });
+        self.defs.insert(k, Def { unit: "data".into(), text: Mutex::new(text), importable: false, decl, scope: None });
     }
     pub(crate) fn define_func(&mut self, sym: &str, package: &str, text: String, decl: String, scope: Scope) {
         *self.unit_sizes.entry(package.to_string()).or_default() += 1;
         let unit = package.to_string();
-        self.defs.insert(key(sym), Def { unit, text: Mutex::new(text), decl, scope: Some(scope) });
+        let importable = text.len() <= import_limit() && !text[..text.find('\n').unwrap_or(0)].contains(" noinline");
+        self.defs.insert(key(sym), Def { unit, text: Mutex::new(text), importable, decl, scope: Some(scope) });
     }
 
     pub(crate) fn modules(self) -> Modules {
@@ -205,18 +215,48 @@ impl Modules {
     pub fn size(&self, i: usize) -> usize {
         self.units[i].size
     }
+    /// The functions that a module imports.
+    fn imports(&self, keys: &[String]) -> Vec<(&String, &Def)> {
+        let mut seen: BTreeSet<String> = keys.iter().cloned().collect();
+        let mut refs = BTreeSet::new();
+        let functions = keys.iter().map(|k| &self.defs[k]).filter(|d| d.scope.is_some());
+        functions.for_each(|d| references(&d.text.lock().unwrap(), &mut refs));
+        let (mut limit, mut out) = (import_limit(), vec![]);
+        while !refs.is_empty() {
+            let mut next = BTreeSet::new();
+            for k in refs {
+                let Some((k, d)) = self.defs.get_key_value(&k).filter(|d| d.1.importable) else { continue };
+                let text = d.text.lock().unwrap();
+                if text.len() <= limit && seen.insert(k.clone()) {
+                    references(&text, &mut next);
+                    out.push((k, d));
+                }
+            }
+            refs = next;
+            limit = limit * 7 / 10;
+        }
+        out
+    }
     /// The text of a module, which can be had only once.
     pub fn make(&self, i: usize) -> Module {
         let Unit { name, keys, .. } = &self.units[i];
-        let defs: Vec<(&String, &Def)> = keys.iter().map(|k| (k, &self.defs[k])).collect();
+        let imports = self.imports(keys);
+        let defs: Vec<(&String, &Def)> = keys.iter().map(|k| (k, &self.defs[k])).chain(imports).collect();
         let mut ir = format!("target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n");
         let mut work = BTreeSet::new();
         let mut meta = String::new();
         let mut files: HashMap<&str, usize> = HashMap::default();
         let mut inlined: HashMap<(&String, &String, usize), usize> = HashMap::default();
         let mut next = 10;
-        for (_, d) in &defs {
-            let text = std::mem::take(&mut *d.text.lock().unwrap());
+        for (i, (_, d)) in defs.iter().enumerate() {
+            let mut text = d.text.lock().unwrap();
+            let text = if i >= keys.len() {
+                text.replacen("define ", "define available_externally ", 1)
+            } else if d.importable {
+                text.clone()
+            } else {
+                std::mem::take(&mut *text)
+            };
             references(&text, &mut work);
             let Some(Scope { name: func, linkage_name, files: names, line, artificial, inlines, locations }) = &d.scope else {
                 ir += &text;
