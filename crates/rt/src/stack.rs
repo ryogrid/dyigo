@@ -109,7 +109,7 @@ pub unsafe extern "C" fn newstack(frame: usize, sp: usize) {
         set_guard((*gp).stackguard0);
         // Otherwise G::preempt stays set, and the one who has prevented it looks at that.
         if (*gp).preempt && proc::can_preempt(mp) {
-            rt_mcall_fn(proc::gopreempt_m);
+            rt_mcall_fn(if (*gp).preempt_stop { proc::preempt_park } else { proc::gopreempt_m });
         }
     }
     while sp - frame <= guard(gp) {
@@ -126,6 +126,9 @@ pub unsafe extern "C" fn newstack(frame: usize, sp: usize) {
             crate::fatal("stack overflow");
         }
         (*gp).stack_size = size.min(available);
+        (*mp_of(gp)).locks += 1;
+        proc::add_scannable((*mp_of(gp)).p, gp, (*gp).stack_size);
+        (*mp_of(gp)).locks -= 1;
     }
     if (*gp).stackguard0 != stackPreempt {
         (*gp).stackguard0 = guard(gp);

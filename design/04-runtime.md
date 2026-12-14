@@ -6,8 +6,8 @@ files of the oracle (listed in `overlay/MANIFEST`) and of `overlay/runtime`. All
 values and messages are made in Go. `rt` calls Go through a few hooks in the program
 descriptor (`crates/lower/src/link.rs`).
 
-There are two generations. The scheduler of the second one, a port of the oracle's, is
-in use (M5). The collector is still that of the first, the prototype; M6 replaces it.
+The scheduler is a port of the oracle's in Rust (M5). The allocator and the collector are the oracle's
+own files, compiled like the rest of `runtime` (M6).
 
 ## Scheduler
 
@@ -22,9 +22,10 @@ in use (M5). The collector is still that of the first, the prototype; M6 replace
 | `time.go`, `netpoll.go`, `synctest.go` | Official files; `overlay/runtime` replaces the links to the poller and to the heap | The same. Expired timers run on g0 with a P, as in the oracle |
 | `LockOSThread`, `GOMAXPROCS`, caches of sudogs, the start of the program | `overlay/runtime/proc.go` | Mostly copies of functions of the oracle |
 
-`g`, `m` and `p` are Rust structures. Their first parts are declared in Go as well
-(`overlay/runtime/runtime2_dyigo.go`), and the program compares the offsets when it starts.
-They are not in memory that the collector manages; it scans all of them as roots.
+`g`, `m`, `p` and `sched` are Rust structures. Their first parts are declared in Go as well
+(`overlay/runtime/runtime2_dyigo.go`), and the program compares the offsets when it starts. `p` and `sched` have room
+for fields that only Go code uses (`mcache`, `gcw`). They are not in memory that the collector manages; it scans them
+as roots. Rust code that stores a pointer to the heap in them calls `gc::shade`.
 
 Code that may run **without a P** (`netpoll`, `sysmon`, handing off a P) must not touch
 the heap, since a collection does not wait for it. This is the main reason for having it in Rust,
@@ -111,8 +112,7 @@ C functions run on g0, see 05.
 
 ### Not ported
 
-`forEachP` and the idle and fractional mark workers (M6), execution traces, CPU profiles, block and
-mutex profiles, `faketime`, lock ranking, `GODEBUG=asyncpreemptoff` (there is nothing to switch off).
+Execution traces, CPU profiles, contention of locks of the runtime in mutex profiles, `faketime`, lock ranking, `GODEBUG=asyncpreemptoff` (there is nothing to switch off).
 Goroutine profiles stop the world. **Risk R4 is open**: shared accesses of one word are still plain
 LLVM accesses.
 
@@ -150,19 +150,11 @@ it was found at:
 tables, as each stack grows down from the end of its own range. Smaller ranges would do, for shallower
 recursion.
 
-**For M6.** `gc::stop_the_world` and `proc::with_stopped_world` stop the world, `Heap::mark_roots` shows the
-enumeration of roots, `P::mcache` is the place of the `mcache`. Goroutines stop only at calls and polls, so a
-write barrier is never interrupted. To be added: `forEachP` with `runSafePointFn` (called in
-`find_runnable`, `handoffp`, `reentersyscall`), the places in `find_runnable` where the oracle looks for mark
-workers, suspending single goroutines (`suspendG`; the bit `Gscan` is in use for system calls only),
-and the world need not be stopped for `free_stacks`. Writes of pointers by `rt` (`strings.rs`, `gc.rs`,
-`panic.rs`) and the empty barriers in `overlay/runtime/runtime2_dyigo.go` need barriers.
-
 ## Runtime services
 
 - **Maps**: the oracle's `internal/runtime/maps`.
-- **Finalizers, cleanups, weak pointers**: a table of objects with such specials,
-  examined after marking. One system goroutine runs finalizers and cleanups.
+- **Finalizers, cleanups, weak pointers, memory profiles**: the oracle's files. Only the call of a finalizer differs,
+  as there is no `reflectcall`.
 - **Signals** have the default actions of the oracle's table. `AllThreadsSyscall` stops the world and
   interrupts each thread with SIGURG.
 - **Tracebacks** walk saved frame pointers (`symtab.rs`). For those of all goroutines the world is
@@ -171,53 +163,101 @@ and the world need not be stopped for `free_stacks`. Writes of pointers by `rt` 
 Signals, `GODEBUG`, crash output, `exit` codes (2 for a panic) and the exact text
 of runtime errors follow the oracle; tests compare them.
 
-## Collector, generation 1
+## Allocator and collector
 
-Stop-the-world mark and sweep. The heap uses size classes and is scanned
-conservatively except for objects allocated as pointer-free.
+### The decision: compile the official files
 
-- The goroutine whose allocation reaches the goal collects, on its g0. As in the oracle it must
-  hold no locks; others wait for the semaphore `gcsema` and then find that it is done.
-- Small objects are allocated without a lock: each P owns a span per size class. A
-  collection takes the spans away.
-- Free memory beyond what is used until the next collection is returned to the
-  system. `GOMEMLIMIT` lowers the goal, but there is no pacer.
-- Conservative scanning sees variables that are dead. Programs that call `runtime.GC`
-  often depend on the contrary, so functions from which it is reached by static calls
-  keep their variables in memory and clear the dead ones before the call
-  (`crates/emit/src/liveness.rs`). `runtime.GC` also waits until other goroutines that run or
-  could run have blocked, ended or computed for 100 us, but not for more than 50 ms. Temporaries that LLVM spills can still keep objects alive.
+`malloc.go`, `mheap.go`, `mgc.go`, `mgcmark_greenteagc.go`, `mgcpacer.go`, `mgcscavenge.go`, `mbitmap.go`, `mstats.go`, `mfinal.go`
+and the others, about 30 files, are in `overlay/MANIFEST` and compiled **unchanged**. A port to Rust was the alternative:
 
-### Roots
+| | Official files | Port to Rust |
+|---|---|---|
+| Logic | Identical by construction: size classes, pacer, Green Tea, all constants and messages | 15,000 lines to translate, each a chance for an error that shows as corruption much later |
+| New versions | Change with the oracle | Translated again |
+| What they need | Functions of the scheduler (below), types that are not in the heap, no allocation in closures for `systemstack`, no polls in loops of the runtime, typed allocation, masks for variables | The same roots and barriers, and a way to call it from generated code |
+| Speed | LLVM compiles the same source as gc; with the allocator and its callers in one module it is inlined better than by gc (see the measurements) | Similar; calls from Go could not be inlined |
+| Without a P | The code is written for that where it is needed (`//go:nowritebarrierrec`) | Safe by construction |
 
-A conservative scan is only sound if it covers everything. `proc.rs` provides the enumeration, which
-the collector of M6 will use, too:
+The argument of D2 against compiling package `runtime` was about stack maps and Plan 9 assembly. The allocator and
+the collector touch these only where stacks are scanned, and there `overlay/runtime/gc_dyigo.go` replaces one function.
 
-- the data segments of the program;
-- all Ps (timers, sudogs), Ms and Gs, as a whole;
-- the stack of each goroutine from `syscallsp` if that is set, else from `sched.sp`;
-- the list of finalizers to run and the payloads of specials.
+What connects the two sides is in `overlay/runtime/proc_gc_dyigo.go`: functions of `proc.rs` that the collector calls
+(`stopTheWorldWithSema`, `forEachP`, `ready`, `injectglist`), and those that `proc.rs` calls through `Hooks`
+(`findRunnableGCWorker`, idle workers, `mcache.prepareForSweep` in `acquirep`, waking of finalizers and of the scavenger).
+Variables that both use, such as `sched`, `allp`, `gomaxprocs` and `writeBarrier`, are defined in Rust; Go declares them with
+`//go:cgo_import_static`.
 
-Stacks of g0 are not scanned: a P does not stop in the middle of something that runs there. Go
-pointers must not be in Rust heap memory.
+The compiler knows about package `runtime` that
 
-## Collector, generation 2: the port (M6)
+- types that contain `sys.NotInHeap` are not in the heap, so pointers to them are no pointers (`Types::not_in_heap`);
+- loops are not polled, also in `internal/runtime/*`: as in the oracle, only function calls are places where the runtime is
+  preempted (`isAsyncSafePoint`);
+- internal functions do not check for nil pointers: a fault is as good;
+- the files of `units::MEMORY` form one module;
+- variables have masks with their pointers (`@go.roots`), of which the program makes `gcdatamask` when it starts;
+- `go` statements start system goroutines.
 
-A port of the concurrent tri-colour collector and its allocator: `mheap`,
-`mcentral`, `mcache`, size classes (`sizeclasses.go` is generated, we generate the
-Rust from it), spans and heap bitmaps, work buffers, the pacer, the background
-sweeper and scavenger, and the write barrier buffer. Go 1.27's default is the
-Green Tea mark algorithm (`mgcmark_greenteagc.go`); the classic marker is ported
-first because it is simpler, then Green Tea.
+### Allocation
 
-- **Write barrier**: the hybrid barrier. Generated code tests a global flag and
-  calls the slow path with the old and the new value. Preemption is cooperative, so
-  no goroutine stops between the test and the store. Single stores pass through
-  one function in codegen. The other paths need their own barriers:
-  `sync/atomic` pointer operations (`runtime/atomic_pointer.go`), bulk copies and
-  clears (`copy`, `append`, `typedmemmove`, channels, reflect), and heap writes made
-  by the Rust runtime.
-- **Heap pointers** are precise, from the `GCData` of type descriptors.
-- **Stacks** are conservative (D6), using the existing `scanConservative` logic.
-  Objects they reference need no pinning because nothing moves.
-- Finalizers, cleanups, weak pointers and `GOGC`/`GOMEMLIMIT` come with it.
+Generated code calls the same functions as that of gc: `newobject`, for sizes up to 80 bytes the functions of
+`malloc_generated.go`, and `makeslice`, `growslice`, `concatstring2`, `convT64` and so on. Types need no descriptor just
+because they are allocated: the allocator gets an `abi.Type` with nothing but size and pointers (`gc_type` in
+`crates/emit/src/barrier.rs`), which closures have, too.
+
+### Write barriers
+
+The hybrid barrier of the oracle. A store of pointers to memory that is not in the frame of the function tests
+`writeBarrier.enabled` first, by one comparison with memory and a branch as in gc, and remembers the new and the old
+pointers in the buffer of the P (`rt_gcwb1`, `rt_gcwb2`). Values with more than four pointers call `wbMove`. In a new object, the
+old value is known to be nil. Since goroutines are preempted at calls and polls only, which are inserted after the
+optimiser, the flag cannot change between the test and the store; the test is inline assembly, so that LLVM does
+not move it out of loops.
+
+`copy`, `append`, `clear`, channels, maps, reflect and atomic operations use the functions of `mbarrier.go` and `atomic_pointer.go`.
+`sendDirect` reads the old contents of the slot it writes on the stack of another goroutine, so such slots are cleared
+before (as by gc).
+
+### Deviations from the oracle
+
+| Deviation | Reason |
+|---|---|
+| Stacks are scanned conservatively, including slots that are dead or were never set (`scanstack`) | LLVM supplies no stack maps (D6). Objects can live longer than with gc, see above |
+| The structures of G, M and P are roots: those of P and M as the job that frees stacks in the oracle, that of G with its stack | They are Rust structures outside of the heap |
+| `suspendG` repeats its request every 100 us instead of sending a signal | Preemption is cooperative, and the guard of the thread can be overwritten in a race |
+| The size of stacks, which the pacer uses as a limit for the work to expect, is 2 KB for a goroutine, and the real size once it is larger than 64 KB | Stacks are reservations whose use is not known. The work that is done is counted exactly |
+| Stacks are not in spans. `StackInuse` is an estimate of 8 KB per stack; `startingStackSize` is constant | They are not allocated from the heap and do not move |
+| `runtime.GC` first waits until goroutines that run or could run have blocked, ended or computed for 100 us, at most 50 ms (`rt_settle`), and clears the stack below it | Conservative scans see what they have not yet overwritten |
+| `internal/runtime/gc/scan` uses the generic kernels, not those for AVX-512 | They are Plan 9 assembly. On processors without AVX-512 there is no difference |
+| Heap dumps show the stack of a goroutine as one frame | There are no stack maps |
+
+There are no deviations in sizes, limits, pacing, sweeping and scavenging.
+
+**Addresses behind objects.** An object lives as long as an address inside of it is in a register or on a stack. gc never makes
+addresses behind the end of an object; generated code does not either (an empty slice of the end keeps the base), but the
+code generator of LLVM can keep only the end of an array and count up to zero. So each loop in which the goroutine can
+stop uses the bases of all addresses that it computes, at the poll (`crates/llvm/src/keep.rs`). The prototype
+allocated one spare byte instead, which moved objects of 16 or 32 bytes to the next size class. A risk remains in code
+without loops, see R1.
+
+### Checks
+
+- `GODEBUG=gccheckmark=1` marks again with the world stopped at the end of each cycle, and reports objects that
+  are reachable but not marked: the tri-colour invariant. Objects that only a stack refers to are passed over (`scanMarked`), as
+  new frames contain old garbage.
+- `DYIGO_GCSTRESS=1` starts a collection at every allocation unless one is in progress. With `GODEBUG=gcstoptheworld=1` the
+  program waits for each of them.
+- `GODEBUG=clobberfree=1` overwrites freed objects.
+- `tests/gc/barriers.go` moves objects between holders through every kind of store while collections run, and
+  `tests/gc/run.sh` runs it in these modes with 1, 2, 4 and 16 processors. Without barriers in user code (a temporary change)
+  it fails within a second.
+- `GODEBUG=checkfinalizers=2,gccheckmark=1` prints for each object where a pointer to it was found.
+
+### What was found on the way
+
+As a hint where to look for others:
+
+- `reset` of a goroutine that ended wrote its status and `gcscandone` for a moment. With the world stopped nobody saw that.
+- A P that stops or runs something else must give back the mark worker assigned to it (`releaseNextGCMarkWorker`). Otherwise
+  marking waits for that worker for ever: "all goroutines are asleep", once in 100 runs.
+- Uninitialised slots that receive from channels, see above: a mark bit beyond the last object of a span, reported much
+  later as "sweep increased allocation count".

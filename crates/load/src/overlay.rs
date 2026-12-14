@@ -5,6 +5,8 @@
 //! - a file in overlay/p is added, or replaces the original of the same name;
 //! - a declaration in such a file replaces those of the same name in the
 //!   originals;
+//! - a function (or method) without body named original_F in such a file stands for the replaced function
+//!   F, so that the new one can call it;
 //! - a line "p: rules" in overlay/MANIFEST applies: "only a.go b.go" keeps
 //!   just these originals, and all test files unless some are listed (whatever their build tags), "noarch" selects files as for an unknown architecture,
 //!   (p can end in "/..." to include all packages below), "cgo" permits files that import "C",
@@ -57,7 +59,12 @@ impl Rules {
 
 /// Names declared by overlay files; methods with their receiver type.
 #[derive(Default)]
-pub struct Declared(HashSet<String>);
+pub struct Declared {
+    names: HashSet<String>,
+    /// Those of functions that are replaced but stay under another name.
+    kept: HashSet<String>,
+}
+const ORIGINAL: &str = "original_";
 
 fn base_name(t: &Expr) -> &str {
     match &t.kind {
@@ -78,12 +85,27 @@ fn names(d: &Decl) -> Vec<String> {
 }
 
 impl Declared {
-    pub fn add(&mut self, f: &File) {
-        self.0.extend(f.decls.iter().flat_map(names).filter(|n| n != "init" && n != "_"));
+    pub fn add(&mut self, f: &mut File) {
+        f.decls.retain(|d| {
+            let Decl::Func(x) = d else { return true };
+            let Some(name) = x.name.name.strip_prefix(ORIGINAL).filter(|_| x.body.is_none()) else { return true };
+            self.kept.insert(names(d)[0].replace(&*x.name.name, name));
+            false
+        });
+        self.names.extend(f.decls.iter().flat_map(names).filter(|n| n != "init" && n != "_"));
     }
     pub fn remove_from(&self, f: &mut File) {
-        if !self.0.is_empty() {
-            f.decls.retain(|d| !names(d).iter().any(|n| self.0.contains(n)));
+        if self.names.is_empty() {
+            return;
         }
+        for d in &mut f.decls {
+            let name = names(d).pop();
+            if let (Decl::Func(x), Some(n)) = (d, name) {
+                if self.kept.contains(&n) {
+                    x.name.name = format!("{ORIGINAL}{}", x.name.name);
+                }
+            }
+        }
+        f.decls.retain(|d| !names(d).iter().any(|n| self.names.contains(n)));
     }
 }

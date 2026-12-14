@@ -125,6 +125,12 @@ static mut EXTRA_IN_USE: *const AtomicU32 = std::ptr::null();
 /// Its value is the M that is bound to a thread.
 static mut KEY: libc::pthread_key_t = 0;
 
+/// The number of Ms for threads of C code.
+pub fn extra_ms() -> i32 {
+    EXTRA_MS.load(Relaxed)
+}
+static EXTRA_MS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 /// Gives the current thread, which the runtime does not know, an M with a goroutine that looks as if
 /// it had called C.
 unsafe fn needm() {
@@ -140,6 +146,7 @@ unsafe fn needm() {
     unlock(&EXTRA_LOCK);
     if mp.is_null() {
         mp = proc::new_extra_m();
+        EXTRA_MS.fetch_add(1, Relaxed);
     }
     (*mp).schedlink = null_mut();
     (*mp).sigmask = mask;

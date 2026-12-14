@@ -1,11 +1,13 @@
 //! The only crate that talks to LLVM: textual IR in, object file out.
 //! See design/00-overview.md, decision D1.
 
+mod keep;
+mod late;
 #[path = "../../rt/src/level.rs"]
 mod level;
-mod late;
 
 pub use level::{has, ZEN3};
+
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr::{null_mut, NonNull};
@@ -188,6 +190,8 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
         }
         if opt != OptLevel::None {
             late::change(ctx.get(), module.get());
+            // Last, since it is about what is computed in loops in the end.
+            keep::run(module.get(), ctx.get());
         }
         let printed = print.then(|| take_message(LLVMPrintModuleToString(module.get())));
         if let Some(out) = out {

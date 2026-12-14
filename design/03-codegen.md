@@ -162,7 +162,8 @@ Objects on the stack are allocas of the function, one for each place in the code
 operation in a loop gets the same memory each time, which the loop depth makes safe. The
 collector scans stacks completely, so nothing has to be registered, and no pointer from the
 heap to a stack exists. Functions that call `runtime.GC` (`Program::collecting`) have
-nothing on the stack but plain variables, because a dead object there would keep others alive.
+nothing on the stack but plain variables, because a dead object there would keep others alive. Before such a call they also
+clear temporaries of earlier statements.
 
 Sizes are those of gc: 128 KB for variables, 64 KB for other objects, 32 bytes for the first
 array of slices of unknown size and for results of string operations, a map header with one

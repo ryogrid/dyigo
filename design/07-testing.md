@@ -48,8 +48,8 @@ that run the command `go` need that of the oracle: it is taken from `bin` in
 
 Tests in `overlay/` replace original test functions of the same name.
 
-Of package `runtime`, only the test files listed in `overlay/MANIFEST` are used, with the exports in
-`overlay/runtime/export_dyigo_test.go`. `crash_test.go` and others run programs of
+Of package `runtime`, only the test files listed in `overlay/MANIFEST` are used.
+`overlay/runtime/export_dyigo_test.go` replaces exports of things that are different here. `crash_test.go` and others run programs of
 `testdata/testprog*`, which `buildTestProg` in `overlay/runtime/crash_dyigo_test.go` builds with dyigo.
 Tests of the queues of the scheduler are in `crates/rt/src/proc.rs`.
 
@@ -74,5 +74,6 @@ makes them pass. The number in `TODO.md` always comes from this file.
   tracebacks, goroutines with their states, functions and lines are compared, but
   not addresses, arguments, or files and lines of the runtime. The oracle is go1.27.4 built from
   `reference/go`, since an installed Go may be a different version.
-- **GC stress**: `DYIGO_GCSTRESS=1` collects at every allocation.
+- **GC stress**: `DYIGO_GCSTRESS=1` starts a collection at every allocation; `tests/gc/run.sh` tests write barriers
+  (04, Checks).
 - **LLVM verifier** runs on every module in every test.

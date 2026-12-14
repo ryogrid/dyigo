@@ -4,45 +4,171 @@ import (
 	"internal/runtime/exithook"
 	"internal/runtime/maps"
 	"internal/strconv"
+	"internal/stringslite"
 	"unsafe"
 )
 
 // What Go code needs of the oracle's proc.go and debug.go. The scheduler is in crates/rt/src/proc.rs.
 
-// rtMain is the main goroutine: it does what the oracle's schedinit and main
-// do. start runs the initialisation of all packages and main.main.
-func rtMain(c int32, v **byte, start func()) {
+// rtSchedinit prepares the runtime. It runs on g0 of the first thread, before there are any Ps, and
+// returns their number. Oracle: rt0_go, schedinit.
+func rtSchedinit(c int32, v **byte) int32 {
+	rtLayout()
+	// osinit
+	args(c, v)
+	numCPUStartup = getCPUCount()
+	physPageSize = 4096
+	physHugePageSize = getHugePageSize()
+
+	// The environment is needed before memory can be allocated for a copy.
+	if godebug, ok := getGodebugEarly(); ok {
+		parseRuntimeDebugVars(godebug)
+	}
+	randinit()
+	mrandinit(getg().m)
+	mallocinit()
+	// mheap.grow marks a random part of the first chunk of the heap as used, which can leave a single page. So
+	// the first span must be a small one, like that of mcommoninit in the oracle.
+	firstObject = new(*m)
+	maps.AlgInit()
+	modulesinit()
+	itabsinit()
+	goargs()
+	goenvs_unix()
+	rt_traceback_init(&settings, &runningPanicDefers)
+	finishDebugVarsSetup()
+	rt_schedtrace_init(&debug.schedtrace, &debug.scheddetail)
+	gcinit()
+	gcstressinit()
+	rt_rand_ready() // from now on, Ms call rtMinit
+	if disableMemoryProfiling {
+		// If disableMemoryProfiling is set, update MemProfileRate
+		// to 0 to turn off memprofile for the remainder
+		// of the program run.
+		MemProfileRate = 0
+	}
+	defaultGOMAXPROCSInit()
+	if n, err := strconv.ParseInt(gogetenv("GOMAXPROCS"), 10, 32); err == nil && n > 0 {
+		rt_set_custom_gomaxprocs(true)
+		return int32(n)
+	}
+	return defaultGOMAXPROCS(numCPUStartup)
+}
+
+var firstObject **m
+
+//go:linkname rt_set_custom_gomaxprocs rt_set_custom_gomaxprocs
+func rt_set_custom_gomaxprocs(custom bool)
+
+func getHugePageSize() uintptr {
+	var numbuf [20]byte
+	const sysTHPSizePath = "/sys/kernel/mm/transparent_hugepage/hpage_pmd_size\x00"
+	fd := open(unsafe.StringData(sysTHPSizePath), 0 /* O_RDONLY */, 0)
+	if fd < 0 {
+		return 0
+	}
+	ptr := noescape(unsafe.Pointer(&numbuf[0]))
+	n := read(fd, ptr, int32(len(numbuf)))
+	closefd(fd)
+	if n <= 0 {
+		return 0
+	}
+	n-- // remove trailing newline
+	v, err := strconv.ParseInt(slicebytetostringtmp((*byte)(ptr), int(n)), 10, 64)
+	if err != nil || v < 0 {
+		v = 0
+	}
+	if v&(v-1) != 0 {
+		// v is not a power of 2
+		return 0
+	}
+	return uintptr(v)
+}
+
+// getGodebugEarly extracts the environment variable GODEBUG from the environment on
+// Unix-like operating systems and returns it. This function exists to extract GODEBUG
+// early before much of the runtime is initialized.
+//
+// Returns nil, false if OS doesn't provide env vars early in the init sequence.
+func getGodebugEarly() (string, bool) {
+	const prefix = "GODEBUG="
+	var env string
+	switch GOOS {
+	case "aix", "darwin", "ios", "dragonfly", "freebsd", "netbsd", "openbsd", "illumos", "solaris", "linux":
+		// Similar to goenv_unix but extracts the environment value for
+		// GODEBUG directly.
+		// TODO(moehrmann): remove when general goenvs() can be called before cpuinit()
+		n := int32(0)
+		for argv_index(argv, argc+1+n) != nil {
+			n++
+		}
+
+		for i := int32(0); i < n; i++ {
+			p := argv_index(argv, argc+1+i)
+			s := unsafe.String(p, findnull(p))
+
+			if stringslite.HasPrefix(s, prefix) {
+				env = gostringnocopy(p)[len(prefix):]
+				break
+			}
+		}
+		break
+
+	default:
+		return "", false
+	}
+	return env, true
+}
+
+func mProfStackInit(mp *m) {
+	if debug.profstackdepth == 0 {
+		// debug.profstack is set to 0 by the user, or we're being called from
+		// schedinit before parsedebugvars.
+		return
+	}
+	mp.profStack = makeProfStackFP()
+	mp.mLockProfile.stack = makeProfStackFP()
+}
+
+// makeProfStackFP creates a buffer large enough to hold a maximum-sized stack
+// trace as well as any additional frames needed for frame pointer unwinding
+// with delayed inline expansion.
+func makeProfStackFP() []uintptr {
+	// The "1" term is to account for the first stack entry being
+	// taken up by a "skip" sentinel value for profilers which
+	// defer inline frame expansion until the profile is reported.
+	// The "maxSkip" term is for frame pointer unwinding, where we
+	// want to end up with debug.profstackdebth frames but will discard
+	// some "physical" frames to account for skipping.
+	return make([]uintptr, 1+maxSkip+debug.profstackdepth)
+}
+
+// makeProfStack returns a buffer large enough to hold a maximum-sized stack
+// trace.
+func makeProfStack() []uintptr { return make([]uintptr, debug.profstackdepth) }
+
+//go:linkname pprof_makeProfStack
+func pprof_makeProfStack() []uintptr { return makeProfStack() }
+
+// runtimeInitTime is the nanotime() at which the runtime started.
+var runtimeInitTime int64
+
+// rtMain is the main goroutine: it does what the oracle's main does. start runs the initialisation
+// of all packages and main.main.
+func rtMain(start func()) {
 	// Lock the main goroutine onto this, the process's main OS thread, during initialization.
 	// Programs may do things in init that only the main thread can do.
 	lockOSThread()
-	args(c, v)
-	goargs()
-	goenvs_unix()
-	parseRuntimeDebugVars(gogetenv("GODEBUG"))
-	rt_traceback_init(&settings, &runningPanicDefers)
-	rtLayout()
-	finishDebugVarsSetup()
-	rt_schedtrace_init(&debug.schedtrace, &debug.scheddetail)
-	randinit()
-	rt_rand_ready()
-	maps.AlgInit()
-	itabsinit()
+	// Record when the world started.
+	// Must be before doInit for tracing init.
+	runtimeInitTime = nanotime()
 	if k := invalidGODEBUG.key; k != "" {
 		v := invalidGODEBUG.value
 		r := strconv.Itoa(invalidGODEBUG.removed)
 		fatal(`removed GODEBUG "` + k + `" set to old value "` + v + `" in environment (https://go.dev/doc/godebug#go-1` + r + `)`)
 	}
-	if p := gogetenv("GOGC"); p != "" {
-		setGCPercent(readGOGC(p))
-	}
-	setMemoryLimit(readGOMEMLIMIT())
-	defaultGOMAXPROCSInit()
-	if n, err := strconv.ParseInt(gogetenv("GOMAXPROCS"), 10, 32); err == nil && n > 0 {
-		rt_procresize(int(n), true)
-	} else if n := defaultGOMAXPROCS(0); int(n) != rt_gomaxprocs() {
-		rt_procresize(int(n), false)
-	}
 	gcenable()
+	goSystem(forcegchelper)
 	exithook.Gosched = Gosched
 	exithook.Goid = func() uint64 { return getg().goid }
 	exithook.Throw = throw
@@ -181,17 +307,28 @@ func Breakpoint() { breakpoint() }
 func GOMAXPROCS(n int) int {
 	ret := rt_gomaxprocs()
 	if n > 0 {
-		rt_procresize(n, true)
+		procresize(n, true)
 	}
 	return ret
 }
+
+// procresize changes GOMAXPROCS. custom says that the program or its user wants that.
+func procresize(n int, custom bool) {
+	stw := stopTheWorldGC(stwGOMAXPROCS)
+	// newprocs will be processed by startTheWorld
+	rt_set_newprocs(n, custom)
+	startTheWorldGC(stw)
+}
+
+//go:linkname rt_set_newprocs rt_set_newprocs
+func rt_set_newprocs(n int, custom bool)
 
 // SetDefaultGOMAXPROCS updates the GOMAXPROCS setting to the runtime
 // default, as described by [GOMAXPROCS], ignoring the GOMAXPROCS
 // environment variable.
 func SetDefaultGOMAXPROCS() {
 	if procs := int(defaultGOMAXPROCS(0)); rt_custom_gomaxprocs() || procs != rt_gomaxprocs() {
-		rt_procresize(procs, false)
+		procresize(procs, false)
 	}
 }
 
@@ -220,7 +357,7 @@ func updateMaxProcsGoroutine() {
 			return
 		}
 		if procs := int(defaultGOMAXPROCS(0)); procs != rt_gomaxprocs() {
-			rt_procresize(procs, false)
+			procresize(procs, false)
 		}
 	}
 }
@@ -228,7 +365,11 @@ func updateMaxProcsGoroutine() {
 func forcegchelper() {
 	for {
 		rt_helper_park(helperForceGC, waitReasonForceGCIdle)
-		rt_gc_force()
+		if debug.gctrace > 0 {
+			println("GC forced")
+		}
+		// Time-triggered, fully concurrent.
+		gcStart(gcTrigger{kind: gcTriggerTime, now: nanotime()})
 	}
 }
 
@@ -237,10 +378,8 @@ func goSystem(fn func()) { rt_go_system(fn) }
 // NumCPU returns the number of logical CPUs usable by the current process.
 func NumCPU() int { return int(numCPUStartup) }
 
-func init() { numCPUStartup = getCPUCount() }
-
 // NumGoroutine returns the number of goroutines that currently exist.
-func NumGoroutine() int { return rt_gcount() }
+func NumGoroutine() int { return rt_gcount(false) }
 
 var modinfo string
 
@@ -362,15 +501,15 @@ func acquireSudog() *sudog {
 	mp := acquirem()
 	pp := mp.p.ptr()
 	if len(pp.sudogcache) == 0 {
-		lock(&sched.sudoglock)
+		lock(&sudogs.lock)
 		// First, try to grab a batch from central cache.
-		for len(pp.sudogcache) < cap(pp.sudogcache)/2 && sched.sudogcache != nil {
-			s := sched.sudogcache
-			sched.sudogcache = s.next
+		for len(pp.sudogcache) < cap(pp.sudogcache)/2 && sudogs.cache != nil {
+			s := sudogs.cache
+			sudogs.cache = s.next
 			s.next = nil
 			pp.sudogcache = append(pp.sudogcache, s)
 		}
-		unlock(&sched.sudoglock)
+		unlock(&sudogs.lock)
 		// If the central cache is empty, allocate a new one.
 		if len(pp.sudogcache) == 0 {
 			pp.sudogcache = append(pp.sudogcache, new(sudog))
@@ -427,37 +566,13 @@ func releaseSudog(s *sudog) {
 			}
 			last = p
 		}
-		lock(&sched.sudoglock)
-		last.next = sched.sudogcache
-		sched.sudogcache = first
-		unlock(&sched.sudoglock)
+		lock(&sudogs.lock)
+		last.next = sudogs.cache
+		sudogs.cache = first
+		unlock(&sudogs.lock)
 	}
 	pp.sudogcache = append(pp.sudogcache, s)
 	releasem(mp)
-}
-
-// A gList is a list of Gs linked through g.schedlink. A G can only be
-// on one gQueue or gList at a time.
-type gList struct {
-	head guintptr
-	size int32
-}
-
-func (l *gList) empty() bool { return l.head == 0 }
-
-func (l *gList) push(gp *g) {
-	gp.schedlink = l.head
-	l.head.set(gp)
-	l.size++
-}
-
-func (l *gList) pop() *g {
-	gp := l.head.ptr()
-	if gp != nil {
-		l.head = gp.schedlink
-		l.size--
-	}
-	return gp
 }
 
 // procPin keeps the current goroutine on its P until procUnpin.
@@ -543,9 +658,3 @@ func syscall_runtime_BeforeExec() { rt_before_exec() }
 //go:linkname syscall_runtime_AfterExec syscall.runtime_AfterExec
 func syscall_runtime_AfterExec() { rt_after_exec() }
 
-// Goroutine profiles are made with the world stopped, see mprof.go.
-var goroutineProfile struct{ active bool }
-
-func tryRecordGoroutineProfile(gp1 *g, pcbuf []uintptr, yield func()) {
-	throw("tryRecordGoroutineProfile")
-}

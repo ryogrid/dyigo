@@ -118,28 +118,3 @@ func rtAssertFailed(static, have, want *_type) {
 }
 
 func reflect_adjustAIXGCDataForRuntime(addr *byte) *byte { return addr }
-
-// reflect_gcbits returns the pointer mask of the object x points to, for tests.
-// The collector scans objects conservatively, so it is taken from the type.
-//
-//go:linkname reflect_gcbits reflect.gcbits
-func reflect_gcbits(x any) []byte {
-	e := efaceOf(&x)
-	et := (*ptrtype)(unsafe.Pointer(e._type)).Elem
-	base, size := rt_object(e.data)
-	if base == 0 || !et.Pointers() {
-		return nil
-	}
-	bits := getGCMask(et)
-	var mask []byte
-	for off := uintptr(e.data) - base; off+et.Size_ <= size; off += et.Size_ {
-		for i := range et.Size_ / goarch.PtrSize {
-			bit := byte(0)
-			if i < et.PtrBytes/goarch.PtrSize {
-				bit = *addb(bits, i/8) >> (i % 8) & 1
-			}
-			mask = append(mask, bit)
-		}
-	}
-	return mask
-}

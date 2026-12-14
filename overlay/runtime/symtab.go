@@ -12,7 +12,7 @@ type funcInfo struct {
 	file      string
 	line      int
 	startLine int
-	entry     uintptr
+	entryPC   uintptr
 	inlined   bool
 }
 
@@ -201,7 +201,7 @@ func (f *Func) Name() string {
 }
 
 // Entry returns the entry address of the function.
-func (f *Func) Entry() uintptr { return f.raw().entry }
+func (f *Func) Entry() uintptr { return f.raw().entryPC }
 
 // FileLine returns the file name and line number of the
 // source code corresponding to the program counter pc.
@@ -285,23 +285,13 @@ func Stack(buf []byte, all bool) int {
 	if len(buf) == 0 {
 		return 0
 	}
-	mode := 1
-	if all {
-		mode |= tracebackOthers
+	if !all {
+		return rt_traceback(&buf[0], len(buf), 1, 1)
 	}
-	return rt_traceback(&buf[0], len(buf), 1, mode)
-}
-
-// GoroutineProfile returns n, the number of records in the active goroutine stack profile.
-func GoroutineProfile(p []StackRecord) (n int, ok bool) {
-	stacks, _, n := goroutineStacks(len(p), len(StackRecord{}.Stack0))
-	if n > len(p) {
-		return n, false
-	}
-	for i, s := range stacks {
-		clear(p[i].Stack0[copy(p[i].Stack0[:], s):])
-	}
-	return n, true
+	stw := stopTheWorld(stwAllGoroutinesStack)
+	n := rt_traceback(&buf[0], len(buf), 1, 1|tracebackOthers)
+	startTheWorld(stw)
+	return n
 }
 
 //go:linkname runtime_FrameStartLine runtime/pprof.runtime_FrameStartLine

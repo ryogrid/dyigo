@@ -52,7 +52,8 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
             || ((byte_order || f.package == "internal/byteorder") && name.contains("Uint"))
     };
     let calls = funcs.iter().map(|f| if cheap(f) { 0 } else if f.symbol == "runtime.throw" { 80 } else { CALL }).collect();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
+    let keeps = funcs.iter().map(|f| in_runtime(&f.package) && has_loop(&f.body)).collect();
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], keeps, calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
     let mut all = vec![];
     let order = components(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
@@ -143,6 +144,16 @@ fn refers(body: &[Stmt], f: FuncId) -> bool {
     found
 }
 
+fn in_runtime(package: &str) -> bool {
+    package == "runtime" || package.starts_with("internal/runtime/")
+}
+/// The loops of other functions are preempted, those of `//go:nosplit` functions must not be.
+fn has_loop(body: &[Stmt]) -> bool {
+    let mut found = false;
+    walk(body, &mut |s| found |= matches!(s, Stmt::Loop { .. } | Stmt::Goto(_)));
+    found
+}
+
 struct Inliner<'a> {
     p: &'a mut Program,
     funcs: Vec<Func>,
@@ -155,6 +166,8 @@ struct Inliner<'a> {
     calls: Vec<i32>,
     /// See `is_bulky`.
     bulky: Vec<bool>,
+    /// Functions of the runtime with loops, which must not be preempted as those of other functions are.
+    keeps: Vec<bool>,
 
     // State of a function.
     at: u32,
@@ -180,7 +193,7 @@ impl Inliner<'_> {
     /// The cost of a function, unless it cannot be inlined.
     fn inlinable(&self, f: FuncId) -> Option<i32> {
         let x = &self.funcs[f as usize];
-        if x.external || x.noinline || x.nosplit || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
+        if x.external || x.noinline || x.nosplit && has_loop(&x.body) || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
             return None;
         }
         let mut c = Cost { i: self, params: x.params.clone(), total: 0, possible: true };
@@ -249,6 +262,7 @@ impl Inliner<'_> {
                     if (self.costs[f as usize].is_some_and(|c| c <= max) || self.is_hot(caller, f))
                         && self.at != 0
                         && f != caller
+                        && !(self.keeps[f as usize] && !in_runtime(&self.funcs[caller as usize].package))
                         && self.calls_here.get(&f).is_none_or(|n| *n <= MAX_COPIES) =>
                 {
                     self.expand(caller, f, dsts, args, &mut out);
@@ -424,6 +438,7 @@ impl Inliner<'_> {
         self.costs.push(None);
         self.full_costs.push(None);
         self.bulky.push(false);
+        self.keeps.push(false);
         self.calls.push(CALL);
         let g = self.funcs.len() as FuncId - 1;
         c.funcs.insert(f, g);
