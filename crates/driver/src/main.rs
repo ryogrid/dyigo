@@ -581,7 +581,10 @@ fn object(o: &Options, m: dyigo_emit::Module, cache: Option<&Path>, dir: &Path) 
     });
     let out = cache.join(format!("{hash:032x}.o"));
     if !out.exists() {
-        let tmp = cache.join(format!("{hash:032x}.{}.tmp", std::process::id()));
+        // Two modules of a program can have the same text, for example none, and be compiled at the same time.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = cache.join(format!("{hash:032x}.{}.{n}.tmp", std::process::id()));
         compile(m.ir, &tmp)?;
         std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     } else if let Ok(f) = std::fs::File::open(&out) {
