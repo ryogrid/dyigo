@@ -210,10 +210,10 @@ Known deviations from gc:
   inlines, 106 were too expensive here, and 31 others are inlined only here. Closures are not inlined
   into their callers by us, only by LLVM. There are no heuristics by call site (`inlheur`).
 - Functions that reach `runtime.GC` by static calls have no objects on the stack.
-- `tools/compare-escape.py` over 40 packages: 7272 allocations with 3 differences and 11675
-  parameters with 73, all examined or of kinds that were (contents of maps, comparison of strings in
-  Go instead of assembly, monomorphic generic code, the overlay). No allocation is on the stack only
-  with gc.
+- `tools/compare-escape.py` over some 40 packages: 7272 allocations, 3 of which are on the stack
+  only here and none only with gc; 11675 parameters, 50 of which escape less here and 23 more. Those
+  that escape less are of kinds that were examined (contents of maps, comparison of strings in Go
+  instead of assembly, monomorphic generic code, the overlay); the 23 were not looked at one by one.
 
 How it was validated beyond the tests: a temporary check in `Heap::drain` that no object on the heap
 holds an address of a stack, with a collection at every allocation for 1143 tests of `test/`, and with
