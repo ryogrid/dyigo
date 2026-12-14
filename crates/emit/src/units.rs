@@ -17,7 +17,8 @@ pub(crate) struct Def {
 pub(crate) struct Scope {
     pub name: String,
     pub linkage_name: String,
-    pub file: String,
+    /// That of the function, and others that parts of it claim to be from.
+    pub files: Vec<String>,
     pub line: usize,
     /// Made by the compiler.
     pub artificial: bool,
@@ -28,8 +29,10 @@ pub(crate) struct Scope {
 const MAX_FUNCS: usize = 300;
 const DATALAYOUT: &str = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
-/// Stands for the number of the function's scope in debug locations.
-pub(crate) const SCOPE: &str = "!SCOPE";
+/// Stands for the scope of debug locations in a function's file number `file`.
+pub(crate) fn scope(file: usize) -> String {
+    format!("!SCOPE{file}.")
+}
 
 /// A symbol without the quotes that plain names do not need.
 fn key(sym: &str) -> String {
@@ -93,12 +96,13 @@ impl Emit {
     pub(crate) fn modules(self) -> Vec<Module> {
         let mut units: BTreeMap<String, Vec<(&String, &Def)>> = BTreeMap::new();
         let mut file_sizes: HashMap<&str, usize> = HashMap::new();
-        for Scope { file, .. } in self.defs.values().filter_map(|d| d.scope.as_ref()) {
-            *file_sizes.entry(file).or_default() += 1;
+        for Scope { files, .. } in self.defs.values().filter_map(|d| d.scope.as_ref()) {
+            *file_sizes.entry(&files[0]).or_default() += 1;
         }
         for (k, d) in &self.defs {
             let mut unit = d.unit.clone();
-            if let Some(Scope { file, .. }) = &d.scope {
+            if let Some(Scope { files, .. }) = &d.scope {
+                let file = &files[0];
                 let n = self.unit_sizes[&unit].div_ceil(MAX_FUNCS) as u128;
                 // Generated files can be huge.
                 let by = if file_sizes[file.as_str()] > 2 * MAX_FUNCS { k } else { file };
@@ -121,16 +125,19 @@ impl Emit {
             let mut next = 10;
             for (_, d) in &defs {
                 references(&d.text, &mut work);
-                let Some(Scope { name: func, linkage_name, file, line, artificial }) = &d.scope else {
+                let Some(Scope { name: func, linkage_name, files: names, line, artificial }) = &d.scope else {
                     ir += &d.text;
                     continue;
                 };
-                let f = *files.entry(file).or_insert_with(|| {
-                    next += 1;
-                    let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
-                    writeln!(meta, "!{next} = !DIFile(filename: \"{base}\", directory: \"{dir}\")").unwrap();
-                    next
-                });
+                let mut file = |file, next: &mut usize, meta: &mut String| {
+                    *files.entry(file).or_insert_with(|| {
+                        *next += 1;
+                        let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
+                        writeln!(meta, "!{next} = !DIFile(filename: \"{}\", directory: \"{}\")", crate::escape(base.as_bytes()), crate::escape(dir.as_bytes())).unwrap();
+                        *next
+                    })
+                };
+                let f = file(&names[0], &mut next, &mut meta);
                 next += 1;
                 let flags = if *artificial { ", flags: DIFlagArtificial" } else { "" };
                 writeln!(
@@ -139,7 +146,15 @@ impl Emit {
                      scopeLine: {line}{flags}, spFlags: DISPFlagDefinition, unit: !1)"
                 )
                 .unwrap();
-                ir += &d.text.replace(SCOPE, &format!("!{next}"));
+                let function = next;
+                let mut text = d.text.replace(&scope(0), &format!("!{function}"));
+                for (i, name) in names.iter().enumerate().skip(1) {
+                    let f = file(name, &mut next, &mut meta);
+                    next += 1;
+                    writeln!(meta, "!{next} = !DILexicalBlockFile(scope: !{function}, file: !{f}, discriminator: 0)").unwrap();
+                    text = text.replace(&scope(i), &format!("!{next}"));
+                }
+                ir += &text;
             }
             let own: BTreeSet<&String> = defs.iter().map(|d| d.0).collect();
             let mut done = BTreeSet::new();
@@ -168,7 +183,7 @@ impl Emit {
                     ir,
                     "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
                      !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
-                     emissionKind: FullDebug)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
+                     emissionKind: FullDebug, nameTableKind: None)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
                      !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
                 )
                 .unwrap();

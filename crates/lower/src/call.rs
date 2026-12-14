@@ -230,7 +230,9 @@ impl Lower<'_> {
         let Kind::Func(sig) = self.p.types.ukind(t).clone() else { unreachable!() };
         let (symbol, name) = self.closure_name(what);
         let f = self.new_func(&symbol, &name);
-        self.closure_counts.insert((f, ""), 0);
+        if what != "range" {
+            self.closure_counts.insert((f, ""), 0);
+        }
         self.p.funcs[f as usize].pos = self.at;
         self.p.funcs[f as usize].end = self.at;
         self.p.funcs[f as usize].wrapper = what != "range";
@@ -364,6 +366,17 @@ impl Lower<'_> {
         }
         let name = self.obj_name(sel.obj);
         let targs = self.instance_targs(e);
+        // The method itself will do if it is declared with this receiver.
+        if let Some((path, Found::Method { named, index }, ..)) = self.find(recv, &name) {
+            let is_ptr = self.p.types.kind(recv) == &Kind::Pointer(named);
+            let ptr_recv = self.p.types.as_named(named).unwrap().methods[index].ptr_recv;
+            if path.is_empty() && is_ptr == ptr_recv {
+                let mut all = self.targs_of(named);
+                all.extend(targs);
+                let decl = self.method_decl(named, index);
+                return TE::new(t, ExprKind::Func(self.func_instance(decl, all)));
+            }
+        }
         let expr_name = self.method_name(recv, &name);
         let c = self.closure(t, "mexpr", |l, mut p| {
             let r = p.remove(0);

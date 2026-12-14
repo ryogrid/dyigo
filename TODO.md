@@ -83,7 +83,7 @@ Left over, without a failing test:
 - [x] Intrinsics: atomics, `math/bits`
 - [x] `internal/runtime/maps` replaces the prototype map
 - [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
-- [ ] PC-line table, `runtime.Callers`, tracebacks
+- [x] PC-line table, `runtime.Callers`, tracebacks
 - [ ] `reflect` with call wrappers and make-func stubs
 - [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
 - [x] Coroutines for `iter.Pull`

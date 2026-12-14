@@ -45,7 +45,11 @@ func show(n int) {
 		}
 	}
 	pc, file, line, ok := runtime.Caller(1)
-	fmt.Println(" |", runtime.FuncForPC(pc).Name(), filepath.Base(file), line, ok)
+	if n != 12 { // the caller is in the runtime
+		fmt.Println(" |", runtime.FuncForPC(pc).Name(), filepath.Base(file), line, ok)
+	} else {
+		fmt.Println(" |", runtime.FuncForPC(pc).Name())
+	}
 }
 
 var inited = func() int { show(1); return 1 }()
