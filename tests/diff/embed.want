@@ -1,0 +1,18 @@
+exit 0
+"one\n" "two" 3
+"Two"
+. true 0 dr-xr-xr-x <nil>
+data true 0 dr-xr-xr-x <nil>
+data/.h false 7 -r--r--r-- <nil>
+data/a.txt false 4 -r--r--r-- <nil>
+data/sub true 0 dr-xr-xr-x <nil>
+data/sub/b.txt false 3 -r--r--r-- <nil>
+go.mod false 26 -r--r--r-- <nil>
+. true 0 dr-xr-xr-x <nil>
+data true 0 dr-xr-xr-x <nil>
+data/.h false 7 -r--r--r-- <nil>
+data/a.txt false 4 -r--r--r-- <nil>
+data/sub true 0 dr-xr-xr-x <nil>
+data/sub/b.txt false 3 -r--r--r-- <nil>
+"two" <nil>
+open data/none: file does not exist

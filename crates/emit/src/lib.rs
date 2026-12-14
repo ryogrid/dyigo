@@ -391,6 +391,11 @@ impl Emit {
     fn huge(&self, t: Ty) -> bool {
         self.p.types.size_align(t).0 > 1 << 20
     }
+    /// Too large for a result in registers or where LLVM would put it: functions return the address
+    /// of a copy on the heap. Code for larger first-class values takes very long to generate.
+    fn by_address(&self, t: Ty) -> bool {
+        self.big(t) && self.p.types.size_align(t).0 > 1024
+    }
     /// Creates a new instance of variable `v`.
     fn declare(&mut self, v: VarId, val: &str) {
         let t = self.p.vars[v as usize].ty;
@@ -618,7 +623,7 @@ impl Emit {
     /// The type of a result. Huge values are returned as pointers to heap objects
     /// that nothing modifies.
     fn llresult(&self, t: Ty) -> String {
-        if self.huge(t) { "ptr".into() } else { self.llty(t) }
+        if self.by_address(t) { "ptr".into() } else { self.llty(t) }
     }
     fn llty_results(&self, v: &[Ty]) -> String {
         match v {
@@ -670,6 +675,11 @@ impl Emit {
         self.emit(&format!("store {}{ll} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }));
     }
     fn to_first_class(&mut self, t: Ty, v: &str) -> String {
+        if self.by_address(t) && !self.huge(t) {
+            let p = self.new_object(t);
+            self.store(t, v, &p);
+            return p;
+        }
         if self.big(t) && !self.huge(t) {
             let ll = self.llty(t);
             return self.val(&format!("load {ll}, ptr {v}"));
@@ -678,7 +688,7 @@ impl Emit {
     }
     /// Inverse of `to_first_class`.
     fn from_first_class(&mut self, t: Ty, v: &str) -> String {
-        if self.big(t) && !self.huge(t) {
+        if self.big(t) && !self.by_address(t) {
             let a = self.alloca(t);
             let ll = self.llty(t);
             self.emit(&format!("store {ll} {v}, ptr {a}"));

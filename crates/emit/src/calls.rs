@@ -106,7 +106,7 @@ impl Emit {
                 for (i, (t, off)) in sig.results.iter().zip(&results).enumerate() {
                     let v = if sig.results.len() == 1 { r.clone() } else { self.extract(&ret, &r, i) };
                     let p = self.offset(&base, *off);
-                    if self.big(*t) && !self.huge(*t) {
+                    if self.big(*t) && !self.by_address(*t) {
                         let ll = self.llty(*t);
                         self.emit(&format!("store {ll} {v}, ptr {p}, align 8"));
                     } else {
