@@ -1,5 +1,5 @@
-//! Searching in strings, for overlay/internal/bytealg. Only SSE2, which all x86-64 processors
-//! have, or functions of libc, which choose the best variant themselves.
+//! Searching in strings, for overlay/internal/bytealg, with AVX2 if the processor has it, or with functions
+//! of libc, which choose the best variant themselves.
 
 use std::arch::x86_64::*;
 
@@ -49,7 +49,29 @@ extern "C" {
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_count_byte(p: *const u8, n: i64, c: u8) -> i64 {
-    let (n, mut i, mut count) = (n as usize, 0, 0);
+    let mut i = 0;
+    let count = if n >= 32 && is_x86_feature_detected!("avx2") { count_avx2(p, n as usize, c, &mut i) } else { 0 };
+    count + count_sse2(p, n as usize, c, i)
+}
+/// Counts in whole blocks and leaves the position of the rest in `i`.
+#[target_feature(enable = "avx2")]
+unsafe fn count_avx2(p: *const u8, n: usize, c: u8, i: &mut usize) -> i64 {
+    let (wanted, mut count) = (_mm256_set1_epi8(c as i8), _mm256_setzero_si256());
+    while *i + 32 <= n {
+        // Up to 255 matches fit in each byte.
+        let (mut sums, mut blocks) = (_mm256_setzero_si256(), 0);
+        while *i + 32 <= n && blocks < 255 {
+            sums = _mm256_sub_epi8(sums, _mm256_cmpeq_epi8(_mm256_loadu_si256(p.add(*i).cast()), wanted));
+            *i += 32;
+            blocks += 1;
+        }
+        count = _mm256_add_epi64(count, _mm256_sad_epu8(sums, _mm256_setzero_si256()));
+    }
+    let s = _mm_add_epi64(_mm256_castsi256_si128(count), _mm256_extracti128_si256(count, 1));
+    _mm_cvtsi128_si64(s) + _mm_cvtsi128_si64(_mm_srli_si128(s, 8))
+}
+unsafe fn count_sse2(p: *const u8, n: usize, c: u8, mut i: usize) -> i64 {
+    let mut count = 0;
     let wanted = _mm_set1_epi8(c as i8);
     while i + 16 <= n {
         // Up to 255 matches fit in each byte.
@@ -61,6 +83,19 @@ pub unsafe extern "C" fn rt_count_byte(p: *const u8, n: i64, c: u8) -> i64 {
         }
         let s = _mm_sad_epu8(sums, _mm_setzero_si128());
         count += _mm_cvtsi128_si64(s) + _mm_cvtsi128_si64(_mm_srli_si128(s, 8));
+    }
+    // Eight bytes at a time: 0x80 for each one that is equal.
+    const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+    let equal = |p: *const u8| {
+        let v = p.cast::<u64>().read_unaligned() ^ (c as u64 * 0x0101_0101_0101_0101);
+        !(((v & LOW) + LOW) | v | LOW)
+    };
+    while i + 8 <= n {
+        count += equal(p.add(i)).count_ones() as i64;
+        i += 8;
+    }
+    if i < n && n >= 8 {
+        return count + (equal(p.add(n - 8)) >> (64 - 8 * (n - i))).count_ones() as i64;
     }
     while i < n {
         count += (*p.add(i) == c) as i64;
@@ -77,7 +112,12 @@ pub unsafe extern "C" fn rt_index(p: *const u8, n: i64, sep: *const u8, m: i64) 
     if m > n {
         return -1;
     }
-    let equal = |i: usize| libc::memcmp(p.add(i).cast(), sep.cast(), m) == 0;
+    if n - m >= 31 && is_x86_feature_detected!("avx2") {
+        if let Some(at) = index_avx2(p, n, sep, m, &mut i) {
+            return at as i64;
+        }
+    }
+    let equal = |i: usize| rt_bcmp(p.add(i), sep, m) == 0;
     let (first, last) = (_mm_set1_epi8(*sep as i8), _mm_set1_epi8(*sep.add(m - 1) as i8));
     while i + m - 1 + 16 <= n {
         let a = _mm_cmpeq_epi8(_mm_loadu_si128(p.add(i).cast()), first);
@@ -92,13 +132,48 @@ pub unsafe extern "C" fn rt_index(p: *const u8, n: i64, sep: *const u8, m: i64) 
         }
         i += 16;
     }
+    if i + m <= n && n - m >= 15 {
+        // The last block, which overlaps the one before.
+        let from = n - m - 15;
+        let a = _mm_cmpeq_epi8(_mm_loadu_si128(p.add(from).cast()), first);
+        let b = _mm_cmpeq_epi8(_mm_loadu_si128(p.add(from + m - 1).cast()), last);
+        let mut hits = (_mm_movemask_epi8(_mm_and_si128(a, b)) as u32) >> (i - from) << (i - from);
+        while hits != 0 {
+            let at = from + hits.trailing_zeros() as usize;
+            if equal(at) {
+                return at as i64;
+            }
+            hits &= hits - 1;
+        }
+        return -1;
+    }
     while i + m <= n {
-        if *p.add(i) == *sep && equal(i) {
+        if *p.add(i) == *sep && *p.add(i + m - 1) == *sep.add(m - 1) && equal(i) {
             return i as i64;
         }
         i += 1;
     }
     -1
+}
+
+/// Looks at whole blocks and leaves the next position in `i`.
+#[target_feature(enable = "avx2")]
+unsafe fn index_avx2(p: *const u8, n: usize, sep: *const u8, m: usize, i: &mut usize) -> Option<usize> {
+    let (first, last) = (_mm256_set1_epi8(*sep as i8), _mm256_set1_epi8(*sep.add(m - 1) as i8));
+    while *i + m - 1 + 32 <= n {
+        let a = _mm256_cmpeq_epi8(_mm256_loadu_si256(p.add(*i).cast()), first);
+        let b = _mm256_cmpeq_epi8(_mm256_loadu_si256(p.add(*i + m - 1).cast()), last);
+        let mut hits = _mm256_movemask_epi8(_mm256_and_si256(a, b)) as u32;
+        while hits != 0 {
+            let at = *i + hits.trailing_zeros() as usize;
+            if rt_bcmp(p.add(at), sep, m) == 0 {
+                return Some(at);
+            }
+            hits &= hits - 1;
+        }
+        *i += 32;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -126,12 +201,12 @@ mod tests {
     #[test]
     fn agrees_with_simple_search() {
         let s: Vec<u8> = (0..700u32).map(|i| b'a' + (i * i / 7 % 3) as u8).collect();
-        for n in [0, 1, 15, 16, 17, 31, 33, 100, 700] {
+        for n in [0, 1, 15, 16, 17, 31, 32, 33, 63, 65, 100, 700] {
             let h = &s[..n];
             unsafe {
                 assert_eq!(rt_count_byte(h.as_ptr(), n as i64, b'b'), h.iter().filter(|c| **c == b'b').count() as i64);
                 assert_eq!(rt_index_byte(h.as_ptr(), n as i64, b'c'), h.iter().position(|c| *c == b'c').map_or(-1, |i| i as i64));
-                for (at, m) in [(0, 2), (5, 3), (90, 10), (600, 31), (690, 10), (3, 16)] {
+                for (at, m) in [(0, 2), (5, 3), (90, 10), (600, 31), (690, 10), (3, 16), (13, 3), (14, 2), (61, 2)] {
                     let sep = &s[at..at + m];
                     let want = h.windows(m).position(|w| w == sep).map_or(-1, |i| i as i64);
                     assert_eq!(rt_index(h.as_ptr(), n as i64, sep.as_ptr(), m as i64), want, "{n} {at} {m}");
