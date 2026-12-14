@@ -17,7 +17,7 @@ const CALLED: &[&str] = &[
     "runtime.mapaccess1_faststr", "runtime.mapaccess2_faststr", "runtime.mapassign_faststr", "runtime.mapdelete_faststr",
     "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.makemap_small", "runtime.rand", "runtime.rtMapIterInit", "runtime.mapIterNext",
     "runtime.rtItab", "runtime.rtPanicWrap", "runtime.gopanic", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
-    "runtime.nilinterhash", "runtime.makechan", "runtime.chansend1", "runtime.chanrecv1", "runtime.chanrecv2", "runtime.closechan",
+    "runtime.nilinterhash", "runtime.memhash", "runtime.f32hash", "runtime.f64hash", "runtime.c64hash", "runtime.c128hash", "runtime.makechan", "runtime.chansend1", "runtime.chanrecv1", "runtime.chanrecv2", "runtime.closechan",
     "runtime.chanlen", "runtime.chancap", "runtime.selectgo", "runtime.selectnbsend", "runtime.selectnbrecv", "runtime.block",
     "runtime.newobject", "runtime.mallocgcTinySC2",
     "runtime.mallocgcSmallScanNoHeaderSC1", "runtime.mallocgcSmallScanNoHeaderSC2", "runtime.mallocgcSmallScanNoHeaderSC3",

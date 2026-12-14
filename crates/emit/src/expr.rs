@@ -22,7 +22,7 @@ fn predicate(op: CmpOp, unsigned: bool) -> &'static str {
 
 /// A part of a struct for comparisons.
 #[derive(Clone, Copy)]
-enum Part {
+pub(crate) enum Part {
     /// Bytes that are equal exactly if the values are.
     Memory(u64),
     Value(Ty),
@@ -1023,7 +1023,7 @@ impl Emit {
     /// Lists what has to be equal in a struct or array, by offset: memory, then other fields.
     /// Returns false if there is too much for inline code, or an interface, whose comparison can
     /// panic. Oracle: cmd/compile/internal/compare.
-    fn equal_parts(&self, t: Ty, off: u64, out: &mut Vec<(u64, Part)>) -> bool {
+    pub(crate) fn equal_parts(&self, t: Ty, off: u64, out: &mut Vec<(u64, Part)>) -> bool {
         const MAX: usize = 4;
         let types = &self.p.types;
         let size = types.size_align(t).0;
@@ -1053,7 +1053,7 @@ impl Emit {
             _ => false,
         }
     }
-    fn compare_parts(&mut self, p: &str, q: &str, mut parts: Vec<(u64, Part)>) -> String {
+    pub(crate) fn compare_parts(&mut self, p: &str, q: &str, mut parts: Vec<(u64, Part)>) -> String {
         // Strings last.
         parts.sort_by_key(|x| matches!(x.1, Part::Value(t) if self.p.types.is_string(t)));
         let (no, done) = (self.new_label("differ"), self.new_label("done"));

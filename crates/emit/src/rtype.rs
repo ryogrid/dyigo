@@ -365,9 +365,13 @@ impl Emit {
             self.bytes(&bits)
         };
         let equal = if comparable {
+            let own = self.equal_func(t);
             let t = self.rtypes[&t].clone();
             let e = t.replacen("type", "eq", 1);
-            self.define(&e, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_equal, ptr {t}}}"));
+            match own {
+                Some(f) => self.define(&e, "constant ", &format!("ptr {f}")),
+                None => self.define(&e, "constant ", &format!("{{ptr, ptr}} {{ptr @rt_type_equal, ptr {t}}}")),
+            }
             e
         } else {
             "null".into()
@@ -412,6 +416,13 @@ impl Emit {
             let sym = format!("@hash.{f}");
             if !self.defined.contains(&sym) {
                 self.define(&sym, "constant ", &format!("ptr @\"runtime.{f}\""));
+            }
+            return sym;
+        }
+        if let Some(f) = self.hash_func(t) {
+            let sym = f.replacen("type.hash", "hash.of", 1);
+            if !self.defined.contains(&sym) {
+                self.define(&sym, "constant ", &format!("ptr {f}"));
             }
             return sym;
         }

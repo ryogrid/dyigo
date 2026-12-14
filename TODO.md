@@ -286,6 +286,15 @@ whole, gc 5.9. Building goopg takes 101 s instead of 173 s.
 | Transactions per second | 47,200 | 45,500 | 50,100 |
 | Instructions, 8 queries, no parallel workers | 1.00 | 0.71 | 0.71 |
 
+**Maps and random numbers** (the commit that adds this text). Hash and comparison of keys that are structs or arrays have functions made for
+the type (`equal_func`, `hash_func` in `crates/emit/src/calls.rs`) instead of a walk over the descriptor: a lookup with
+a key of three numbers and a string takes 18.4 ns instead of 68.9 (gc 17.6), with 12 bytes 17.4 instead of 20.1 (gc 12.1).
+`chacha8rand` uses SSE2 (`crates/rt/src/chacha8.rs`): `rand.Uint64` 3.41 ns, gc 4.39. On goopg there is no difference beyond the noise:
+`pgbench -S` 278.0 us against 278.9 before (gc 297.5), TPC-H 0.86 against 0.85, the same instructions.
+
+What remains above gc in the profile of `pgbench -S`: waiting for locks of the runtime (`lock_slow`, 0.9 % of the CPU time, below semacquire1;
+gc has the newer `lock_spinbit.go`, 0.1 %), and `sweep` (0.6 against 0.2 %).
+
 With a profile, goopg now takes 691 s (1639 s of processor time, 8.1 GB) to build and has 137 MB: that has to be bounded before
 profiles are of use. It was not measured further.
 

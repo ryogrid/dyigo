@@ -1,0 +1,25 @@
+exit 0
+mixed 1 true true true true true true
+true true false
+mixed 2 false false false false false false
+false false false
+mixed 1 true true true true true true
+true true false
+pair 2 true true true true false true
+true false false
+nested 2 true true true true false true
+true false false
+many 2 true true true true false true
+true false false
+dyn 1 true true true true true true
+true true false
+array 2 true true true true false true
+true false false
+float 1 true true true true true true
+true true false
+bytes 1 true true true true true true
+true true false
+empty 1 true true true true true true
+true true false
+words 2 true true true true false true
+true false false

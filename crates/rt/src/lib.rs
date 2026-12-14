@@ -14,6 +14,7 @@
 pub mod asm;
 pub mod bytealg;
 pub mod cgo;
+pub mod chacha8;
 pub mod crc32;
 pub mod gc;
 pub mod iface;
