@@ -49,6 +49,7 @@ extern "C" {
     fn LLVMCreateBuilderInContext(c: Ref) -> Ref;
     fn LLVMDisposeBuilder(b: Ref);
     fn LLVMPositionBuilderBefore(b: Ref, i: Ref);
+    fn LLVMInstructionEraseFromParent(i: Ref);
     fn LLVMBuildCall2(b: Ref, ty: Ref, f: Ref, args: *mut Ref, n: c_uint, name: *const c_char) -> Ref;
 }
 // LLVMOpcode
@@ -57,6 +58,39 @@ const PHI: c_int = 44;
 const SELECT: c_int = 46;
 const GEP: c_int = 29;
 const ALLOCA: c_int = 26;
+
+/// Removes write barriers for variables in the frame of the function itself, which are known only after the optimiser
+/// has followed the pointers to them. They need none, and functions that must not have barriers write to
+/// variables in this way (`recordspan` in mheap.go). Oracle: needwb in ssa/writebarrier.go.
+pub unsafe fn drop_frame_barriers(m: Ref) {
+    let mut f = LLVMGetFirstFunction(m);
+    while !f.is_null() {
+        let mut b = LLVMGetFirstBasicBlock(f);
+        while !b.is_null() {
+            let mut i = LLVMGetFirstInstruction(b);
+            while !i.is_null() {
+                let next = LLVMGetNextInstruction(i);
+                if LLVMGetInstructionOpcode(i) == CALL && is_slot_barrier(LLVMGetCalledValue(i)) {
+                    let mut p = LLVMGetOperand(i, 0);
+                    while !LLVMIsAInstruction(p).is_null() && LLVMGetInstructionOpcode(p) == GEP {
+                        p = LLVMGetOperand(p, 0);
+                    }
+                    if !LLVMIsAInstruction(p).is_null() && LLVMGetInstructionOpcode(p) == ALLOCA {
+                        LLVMInstructionEraseFromParent(i);
+                    }
+                }
+                i = next;
+            }
+            b = LLVMGetNextBasicBlock(b);
+        }
+        f = LLVMGetNextFunction(f);
+    }
+}
+unsafe fn is_slot_barrier(callee: Ref) -> bool {
+    let mut n = 0;
+    let name = LLVMGetValueName2(callee, &mut n);
+    std::slice::from_raw_parts(name.cast::<u8>(), n) == b"rt_gcwb2"
+}
 
 struct Block {
     succ: Vec<usize>,

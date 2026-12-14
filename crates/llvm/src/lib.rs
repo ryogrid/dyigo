@@ -141,6 +141,7 @@ fn compile_module(name: &str, ir: String, opt: OptLevel, out: Option<&Path>, pri
             return Err(s);
         }
         if opt != OptLevel::None {
+            keep::drop_frame_barriers(module.get());
             keep::run(module.get(), ctx.get());
         }
         let printed = print.then(|| take_message(LLVMPrintModuleToString(module.get())));

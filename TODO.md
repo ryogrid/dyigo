@@ -275,15 +275,22 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 |---|---|---|
 | `test/` | 344b151 | 2422 pass, 2 fail (`issue32477.go`, `issue46725.go`: conservative stacks); ratchet holds |
 | 3000 starts of a small program | 344b151 | no crash (before `860fdcf` about 1 % crashed) |
-| `cargo test --workspace` | 344b151 and the fix of `tests/diff/reflect.go` | **fails**: `tests/diff/bigresults.go` ended once with exit status 2. Not reproduced in 230 further runs, so a rare crash that is **open**; test binaries after `--test diff` did not run |
+| `cargo test --workspace`, `test/` | after the fixes below | pass; 2422 of 2734, ratchet holds |
 | 1018 `run` tests with a collection at every allocation, `gccheckmark`, `clobberfree` | branch, `ec0bea1` | all pass |
 | Library ratchet, types2 data | branch, `ec0bea1` | no regressions; merged tree not yet |
 | Barrier matrix `tests/gc/run.sh`, 20 lines | branch, `ec0bea1` | 17 pass, `gcstoptheworld=1` on 4 processors over the time limit (slow), 2 not finished. That mode moves almost nothing in 0.05 s, so it shows little |
 | goopg, TPC-H, 22 queries | 344b151 | same results as gc |
 
-Speed is open: with GOGC=100 the elapsed time of TPC-H was 1.44 of gc's (M5: 0.97), the CPU time only some 5 % more, on
-a loaded machine with the two M6 rounds next to each other. To be settled with hardware counters. One run had a higher peak of memory than gc
-(3.1 against 2.3 GB for Q1, Q3, Q6).
+**A rare crash, found and fixed.** `tests/diff/bigresults.go` crashed in 1 of 140 runs with a collection at every allocation:
+a write barrier ran while the buffer of the barriers was flushed (`wbBufFlush1`, `getempty`, `fixalloc.alloc`, `recordspan`). gc writes
+only the length for `s = s[:n]`, we also wrote the pointer, with a barrier (`store_resliced` in `crates/emit/src/stmt.rs`). After the fix: 84,000
+runs without a crash. Two more barriers of this kind were found by `tools/check-barriers.py`, which does what the oracle's compiler
+does for `//go:nowritebarrierrec`; CI runs it.
+
+**Speed.** Instructions in user mode for 8 queries of TPC-H without parallel workers, GOGC=100, geometric mean relative to gc:
+a copy of gc's binary 1.00, M5 0.88, M6 0.91. Cycles and elapsed times were useless on the loaded machine: the copy of gc's binary
+had 0.67 of its cycles, and 0.78 of its time. An earlier figure of 1.44 for the elapsed time of M6 was such noise. One run had a higher peak of memory than gc
+(3.1 against 2.3 GB for Q1, Q3, Q6); open.
 
 
 The allocator and the collector are the oracle's own files, compiled; see [design/04](design/04-runtime.md), "Allocator and

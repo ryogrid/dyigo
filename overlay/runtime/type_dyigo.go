@@ -59,7 +59,10 @@ func moduleTypelinks(md *moduledata) []*_type {
 	return unsafe.Slice((**_type)(p), n)
 }
 
-func activeModules() []*moduledata { return []*moduledata{&firstmoduledata} }
+var modules = [1]*moduledata{&firstmoduledata}
+
+// The collector calls this while nothing may be allocated.
+func activeModules() []*moduledata { return modules[:] }
 
 func reflect_typelinks() ([]unsafe.Pointer, [][]int32) {
 	links := moduleTypelinks(nil)

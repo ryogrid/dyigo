@@ -663,3 +663,34 @@ func clearpools() {
 }
 
 var _ atomic.Uint32
+
+// recordspan is the oracle's but for the new array, which is written without a pointer to a variable: without the
+// optimiser, that would look like a store to the heap, with a write barrier. This runs while the buffer
+// of the barriers is flushed, which cannot have any.
+//
+//go:nowritebarrierrec
+func recordspan(vh unsafe.Pointer, p unsafe.Pointer) {
+	h := (*mheap)(vh)
+	s := (*mspan)(p)
+
+	assertLockHeld(&h.lock)
+
+	if len(h.allspans) >= cap(h.allspans) {
+		n := 64 * 1024 / goarch.PtrSize
+		if n < cap(h.allspans)*3/2 {
+			n = cap(h.allspans) * 3 / 2
+		}
+		array := sysAlloc(uintptr(n)*goarch.PtrSize, &memstats.other_sys, "allspans array")
+		if array == nil {
+			throw("runtime: cannot allocate memory")
+		}
+		old := h.allspans
+		memmove(array, unsafe.Pointer(unsafe.SliceData(old)), uintptr(len(old))*goarch.PtrSize)
+		*(*notInHeapSlice)(unsafe.Pointer(&h.allspans)) = notInHeapSlice{(*notInHeap)(array), len(old), n}
+		if len(old) != 0 {
+			sysFree(unsafe.Pointer(&old[0]), uintptr(cap(old))*unsafe.Sizeof(old[0]), &memstats.other_sys)
+		}
+	}
+	h.allspans = h.allspans[:len(h.allspans)+1]
+	h.allspans[len(h.allspans)-1] = s
+}
