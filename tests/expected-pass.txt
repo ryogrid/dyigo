@@ -83,6 +83,7 @@ char_lit1.go
 clear.go
 clearfat.go
 closedchan.go
+closure.go
 closure1.go
 closure2.go
 closure4.go
@@ -1328,6 +1329,7 @@ fixedbugs/issue45947.go
 fixedbugs/issue45948.go
 fixedbugs/issue4610.go
 fixedbugs/issue4614.go
+fixedbugs/issue4618.go
 fixedbugs/issue4620.go
 fixedbugs/issue46304.go
 fixedbugs/issue46386.go
