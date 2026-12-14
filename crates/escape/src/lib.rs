@@ -38,7 +38,7 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>) {
         };
         a.done = vec![false; a.funcs.len()];
         a.leaks = vec![vec![]; a.funcs.len()];
-        for batch in components(a.funcs) {
+        for batch in order(components(a.funcs), a.funcs, &a.p.types, &a.p.targets) {
             a.batch(&batch, &mut heap);
         }
     }
@@ -46,6 +46,63 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>) {
     for v in heap {
         p.vars[v as usize].heap = true;
     }
+}
+
+/// Puts components such that also the methods that calls of interfaces can reach come before their callers,
+/// as far as calls do not form circles. `list` has callees first.
+fn order(list: Vec<Vec<FuncId>>, funcs: &[Func], types: &Types, targets: &HashMap<(Ty, usize), Vec<FuncId>>) -> Vec<Vec<FuncId>> {
+    use std::collections::BTreeSet;
+    let mut of = vec![0; funcs.len()];
+    for (i, c) in list.iter().enumerate() {
+        c.iter().for_each(|f| of[*f as usize] = i);
+    }
+    // Components that have to come before, and those that should.
+    let (mut hard, mut soft): (Vec<BTreeSet<usize>>, Vec<BTreeSet<usize>>) = (vec![], vec![]);
+    for (i, c) in list.iter().enumerate() {
+        let (mut h, mut s) = (BTreeSet::new(), BTreeSet::new());
+        for f in c {
+            callees(&funcs[*f as usize], &mut |g| h.extend([of[g as usize]]));
+            walk(&funcs[*f as usize].body, &mut |x| {
+                if let Stmt::Call { callee: Callee::Method(x, i), .. } = x {
+                    s.extend(targets.get(&(types.under(x.ty), *i)).into_iter().flatten().map(|g| of[*g as usize]));
+                }
+            });
+        }
+        h.remove(&i);
+        s.remove(&i);
+        hard.push(h);
+        soft.push(s);
+    }
+    let callers = |deps: &[BTreeSet<usize>]| {
+        let mut out = vec![vec![]; deps.len()];
+        deps.iter().enumerate().for_each(|(i, d)| d.iter().for_each(|g| out[*g].push(i)));
+        out
+    };
+    let (before, wanted) = (callers(&hard), callers(&soft));
+    let (mut hard, mut soft): (Vec<_>, Vec<_>) = (hard.iter().map(|d| d.len()).collect(), soft.iter().map(|d| d.len()).collect());
+    let mut ready: BTreeSet<(usize, usize)> = (0..list.len()).filter(|i| hard[*i] == 0).map(|i| (soft[i], i)).collect();
+    let mut list: Vec<_> = list.into_iter().map(Some).collect();
+    let mut out = vec![];
+    let mut done = vec![false; list.len()];
+    while let Some((_, i)) = ready.pop_first() {
+        done[i] = true;
+        out.extend(list[i].take());
+        for g in &wanted[i] {
+            let was = ready.remove(&(soft[*g], *g));
+            soft[*g] -= 1;
+            if was {
+                ready.insert((soft[*g], *g));
+            }
+        }
+        for g in &before[i] {
+            hard[*g] -= 1;
+            if hard[*g] == 0 {
+                ready.insert((soft[*g], *g));
+            }
+        }
+    }
+    assert!(done.iter().all(|d| *d), "components are not in order");
+    out
 }
 
 /// The functions that call runtime.GC, by static calls. Package reflect does it only in its own
@@ -625,7 +682,11 @@ impl Analysis<'_> {
                 self.expr(Hole::to(if known { BLANK } else { CALLEE }), e);
                 list
             }
-            Callee::Method(x, _) => {
+            Callee::Method(x, i) => {
+                let list = self.p.targets.get(&(self.p.types.under(x.ty), *i)).filter(|l| l.iter().all(|f| self.done[*f as usize]));
+                if let (Some(list), true) = (list, link == Link::Known) {
+                    return self.method(&ks, x, &list.clone(), args);
+                }
                 self.expr(Hole::to(HEAP), x);
                 vec![]
             }
@@ -660,6 +721,21 @@ impl Analysis<'_> {
             let mut to = vec![];
             for f in &callees {
                 self.argument(*f, i, &ks, &mut to);
+            }
+            let k = self.tee(&to);
+            self.expr(k, a);
+        }
+    }
+    /// A call of an interface method, which can only be one of `list`. Their first parameter is the data word
+    /// of the receiver. What flows to their results, or else comes from the heap, is in the summaries.
+    fn method(&mut self, ks: &[Hole], x: &Expr, list: &[FuncId], args: &[Expr]) {
+        for (i, a) in std::iter::once(x).chain(args).enumerate() {
+            let mut to = vec![];
+            if list.iter().any(|f| self.funcs[*f as usize].uintptr_escapes) {
+                self.escaping_uintptrs(a);
+            }
+            for f in list {
+                self.argument(*f, i, ks, &mut to);
             }
             let k = self.tee(&to);
             self.expr(k, a);

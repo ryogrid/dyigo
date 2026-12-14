@@ -24,6 +24,8 @@ struct Pass<'a> {
     f: FuncId,
     /// Calls by the number of possible targets, of methods and of func values.
     count: [BTreeMap<usize, u32>; 2],
+    /// The same by interface and method.
+    names: BTreeMap<(String, usize), u32>,
 }
 
 /// Puts direct calls in place of others.
@@ -75,7 +77,7 @@ pub fn direct_calls(p: &mut Program) {
     };
     let sizes = p.funcs.iter().map(size).collect();
     let nil_panic = p.funcs.iter().position(|f| f.symbol == "rt_panic_nil").map(|f| f as FuncId);
-    let mut x = Pass { p, closed, by_method, implementers: HashMap::default(), values, sizes, nil_panic, f: 0, count: Default::default() };
+    let mut x = Pass { p, closed, by_method, implementers: HashMap::default(), values, sizes, nil_panic, f: 0, count: Default::default(), names: Default::default() };
     for f in 0..x.p.funcs.len() {
         // Deferred wrappers name the function that they call, for `recover`.
         let g = &mut x.p.funcs[f];
@@ -91,6 +93,11 @@ pub fn direct_calls(p: &mut Program) {
         for (what, count) in ["methods", "func values"].iter().zip(&x.count) {
             let total: u32 = count.values().sum();
             eprintln!("calls of {what}: {total}, by number of targets: {count:?}");
+        }
+        let mut names: Vec<_> = x.names.iter().collect();
+        names.sort_by_key(|n| std::cmp::Reverse(n.1));
+        for ((name, targets), calls) in names.iter().take(40) {
+            eprintln!("{calls:6} calls of {name}, {targets} targets");
         }
     }
 }
@@ -148,6 +155,7 @@ impl Pass<'_> {
         *self.count[0].entry(types.len()).or_default() += 1;
         let Kind::Interface(methods) = self.p.types.ukind(x.ty) else { unreachable!() };
         let m = methods[i].clone();
+        *self.names.entry((format!("{}.{}", self.p.types.name(x.ty), m.0), types.len())).or_default() += 1;
         let target = |t: &Ty| self.by_method[&m].iter().find(|x| x.0 == *t).and_then(|x| self.p.methods[t][x.1].func);
         // The method with a receiver of the type, or what takes the data word.
         let targets: Vec<(Ty, FuncId, bool)> = types.iter().filter_map(|t| {
@@ -157,6 +165,15 @@ impl Pass<'_> {
             Some((*t, g.unwrap_or(f), g.is_some()))
         }).collect();
         let small = targets.iter().any(|t| self.sizes[t.1 as usize] <= SMALL);
+        if self.closed && targets.len() == types.len() && !types.is_empty() {
+            let key = (self.p.types.under(x.ty), i);
+            if !self.p.targets.contains_key(&key) {
+                let mut list: Vec<_> = types.iter().filter_map(target).collect();
+                list.sort();
+                list.dedup();
+                self.p.targets.insert(key, list);
+            }
+        }
         let (Some(panic), true) = (self.nil_panic, self.closed && targets.len() == types.len() && (targets.len() == 1 || (2..=MAX).contains(&targets.len()) && small)) else {
             return out.push(Stmt::Call { dsts, callee: Callee::Method(x, i), args, link });
         };

@@ -316,7 +316,12 @@ impl Emit {
         // Others want to know their caller.
         let noinline = f.noinline || ["runtime.entersyscall", "internal/runtime/sys.GetCaller"].iter().any(|n| s.body.contains(&format!("@\"{n}")));
         let attrs = if huge { " optnone noinline" } else if noinline { " noinline" } else { "" };
-        let (attributes, gc) = if f.nosplit { (self.attrs().replace(" \"split-stack\"", ""), "") } else { (self.attrs(), GC) };
+        // Tracebacks leave wrappers out, so they need no frame while the method runs.
+        let mut all = self.attrs();
+        if f.wrapper {
+            all = all.replace(" \"disable-tail-calls\"=\"true\"", "");
+        }
+        let (attributes, gc) = if f.nosplit { (all.replace(" \"split-stack\"", ""), "") } else { (all, GC) };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
             "define hidden {CC} {} {symbol}(ptr nest noalias readonly %ctx{out}{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
@@ -871,6 +876,14 @@ impl Emit {
     fn store_volatile(&mut self, t: Ty, v: &str, p: &str, volatile: bool) {
         let (size, align) = self.p.types.size_align(t);
         if size == 0 {
+            return;
+        }
+        if self.big(t) && v == "@go.zero" && !volatile && size <= 64 && align == 8 {
+            // By words, which LLVM can keep apart when others are stored next.
+            for off in (0..size).step_by(8) {
+                let a = self.offset(p, off);
+                self.emit(&format!("store i64 0, ptr {a}, align 8"));
+            }
             return;
         }
         if self.big(t) && v == "@go.zero" {

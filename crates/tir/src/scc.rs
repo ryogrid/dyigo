@@ -3,6 +3,25 @@
 
 use crate::*;
 
+/// Calls `out` for the functions that `f` calls or refers to.
+pub fn callees(f: &Func, out: &mut dyn FnMut(FuncId)) {
+    fn expr(e: &Expr, out: &mut dyn FnMut(FuncId)) {
+        if let ExprKind::Func(f) | ExprKind::Closure(f) = e.kind {
+            out(f);
+        }
+        e.children(&mut |x| expr(x, out));
+    }
+    walk(&f.body, &mut |s| {
+        s.exprs(&mut |e| expr(e, out));
+        if let Stmt::Call { callee: Callee::Static(f), .. } | Stmt::DeferCallee(Callee::Static(f)) = s {
+            out(*f);
+        }
+    });
+    if !f.captures.is_empty() {
+        f.outer.into_iter().for_each(out);
+    }
+}
+
 /// The strongly connected components of the graph of calls and references. A closure with
 /// captured variables is in the component of the function around it.
 pub fn components(funcs: &[Func]) -> Vec<Vec<FuncId>> {
@@ -10,21 +29,7 @@ pub fn components(funcs: &[Func]) -> Vec<Vec<FuncId>> {
         .iter()
         .map(|f| {
             let mut out = vec![];
-            fn expr(e: &Expr, out: &mut Vec<FuncId>) {
-                if let ExprKind::Func(f) | ExprKind::Closure(f) = e.kind {
-                    out.push(f);
-                }
-                e.children(&mut |x| expr(x, out));
-            }
-            walk(&f.body, &mut |s| {
-                s.exprs(&mut |e| expr(e, &mut out));
-                if let Stmt::Call { callee: Callee::Static(f), .. } | Stmt::DeferCallee(Callee::Static(f)) = s {
-                    out.push(*f);
-                }
-            });
-            if !f.captures.is_empty() {
-                out.extend(f.outer);
-            }
+            callees(f, &mut |g| out.push(g));
             out.sort();
             out.dedup();
             out

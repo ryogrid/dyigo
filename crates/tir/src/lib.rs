@@ -13,7 +13,7 @@ mod visit;
 
 use num_bigint::BigInt;
 pub use types::{Basic, Field, Kind, MethodDecl, Named, Sig, Ty, Types};
-pub use scc::components;
+pub use scc::{callees, components};
 pub use visit::{walk, walk_mut};
 
 pub type VarId = u32;
@@ -38,6 +38,9 @@ pub struct Program {
     /// Method sets of the types whose values can be in interfaces, in the order
     /// of `types::method_order`.
     pub methods: dyigo_syntax::hash::HashMap<Ty, Vec<IfaceMethod>>,
+    /// For an unnamed interface type and the index of a method: the functions that calls can reach, as
+    /// `IfaceMethod::func`, if all are known.
+    pub targets: dyigo_syntax::hash::HashMap<(Ty, usize), Vec<FuncId>>,
     /// The functions that call runtime.GC, by static calls; see `liveness.rs` in crates/emit.
     /// Nothing of theirs is on the stack except plain variables.
     pub collecting: dyigo_syntax::hash::HashSet<FuncId>,

@@ -313,10 +313,12 @@ impl Emit {
                 let size = if slice { self.p.types.size_align(self.p.types.elem(t)).0 } else { 1 };
                 let kind = if slice { size as i64 } else { -1 };
                 let p = null(&p).to_string();
-                // Nothing can overflow for less than 2^32 elements of moderate size.
+                // Nothing can overflow for less than 2^32 elements of moderate size at addresses of programs.
                 let (check, ok) = (self.new_label("check"), self.new_label("ok"));
                 let small = self.val(&format!("icmp ult i64 {n}, {}", if size < 1 << 15 { 1u64 << 32 } else { 0 }));
-                let some = self.val(&format!("icmp ne ptr {p}, null"));
+                let a = self.val(&format!("ptrtoint ptr {p} to i64"));
+                let a = self.val(&format!("sub i64 {a}, 1"));
+                let some = self.val(&format!("icmp ult i64 {a}, {}", 1u64 << 47));
                 let fine = self.val(&format!("and i1 {small}, {some}"));
                 self.cond_br(&fine, &ok, &check);
                 self.label(&check);
