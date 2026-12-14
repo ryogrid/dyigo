@@ -101,3 +101,12 @@ pub unsafe extern "C" fn rt_cpuid(eax: u32, ecx: u32, out: &mut [u32; 4]) {
     let r = std::arch::x86_64::__cpuid_count(eax, ecx);
     *out = [r.eax, r.ebx, r.ecx, r.edx];
 }
+/// For C code of the program. `v` is null to remove the variable.
+#[no_mangle]
+pub unsafe extern "C" fn rt_setenv(k: *const libc::c_char, v: *const libc::c_char) {
+    if v.is_null() {
+        libc::unsetenv(k);
+    } else {
+        libc::setenv(k, v, 1);
+    }
+}

@@ -372,7 +372,7 @@ impl Lower<'_> {
             // reflect must find the same function in the type.
             return TE::new(t, ExprKind::Func(self.direct_method(recv, &name, &s)));
         }
-        // The method itself will do if it is declared with this receiver.
+        // The instance of a generic method will do if it is declared with this receiver.
         if let Some((path, Found::Method { named, index }, ..)) = self.find(recv, &name) {
             let is_ptr = self.p.types.kind(recv) == &Kind::Pointer(named);
             let ptr_recv = self.p.types.as_named(named).unwrap().methods[index].ptr_recv;

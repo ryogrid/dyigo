@@ -42,7 +42,7 @@ impl Loader {
             return Ok(None);
         }
         let mut main = Package {
-            path: format!("{}.test", p.path), dir: p.dir.clone(), name: "main".into(), files: vec![], file_names: vec![], asm_files: vec![],
+            path: format!("{}.test", p.path), dir: p.dir.clone(), name: "main".into(), files: vec![], file_names: vec![], asm_files: vec![], cgo: None,
             go_version: format!("go1.{}", tags::RELEASE), in_std: p.in_std, imports: BTreeMap::new(),
         };
         let import_path = if p.path == "command-line-arguments" { "" } else { &p.path };
@@ -70,7 +70,7 @@ impl Loader {
                 }
                 let x = tests.external.get_or_insert_with(|| Package {
                     path: format!("{}_test", p.path), dir: p.dir.clone(), name: String::new(), files: vec![], file_names: vec![],
-                    asm_files: vec![], go_version: p.go_version.clone(), in_std: p.in_std, imports: BTreeMap::new(),
+                    asm_files: vec![], cgo: None, go_version: p.go_version.clone(), in_std: p.in_std, imports: BTreeMap::new(),
                 });
                 self.add_file(x, path, file);
             }
@@ -197,7 +197,7 @@ func main() {{
 /// The expected output in the last comment of a function body (with its braces), and whether
 /// the order of its lines is irrelevant.
 fn example_output(body: &[u8]) -> Option<(String, bool)> {
-    let text = comment_text(&last_comment(body));
+    let text = comment_text(body, &last_comment(body));
     let mut rest = text.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
     let mut skip = |word: &str| {
         let found = rest.get(..word.len()).is_some_and(|s| s.eq_ignore_ascii_case(word));
@@ -216,7 +216,7 @@ fn example_output(body: &[u8]) -> Option<(String, bool)> {
 
 /// The comments of the last comment group, as grouped by go/parser: without tokens or empty
 /// lines between them, and without those that share a line with a token before the group.
-fn last_comment(src: &[u8]) -> Vec<String> {
+pub(super) fn last_comment(src: &[u8]) -> Vec<(usize, usize)> {
     let line_starts: Vec<usize> = std::iter::once(0).chain(src.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1)).collect();
     let line = |off: usize| line_starts.partition_point(|s| *s <= off);
     let (mut tokens, mut comments) = (vec![], vec![]);
@@ -248,13 +248,14 @@ fn last_comment(src: &[u8]) -> Vec<String> {
         }
         group.push((start, end));
     }
-    group.into_iter().map(|(a, b)| String::from_utf8_lossy(&src[a..b]).replace('\r', "")).collect()
+    group
 }
 
 /// ast.CommentGroup.Text.
-fn comment_text(group: &[String]) -> String {
+pub(super) fn comment_text(src: &[u8], group: &[(usize, usize)]) -> String {
+    let group: Vec<_> = group.iter().map(|(a, b)| String::from_utf8_lossy(&src[*a..*b]).replace('\r', "")).collect();
     let mut lines: Vec<&str> = vec![];
-    for c in group {
+    for c in &group {
         let text = match c.strip_prefix("//") {
             Some(t) => match t.strip_prefix(' ') {
                 Some(t) => t,

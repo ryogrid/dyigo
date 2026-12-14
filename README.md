@@ -25,6 +25,9 @@ Requirements: Rust, a C compiler, `lld`, and the LLVM 18 *shared library* (packa
     target/debug/dyigo build -o hello hello.go
     target/debug/dyigo emit-llvm hello.go
 
+Programs may contain `import "C"`. That needs the tool `cgo` of go1.27.4, which
+`tools/build-oracle.sh` builds (with an installed Go), or which `DYIGO_CGO` names.
+
 ## Testing
 
     cargo build && cargo test --workspace

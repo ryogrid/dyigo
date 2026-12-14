@@ -314,7 +314,8 @@ impl Lower<'_> {
         g
     }
     pub(crate) fn new_global(&mut self, symbol: String, ty: Ty, init: Data) -> GlobalId {
-        self.p.globals.push(Global { symbol, ty, init });
+        let foreign = self.links.foreign.contains(&symbol);
+        self.p.globals.push(Global { symbol, ty, init, foreign });
         self.p.globals.len() as GlobalId - 1
     }
 
@@ -434,6 +435,7 @@ impl Lower<'_> {
         // Its closures belong there, too.
         self.package = self.p.funcs[id as usize].package.clone();
         self.p.funcs[id as usize].pos = d.pos;
+        self.p.funcs[id as usize].c_frame = self.links.c_frames.contains(&d.pos);
         self.p.funcs[id as usize].end = d.body.as_ref().map_or(d.pos, |b| b.end);
         self.at = d.pos;
         self.enter(id, gf.old_loops);

@@ -1,0 +1,58 @@
+exit 0
+-6 2199023255552 3 bb 32 8
+2 9 607 312
+1991
+8 1065353216 [0 0 128 63 0 0 0 0]
+673 3 8
+120 -3 8
+5 6 6 -2 -2 5
+(-3+4i) false true 18446744073709551615
+1.2 2.5 1048576 12 3 312 4
+uint32 main._Ctype_struct___4 main._Ctype_ulong
+3 9; 2 4; 1 1; 0 0; 42 40 42 12 2 8
+[1 4 9 16 25 36] 6 from C
+182 77 [4 100 16]
+10 7 6
+"héllo" "héllo\x00h" [104 195 169] 6
+héllo
+[1 2 3] true
+5 <nil>
+-1 invalid argument true true
+no such file or directory
+23 17
+true true
+5
+12
+4426
+in Go: C text [1 2 3] <nil>
+in C: result
+9
+1275
+deferred 0
+deferred 1
+deferred 2
+recovered: through C
+deferred 0
+deferred 1
+deferred 2
+recovered: through C
+deferred 0
+deferred 1
+deferred 2
+recovered: through C
+[300 300 300 300 300 300 300 300] 0
+set by Go
+true
+flat <nil>
+nested runtime error: argument of cgo function has Go pointer to unpinned Go pointer
+pinned <nil>
+unpinned runtime error: argument of cgo function has Go pointer to unpinned Go pointer
+field runtime error: argument of cgo function has Go pointer to unpinned Go unsafe pointer
+C memory <nil>
+int in struct <nil>
+slice runtime error: argument of cgo function has Go pointer to unpinned Go pointer
+array runtime error: argument of cgo function has Go pointer to unpinned Go unsafe pointer
+string runtime error: argument of cgo function has Go pointer to unpinned Go string
+global runtime error: argument of cgo function has Go pointer to unpinned Go pointer
+handle runtime/cgo: misuse of an invalid Handle
+pin runtime error: runtime.Pinner: argument is not a pointer: int

@@ -30,9 +30,12 @@ address is taken declares the parameter, so caller and callee always agree.
 `reflect.Value.Call`, `reflect.MakeFunc`, `go` and `defer` need a uniform entry.
 For `go` and `defer` the compiler builds a no-argument closure, as gc does. For
 `reflect` it emits, per signature, a *call wrapper* that unpacks arguments from a
-memory frame and a *make-func stub* for the reverse direction. They are found
-through a side table keyed by func type, because `abi.FuncType` has no room for
-them (D4). See 06 for the matching changes in `reflect`.
+memory frame and a *make-func stub* for the reverse direction. Frames are laid
+out like gc's without argument registers: receiver word, parameters, results.
+Both are found through a side table of all func types that have a descriptor,
+because `abi.FuncType` has no room for them (D4). The table exists only if
+`rt_reflect_calls` is reachable, which `reflect` declares and
+`crates/emit/src/calls.rs` defines. See 06 for the matching changes in `reflect`.
 
 ## Type descriptors
 
@@ -98,7 +101,9 @@ dyigo uses an explicit handshake:
 
 - before the panic sequence runs a deferred thunk, it arms the goroutine;
 - the thunk, knowing the real callee, names its code pointer. Only the first
-  thunk after arming does so; wrappers and reflection forward it to their target;
+  thunk after arming does so; wrappers forward it to their target, and so do
+  closures of `reflect.MakeFunc` and method values made by reflection. A function
+  called by a deferred `Value.Call` may not recover, as in gc;
 - a function that contains `recover` compares the named pointer with its own
   address on entry, clears it, and keeps the panic it may recover as a *token*;
 - `recover()` uses the token and returns nil without one;

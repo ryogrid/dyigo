@@ -8,14 +8,13 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2383 | 41 | 10 | 300 |
-| of these `run` (1053) | 995 | 37 | 1 | 20 |
+| `test/**` all recipes (2734) | 2408 | 16 | 10 | 300 |
+| of these `run` (1053) | 1016 | 16 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
-
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
-The `run` and `compile` rows date from before the runtime is being replaced (M3).
+With other work on the machine, `stack.go` and `fixedbugs/issue27695.go` can time out.
 All passing `run` tests also pass with a collection at every allocation, except
 16 that take too long. `net/http` and everything it imports type checks without errors.
 
@@ -84,13 +83,14 @@ Left over, without a failing test:
 - [x] `internal/runtime/maps` replaces the prototype map
 - [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
 - [x] PC-line table, `runtime.Callers`, tracebacks
-- [ ] `reflect` with call wrappers and make-func stubs
+- [x] `reflect` with call wrappers and make-func stubs
 - [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
 - [x] Coroutines for `iter.Pull`
 - [x] `syscall`, `time`, `os`, `fmt`
 - [ ] `testing` with a reduced `testdeps`; run the library's own tests
 - [ ] Export data and object cache
-- [ ] Minimal cgo: call a C function, reusing `cmd/cgo` and `runtime/cgo/*.c`
+- [x] Minimal cgo, reusing `cmd/cgo`: calls in both directions, threads created by C, pointer
+      checks (see [design/05](design/05-cgo-abi.md) for what M7 adds)
 
 ## M4 Quality of code
 
@@ -122,7 +122,9 @@ Left over, without a failing test:
 
 ## M7 cgo and tools
 
-- [ ] Complete cgo contract, callbacks, threads created by C
+- [ ] Complete cgo contract: `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
+- [ ] cgo in the standard library (`net`, `os/user`), SWIG
+- [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`
 - [ ] `c-archive`, `c-shared`
 - [ ] Official cgo tests; header and layout comparison
 - [ ] Compile `cmd/cgo` and `cmd/go` with dyigo; `compile`/`link` tool protocol

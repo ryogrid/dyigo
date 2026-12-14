@@ -68,6 +68,7 @@ chan/select.go
 chan/select2.go
 chan/select3.go
 chan/select4.go
+chan/select5.go
 chan/select6.go
 chan/select7.go
 chan/select8.go
@@ -784,6 +785,7 @@ fixedbugs/issue16193.go
 fixedbugs/issue16249.go
 fixedbugs/issue16306.go
 fixedbugs/issue16317.go
+fixedbugs/issue16331.go
 fixedbugs/issue16369.go
 fixedbugs/issue16428.go
 fixedbugs/issue16439.go
@@ -842,6 +844,7 @@ fixedbugs/issue19040.go
 fixedbugs/issue19056.go
 fixedbugs/issue19078.go
 fixedbugs/issue19084.go
+fixedbugs/issue19113.go
 fixedbugs/issue19137.go
 fixedbugs/issue19182.go
 fixedbugs/issue19201.go
@@ -983,6 +986,7 @@ fixedbugs/issue24449.go
 fixedbugs/issue24470.go
 fixedbugs/issue24488.go
 fixedbugs/issue24491a.go
+fixedbugs/issue24491b.go
 fixedbugs/issue24503.go
 fixedbugs/issue24547.go
 fixedbugs/issue24693.go
@@ -1004,6 +1008,8 @@ fixedbugs/issue25516.go
 fixedbugs/issue25727.go
 fixedbugs/issue25741.go
 fixedbugs/issue25776.go
+fixedbugs/issue25897a.go
+fixedbugs/issue25897b.go
 fixedbugs/issue25958.go
 fixedbugs/issue25966.go
 fixedbugs/issue25984.go
@@ -1018,6 +1024,7 @@ fixedbugs/issue26120.go
 fixedbugs/issue2615.go
 fixedbugs/issue26153.go
 fixedbugs/issue26248.go
+fixedbugs/issue26335.go
 fixedbugs/issue26340.go
 fixedbugs/issue26341.go
 fixedbugs/issue26407.go
@@ -1036,6 +1043,9 @@ fixedbugs/issue27289.go
 fixedbugs/issue27356.go
 fixedbugs/issue27518a.go
 fixedbugs/issue27595.go
+fixedbugs/issue27695.go
+fixedbugs/issue27695b.go
+fixedbugs/issue27695c.go
 fixedbugs/issue27718.go
 fixedbugs/issue27829.go
 fixedbugs/issue27836.go
@@ -1083,6 +1093,7 @@ fixedbugs/issue29870.go
 fixedbugs/issue29870b.go
 fixedbugs/issue29919.go
 fixedbugs/issue29943.go
+fixedbugs/issue30041.go
 fixedbugs/issue30061.go
 fixedbugs/issue30085.go
 fixedbugs/issue30087.go
@@ -1109,6 +1120,7 @@ fixedbugs/issue31252.go
 fixedbugs/issue31412a.go
 fixedbugs/issue31412b.go
 fixedbugs/issue31419.go
+fixedbugs/issue31546.go
 fixedbugs/issue31636.go
 fixedbugs/issue31637.go
 fixedbugs/issue31747.go
@@ -1162,6 +1174,7 @@ fixedbugs/issue35652.go
 fixedbugs/issue35739.go
 fixedbugs/issue36085.go
 fixedbugs/issue36259.go
+fixedbugs/issue36705.go
 fixedbugs/issue36723.go
 fixedbugs/issue3705.go
 fixedbugs/issue37246.go
@@ -1185,6 +1198,7 @@ fixedbugs/issue39459.go
 fixedbugs/issue39472.go
 fixedbugs/issue39505.go
 fixedbugs/issue39505b.go
+fixedbugs/issue39541.go
 fixedbugs/issue39651.go
 fixedbugs/issue40152.go
 fixedbugs/issue40252.go
@@ -1331,7 +1345,9 @@ fixedbugs/issue46957.go
 fixedbugs/issue47068.go
 fixedbugs/issue47087.go
 fixedbugs/issue47131.go
+fixedbugs/issue47185.go
 fixedbugs/issue47201.go
+fixedbugs/issue47227.go
 fixedbugs/issue4734.go
 fixedbugs/issue4748.go
 fixedbugs/issue4752.go
@@ -1430,6 +1446,8 @@ fixedbugs/issue52673.go
 fixedbugs/issue52697.go
 fixedbugs/issue52701.go
 fixedbugs/issue52748.go
+fixedbugs/issue52788.go
+fixedbugs/issue52788a.go
 fixedbugs/issue52841.go
 fixedbugs/issue52846.go
 fixedbugs/issue52856.go
@@ -1487,6 +1505,7 @@ fixedbugs/issue56923.go
 fixedbugs/issue5698.go
 fixedbugs/issue56990.go
 fixedbugs/issue5704.go
+fixedbugs/issue57184.go
 fixedbugs/issue57309.go
 fixedbugs/issue5753.go
 fixedbugs/issue5755.go
@@ -1653,6 +1672,8 @@ fixedbugs/issue70481.go
 fixedbugs/issue7050.go
 fixedbugs/issue7083.go
 fixedbugs/issue71184.go
+fixedbugs/issue71225.go
+fixedbugs/issue71226.go
 fixedbugs/issue7129.go
 fixedbugs/issue7150.go
 fixedbugs/issue7153.go
@@ -2010,6 +2031,7 @@ range2.go
 range3.go
 range4.go
 rangegen.go
+recover.go
 recover1.go
 recover2.go
 recover3.go
@@ -2018,8 +2040,10 @@ recover5.go
 reflectmethod1.go
 reflectmethod2.go
 reflectmethod3.go
+reflectmethod4.go
 reflectmethod5.go
 reflectmethod6.go
+reflectmethod7.go
 reflectmethod8.go
 rename.go
 rename1.go
@@ -2327,6 +2351,7 @@ typeparam/min.go
 typeparam/mincheck.go
 typeparam/minimp.go
 typeparam/mutualimp.go
+typeparam/nested.go
 typeparam/ordered.go
 typeparam/orderedmap.go
 typeparam/orderedmapsimp.go

@@ -7,7 +7,7 @@
 //! not end the others, and the workspace is built with panic = "abort".
 
 use crate::recipe::Verdict;
-use crate::regex::Regex;
+use dyigo_regex::Regex;
 use crate::run::output;
 use dyigo_load::{Loader, RELEASE};
 use dyigo_syntax::scanner::{unquote, Comments, Event, LitKind, Scanner, Tok};

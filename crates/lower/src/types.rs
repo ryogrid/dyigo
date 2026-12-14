@@ -445,7 +445,10 @@ impl Lower<'_> {
         if let Some(f) = self.direct_methods.get(&key) {
             return *f;
         }
+        // It does not belong to the code that is being lowered.
+        let at = std::mem::replace(&mut self.at, 0);
         let f = self.make_direct_method(t, name, s);
+        self.at = at;
         self.direct_methods.insert(key, f);
         f
     }

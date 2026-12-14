@@ -1,7 +1,10 @@
 //! Finds and parses the packages of a program, with everything they import.
 //! Oracle: go/build/build.go and cmd/go/internal/load, as far as needed to compile
 //! programs that use only the standard library and their own module.
+//! Packages that import "C" are processed by cgo first, see cgo.rs.
 
+pub mod cgo;
+mod flags;
 mod overlay;
 mod patterns;
 pub mod tags;
@@ -43,6 +46,8 @@ pub struct Package {
     pub file_names: Vec<PathBuf>,
     /// Assembly files permitted by build tags (directories only).
     pub asm_files: Vec<PathBuf>,
+    /// If the package imports "C".
+    pub cgo: Option<cgo::Build>,
     /// E.g. "go1.27"; empty permits everything. Files may have their own version.
     pub go_version: String,
     pub in_std: bool,
@@ -70,6 +75,9 @@ impl Program {
 pub struct Loader {
     goroot: PathBuf,
     pub tags: Tags,
+    /// For packages that import "C". Those of the standard library do so only if a rule of the
+    /// overlay says it; all others have the tag "cgo".
+    pub cgo: Option<cgo::Cgo>,
     /// See `overlay.rs`.
     overlay: Option<PathBuf>,
     rules: overlay::Rules,
@@ -113,7 +121,7 @@ struct State {
 impl Loader {
     pub fn new(goroot: PathBuf) -> Loader {
         Loader {
-            goroot, tags: Tags::default(), overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::new(),
+            goroot, tags: Tags::default(), cgo: None, overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::new(),
             local_prefix: None, set_strings: vec![], source_map: Rc::default(), next_id: 0,
         }
     }
@@ -252,7 +260,7 @@ impl Loader {
             return Ok(Found { path, source: source.clone(), go_version: self.go_version.clone(), in_std: false });
         }
         if path == "C" {
-            return Err("import \"C\": cgo is not supported".into());
+            return Err("import \"C\": cgo is disabled".into());
         }
 
         let std = |path: String| {
@@ -317,21 +325,33 @@ impl Loader {
     fn parse_package(&mut self, f: Found, out: &mut Program, tests: Option<&mut test::Tests>) -> Result<Package, String> {
         let mut p = Package {
             path: f.path, dir: PathBuf::new(), name: String::new(), files: vec![], file_names: vec![], asm_files: vec![],
-            go_version: f.go_version, in_std: f.in_std, imports: BTreeMap::new(),
+            cgo: None, go_version: f.go_version, in_std: f.in_std, imports: BTreeMap::new(),
         };
+        // Files that import "C", and those in other languages.
+        let (mut cgo_files, mut others) = (vec![], vec![]);
+        let imports_c = |f: &File| f.imports.iter().any(|i| i.path == "C");
+        let mut tags = self.tags.clone();
         match f.source {
             Source::Files(files) => {
+                tags.set("cgo", self.cgo.is_some());
                 p.dir = files.first().and_then(|f| f.parent()).map(Into::into).unwrap_or_default();
                 for path in files {
                     let src = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                     let file = self.parse(&path, &src, out);
-                    self.add_file(&mut p, path, file);
+                    if imports_c(&file) && self.cgo.is_some() {
+                        cgo_files.push((path, file, src));
+                    } else {
+                        self.add_file(&mut p, path, file);
+                    }
                 }
+                self.run_cgo(&mut p, cgo_files, &others, &tags, out)?;
             }
             Source::Dir(dir) => {
                 let mut excluded = false;
                 let rule = if p.in_std { self.rules.get(&p.path) } else { Default::default() };
-                let mut tags = self.tags.clone();
+                if self.cgo.is_some() && (!p.in_std || rule.cgo) {
+                    tags.set("cgo", true);
+                }
                 if rule.noarch {
                     tags.set("amd64", false);
                 }
@@ -340,11 +360,13 @@ impl Loader {
                 let mut first: Option<(String, String)> = None;
                 for (name, path) in self.list(&dir)? {
                     let (go, test) = (name.ends_with(".go"), name.ends_with("_test.go"));
-                    if !(go || name.ends_with(".s")) || name.starts_with(['_', '.']) || test && tests.is_none() {
+                    let ext = name.rsplit_once('.').map_or("", |n| n.1);
+                    let foreign = cgo::foreign(ext).is_some() || matches!(ext, "S" | "sx" | "syso");
+                    if !(go || ext == "s" || foreign && !p.in_std | rule.cgo) || name.starts_with(['_', '.']) || test && tests.is_none() {
                         continue;
                     }
                     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-                    let src = std::fs::read(&path).map_err(|e| err(&e))?;
+                    let src = if ext == "syso" { vec![] } else { std::fs::read(&path).map_err(|e| err(&e))? };
                     if !tags.match_name(&name) || !tags.match_header(&src).map_err(|e| err(&e))? {
                         excluded |= go;
                         continue;
@@ -358,12 +380,11 @@ impl Loader {
                         continue;
                     }
                     if !go {
-                        p.asm_files.push(path);
+                        if foreign { others.push(path) } else { p.asm_files.push(path) }
                         continue;
                     }
                     let mut file = self.parse(&path, &src, out);
-                    let uses_cgo = !self.tags.contains("cgo") && file.imports.iter().any(|i| i.path == "C");
-                    if uses_cgo || file.package.name == "documentation" {
+                    if imports_c(&file) && !tags.contains("cgo") || file.package.name == "documentation" {
                         excluded = true;
                         continue;
                     }
@@ -373,6 +394,13 @@ impl Loader {
                     let (a, file1) = first.get_or_insert_with(|| (b.into(), name.clone()));
                     if !a.is_empty() && !b.is_empty() && a != b {
                         return Err(format!("found packages {a} ({file1}) and {b} ({name}) in {}", dir.display()));
+                    }
+                    if imports_c(&file) && test {
+                        return Err(format!("use of cgo in test {name} not supported"));
+                    }
+                    if imports_c(&file) {
+                        cgo_files.push((path, file, src));
+                        continue;
                     }
                     for (_, var, value) in self.set_strings.iter().filter(|s| s.0 == p.path) {
                         test::set_string(&mut file, var, value.as_bytes(), &mut self.next_id);
@@ -398,6 +426,7 @@ impl Loader {
                 for (path, file, _) in files {
                     self.add_file(&mut p, path, file);
                 }
+                self.run_cgo(&mut p, cgo_files, &others, &tags, out)?;
                 let none = p.files.is_empty();
                 match tests {
                     Some(t) if !own_tests.is_empty() || !external_tests.is_empty() => self.add_tests(&mut p, [own_tests, external_tests], t)?,
@@ -410,6 +439,40 @@ impl Loader {
             }
         }
         Ok(p)
+    }
+
+    /// Adds what cgo makes of the files that import "C".
+    fn run_cgo(
+        &mut self, p: &mut Package, files: Vec<(PathBuf, File, Vec<u8>)>, others: &[PathBuf], tags: &Tags, out: &mut Program,
+    ) -> Result<(), String> {
+        if files.is_empty() {
+            let ext = |f: &PathBuf| f.extension().and_then(|e| cgo::foreign(e.to_str()?));
+            if let Some((f, lang)) = others.iter().find_map(|f| Some((f, ext(f)?))) {
+                let name = f.file_name().unwrap().to_string_lossy();
+                return Err(format!("package {}: {lang} source files not allowed when not using cgo or SWIG: {name}", p.path));
+            }
+            let objects: Vec<_> = others.iter().filter(|f| f.extension().is_some_and(|e| e == "syso")).cloned().collect();
+            if !objects.is_empty() {
+                p.cgo = Some(cgo::Build::of_objects(objects));
+            }
+            return Ok(());
+        }
+        if !out.syntax_errors.is_empty() {
+            // Reported with better positions than by cgo.
+            files.into_iter().for_each(|(path, file, _)| self.add_file(p, path, file));
+            return Ok(());
+        }
+        let inputs: Vec<_> = files.iter().map(|(path, file, src)| cgo::Input { path, file, src }).collect();
+        let others: Vec<_> = others.iter().cloned().chain(std::mem::take(&mut p.asm_files)).collect();
+        let cgo = self.cgo.clone().expect("cgo is enabled");
+        let (generated, build) = cgo.run(&p.path, &p.dir, &inputs, &others, tags)?;
+        for path in generated {
+            let src = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let file = self.parse(&path, &src, out);
+            self.add_file(p, path, file);
+        }
+        p.cgo = Some(build);
+        Ok(())
     }
 
     fn add_file(&mut self, p: &mut Package, path: PathBuf, file: File) {

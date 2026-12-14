@@ -293,9 +293,18 @@ struct Physical {
 unsafe fn walk(g: *const G, mut pc: usize, mut trap: bool, mut fp: usize, mut f: impl FnMut(Physical) -> bool) {
     let sigpanic = rt_sigpanic as *const () as usize..rt_sigpanic_end as *const () as usize;
     let mut low = (*g).stack_lo;
+    let mut callback = (*g).callback;
     loop {
         if pc != 0 && !f(Physical { pc, trap, fp }) {
             return;
+        }
+        // At the frame of crosscall2, go on with that of rt_cgocall.
+        if !callback.is_null() && fp > callback as usize {
+            if (*callback).sp == 0 {
+                return;
+            }
+            fp = (*callback).sp + 48;
+            callback = (*callback).outer;
         }
         // Foreign code may use the register for something else.
         if fp <= low || fp >= (*g).stack_hi - 16 || fp % 8 != 0 {
@@ -311,8 +320,8 @@ unsafe fn walk(g: *const G, mut pc: usize, mut trap: bool, mut fp: usize, mut f:
 /// The same for a goroutine that is parked, not started or stopped by a signal.
 unsafe fn walk_other(g: *const G, mut f: impl FnMut(Physical) -> bool) {
     match (*g).status {
-        // Saved by rt_with_regs.
-        Status::Parked if (*g).sp != 0 => walk(g, 0, false, *((*g).sp as *const usize).add(6), f),
+        // Saved by rt_with_regs or rt_cgocall.
+        Status::Parked | Status::Foreign if (*g).sp != 0 => walk(g, 0, false, *((*g).sp as *const usize).add(6), f),
         Status::Running if !(*g).context.is_null() => {
             let regs = &(*(*g).context).uc_mcontext.gregs;
             let [pc, fp, sp] = [libc::REG_RIP, libc::REG_RBP, libc::REG_RSP].map(|r| regs[r as usize] as usize);
@@ -595,6 +604,7 @@ unsafe fn print_others(out: &mut Out, me: *const G, level: usize) {
         out.text.push('\n');
         let status = match (*g).status {
             Status::Parked => (*g).reason,
+            Status::Foreign => "syscall",
             _ if syscall => "syscall",
             _ => "runnable",
         };

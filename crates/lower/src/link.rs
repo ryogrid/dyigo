@@ -3,9 +3,10 @@
 
 use crate::{Lower, Package};
 use dyigo_syntax::ast::Decl;
+use dyigo_syntax::Pos;
 use dyigo_tir::FuncId;
 use dyigo_types2::ObjId;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Go functions called by generated code.
 const CALLED: &[&str] = &[
@@ -18,7 +19,7 @@ const CALLED: &[&str] = &[
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
 const HOOKS: &[&str] = &[
     "runtime.rtMain", "runtime.rtError", "runtime.rtFatalPanic", "runtime.rtSigpanic", "runtime.rtGoexit", "runtime.rtClearPools",
-    "runtime.rtTimers", "runtime.rtRunTimer",
+    "runtime.rtTimers", "runtime.rtRunTimer", "runtime.cgocallbackg",
 ];
 
 /// Names that functions of overlay/runtime show in place of their own.
@@ -33,6 +34,12 @@ pub(crate) struct Links {
     defs: HashMap<String, ObjId>,
     /// Functions implemented outside of Go, which several packages may declare.
     pub externals: HashMap<String, FuncId>,
+    /// Symbols of C code that Go variables stand for (`//go:cgo_import_static`).
+    pub foreign: HashSet<String>,
+    /// Go functions called by C code (`//go:cgo_export_static`).
+    pub exported: Vec<String>,
+    /// Positions of functions with `//go:cgo_unsafe_args`.
+    pub c_frames: HashSet<Pos>,
 }
 
 impl Lower<'_> {
@@ -40,6 +47,16 @@ impl Lower<'_> {
         for p in packages {
             let scope = self.c.package(p.id).scope;
             for f in &p.files {
+                for d in &f.pragmas {
+                    match (d.text.split_whitespace().collect::<Vec<_>>()[..].as_ref(), d.owner) {
+                        (["go:cgo_import_static", name], _) => drop(self.links.foreign.insert(name.to_string())),
+                        // The entry point, which code generation makes.
+                        (["go:cgo_export_static", "main"], _) => {}
+                        (["go:cgo_export_static", name, ..], _) => self.links.exported.push(name.to_string()),
+                        (["go:cgo_unsafe_args"], Some(f)) => drop(self.links.c_frames.insert(f)),
+                        _ => {}
+                    }
+                }
                 for d in &f.directives {
                     let mut w = d.text.split_whitespace();
                     if !matches!(w.next(), Some("//go:linkname" | "//go:linknamestd")) {
@@ -109,6 +126,12 @@ impl Lower<'_> {
         CALLED.iter().for_each(|s| {
             get(s);
         });
+        let exported = std::mem::take(&mut self.links.exported);
+        for s in &exported {
+            let o = *self.links.defs.get(s).unwrap_or_else(|| panic!("exported function {s} is not defined"));
+            self.func_instance(o, vec![]);
+        }
+        let get = |s: &&str| self.func_instance(self.links.defs[*s], vec![]);
         self.p.hooks = HOOKS.iter().map(get).collect();
     }
 }

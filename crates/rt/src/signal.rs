@@ -3,6 +3,7 @@
 use crate::sched::{self, getg};
 use crate::symtab::fatal_signal;
 use crate::write_stderr;
+use std::fmt::Write;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
 
@@ -82,6 +83,56 @@ fn reserved(sig: i32) -> bool {
     [0, libc::SIGKILL, libc::SIGSTOP, libc::SIGSEGV, libc::SIGBUS, sched::STOP_SIGNAL, 32, 33].contains(&sig)
 }
 
+/// For signals that mean a fault in C code. Go code does not cause them.
+pub unsafe fn init_cgo() {
+    for s in [libc::SIGABRT, libc::SIGFPE, libc::SIGILL] {
+        handle(s, fatal_in_c, 0);
+    }
+}
+
+/// Writes to standard error without the allocator, whose lock may be held.
+struct Stderr;
+impl std::fmt::Write for Stderr {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        unsafe { write_stderr(s.as_bytes()) };
+        Ok(())
+    }
+}
+
+/// Ends the program as sighandler and fatalsignal of the oracle do.
+extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    let name = match sig {
+        libc::SIGSEGV => "SIGSEGV: segmentation violation",
+        libc::SIGBUS => "SIGBUS: bus error",
+        libc::SIGFPE => "SIGFPE: floating-point exception",
+        libc::SIGILL => "SIGILL: illegal instruction",
+        _ => "SIGABRT: abort",
+    };
+    unsafe {
+        let g = getg();
+        // The first thread only waits, and gets signals sent to the process.
+        if g.is_null() && libc::gettid() != libc::getpid() {
+            // raisebadsignal: the matter of C code alone.
+            libc::signal(sig, libc::SIG_DFL);
+            let mut set = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, sig);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, null_mut());
+            libc::raise(sig);
+        }
+        let pc = (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RIP as usize];
+        let _ = write!(Stderr, "{name}\nPC={pc:#x} m=0 sigcode={}", (*info).si_code as i64 as u64);
+        if sig == libc::SIGSEGV || sig == libc::SIGBUS {
+            let _ = write!(Stderr, " addr={:#x}", (*info).si_addr() as usize);
+        }
+        if !g.is_null() && (*g).status == sched::Status::Foreign {
+            let _ = write!(Stderr, "\nsignal arrived during cgo execution\n\ngoroutine {} [syscall]:", (*g).id);
+        }
+        write_stderr(b"\n");
+        libc::_exit(2)
+    }
+}
+
 // Continues on the stack of the faulting goroutine as if it had called
 // rtSigpanic at the faulting instruction.
 std::arch::global_asm!(
@@ -98,6 +149,9 @@ extern "C" fn sigpanic(sig: u32, code: usize, addr: usize, pc: usize) -> ! {
 extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
     unsafe {
         let g = getg();
+        if g.is_null() && crate::cgo::enabled() || !g.is_null() && (*g).status == sched::Status::Foreign {
+            fatal_in_c(sig, info, uc);
+        }
         let addr = (*info).si_addr() as usize;
         if !g.is_null() && addr < (*g).stack_lo + 65536 && addr + (1 << 20) > (*g).stack_lo {
             let (sp, lo, hi) = ((*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RSP as usize], (*g).stack_lo, (*g).stack_hi);

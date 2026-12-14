@@ -19,6 +19,8 @@ pub enum Status {
     Running,
     /// Blocked under the runtime lock with `sp` published.
     Parked,
+    /// In a C function, also with `sp` published, see cgo.rs.
+    Foreign,
 }
 
 pub struct G {
@@ -40,6 +42,8 @@ pub struct G {
     pub go: *mut u8,
     /// Does not count as a goroutine of the program.
     pub system: bool,
+    /// Runs on a thread that was created by C code.
+    pub adopted: bool,
     /// Holds processor `pin - 1`, see `rt_proc_pin`.
     pin: usize,
     pins: u32,
@@ -57,6 +61,8 @@ pub struct G {
     pub locked: u32,
     /// Signal, code, address and pc of the fault that raised the current panic.
     pub signal: [usize; 4],
+    /// The innermost call from C on this stack.
+    pub callback: *mut crate::cgo::Callback,
     pub frame: *mut DeferFrame,
     pub panics: *mut Panic,
     /// Handshake of `recover`, see panic.rs.
@@ -73,10 +79,10 @@ pub struct G {
 }
 
 impl G {
-    const fn new(wake: &'static AtomicU32) -> G {
+    fn new(wake: &'static AtomicU32) -> G {
         G {
             id: 0, next: null_mut(), prev: null_mut(), status: Status::Starting, sp: 0, stack_hi: 0, stack_lo: 0, context: null_mut(), thread: 0, base: 0,
-            start: std::ptr::null(), reason: "", since: 0, parent: 0, go_pc: 0, signal: [0; 4], wake, go: null_mut(), system: false, pin: 0, pins: 0, printing: 0, deadline: 0,
+            start: std::ptr::null(), reason: "", since: 0, parent: 0, go_pc: 0, signal: [0; 4], wake, go: null_mut(), system: false, adopted: false, callback: null_mut(), pin: 0, pins: 0, printing: 0, deadline: 0,
             frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), locked: 0, bubble: null_mut(), idle: false,
             busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
         }
@@ -201,6 +207,114 @@ pub unsafe fn first_g() -> *mut G {
     ALL
 }
 
+impl G {
+    unsafe fn free(g: *mut G) {
+        drop(Box::from_raw((*g).wake.as_ptr().cast::<AtomicU32>()));
+        drop(Box::from_raw(g));
+    }
+    /// Adds it to the list of all goroutines. The lock is held.
+    unsafe fn link(&mut self) {
+        self.id = NEXT_ID;
+        NEXT_ID += 1;
+        self.next = ALL;
+        if !ALL.is_null() {
+            (*ALL).prev = self;
+        }
+        ALL = self;
+        THREADS += 1;
+        USER += !self.system as usize;
+        let running = self.status != Status::Parked;
+        RUNNING += running as usize;
+        let creator = getg();
+        if !self.system && !creator.is_null() && !(*creator).bubble.is_null() {
+            self.bubble = (*creator).bubble;
+            self.idle = !running;
+            bubble::count(self.bubble, 1, running as i64);
+        }
+    }
+    /// The reverse, for a running goroutine.
+    unsafe fn unlink(&mut self) {
+        if self.prev.is_null() {
+            ALL = self.next;
+        } else {
+            (*self.prev).next = self.next;
+        }
+        if !self.next.is_null() {
+            (*self.next).prev = self.prev;
+        }
+        self.cache.flush();
+        RUNNING -= 1;
+        if !self.bubble.is_null() {
+            bubble::ended(self);
+        }
+        THREADS -= 1;
+        USER -= !self.system as usize;
+    }
+    /// Records the current thread and its stack.
+    unsafe fn set_thread(&mut self) {
+        let mut attr = std::mem::zeroed();
+        libc::pthread_getattr_np(libc::pthread_self(), &mut attr);
+        let (mut lo, mut size) = (null_mut(), 0);
+        libc::pthread_attr_getstack(&attr, &mut lo, &mut size);
+        libc::pthread_attr_destroy(&mut attr);
+        self.thread = libc::pthread_self();
+        self.stack_lo = lo as usize;
+        self.stack_hi = lo as usize + size;
+    }
+}
+
+const ALT_STACK: usize = 1 << 20;
+
+/// Signals are handled on a separate stack so that overflow can be reported
+/// and printed with a traceback.
+unsafe fn alt_stack() {
+    let p = libc::mmap(null_mut(), ALT_STACK, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+    let ss = libc::stack_t { ss_sp: p, ss_flags: 0, ss_size: ALT_STACK };
+    libc::sigaltstack(&ss, null_mut());
+}
+unsafe fn free_alt_stack() {
+    let mut old: libc::stack_t = std::mem::zeroed();
+    let off = libc::stack_t { ss_sp: null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
+    libc::sigaltstack(&off, &mut old);
+    libc::munmap(old.ss_sp, old.ss_size);
+}
+
+/// Makes the current thread, which C code created, a goroutine for the time of a call to Go.
+/// Returns its previous signal mask, and whether it got a stack for signals.
+pub unsafe fn adopt() -> (*mut G, libc::sigset_t, bool) {
+    let g = Box::into_raw(Box::new(G::new(Box::leak(Box::default()))));
+    (*g).status = Status::Running;
+    (*g).adopted = true;
+    (*g).set_thread();
+    let mut ss: libc::stack_t = std::mem::zeroed();
+    libc::sigaltstack(std::ptr::null(), &mut ss);
+    let own_alt = ss.ss_flags & libc::SS_DISABLE != 0;
+    if own_alt {
+        alt_stack();
+    }
+    CURRENT.set(g);
+    let (mut stop, mut mask) = (std::mem::zeroed(), std::mem::zeroed());
+    libc::sigemptyset(&mut stop);
+    libc::sigaddset(&mut stop, STOP_SIGNAL);
+    libc::pthread_sigmask(libc::SIG_UNBLOCK, &stop, &mut mask);
+    lock();
+    (*g).link();
+    unlock();
+    (g, mask, own_alt)
+}
+pub unsafe fn abandon((g, mask, own_alt): (*mut G, libc::sigset_t, bool)) {
+    lock();
+    (*g).unlink();
+    unlock();
+    // From here on no stop signal is sent to this thread.
+    libc::pthread_sigmask(libc::SIG_SETMASK, &mask, null_mut());
+    CURRENT.set(null_mut());
+    if own_alt {
+        free_alt_stack();
+    }
+    G::free(g);
+}
+
 /// Starts a goroutine. The lock is held, which also keeps a collection from
 /// missing `start` before the new goroutine is in the list. `parked` leaves it
 /// waiting for `ready`.
@@ -216,24 +330,10 @@ pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *m
         reused.write(new);
         reused
     };
-    (*g).id = NEXT_ID;
-    (*g).next = ALL;
     (*g).status = if parked { Status::Parked } else { Status::Starting };
     (*g).start = start;
     (*g).system = system;
-    NEXT_ID += 1;
-    if !ALL.is_null() {
-        (*ALL).prev = g;
-    }
-    ALL = g;
-    THREADS += 1;
-    USER += !system as usize;
-    RUNNING += !parked as usize;
-    if !system && !getg().is_null() && !(*getg()).bubble.is_null() {
-        (*g).bubble = (*getg()).bubble;
-        (*g).idle = parked;
-        bubble::count((*g).bubble, 1, !parked as i64);
-    }
+    (*g).link();
     if !reused.is_null() {
         if !parked {
             wake(g);
@@ -265,33 +365,16 @@ extern "C" fn thread_main(arg: *mut libc::c_void) -> *mut libc::c_void {
     unsafe {
         let g: *mut G = arg.cast();
         CURRENT.set(g);
-        let mut attr = std::mem::zeroed();
-        libc::pthread_getattr_np(libc::pthread_self(), &mut attr);
-        let (mut lo, mut size) = (null_mut(), 0);
-        libc::pthread_attr_getstack(&attr, &mut lo, &mut size);
-        libc::pthread_attr_destroy(&mut attr);
-        // Signals are handled on a separate stack so that overflow can be reported
-        // and printed with a traceback.
-        const ALT: usize = 1 << 20;
-        let alt = libc::mmap(null_mut(), ALT, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
-        let ss = libc::stack_t { ss_sp: alt, ss_flags: 0, ss_size: ALT };
-        libc::sigaltstack(&ss, null_mut());
-
+        alt_stack();
         lock();
-        (*g).thread = libc::pthread_self();
-        (*g).stack_lo = lo as usize;
-        (*g).stack_hi = lo as usize + size;
+        (*g).set_thread();
         unlock();
         rt_thread_run(g.cast(), &mut (*g).base);
 
         // No stop signal is sent to this thread any more.
-        let mut old: libc::stack_t = std::mem::zeroed();
-        let off = libc::stack_t { ss_sp: null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
-        libc::sigaltstack(&off, &mut old);
-        libc::munmap(old.ss_sp, old.ss_size);
+        free_alt_stack();
         CURRENT.set(null_mut());
-        drop(Box::from_raw((*g).wake.as_ptr().cast::<AtomicU32>()));
-        drop(Box::from_raw(g));
+        G::free(g);
         null_mut()
     }
 }
@@ -343,22 +426,11 @@ const MAX_IDLE: usize = 1000;
 /// Ends the current goroutine.
 pub unsafe fn finish() -> ! {
     let g = getg();
+    if (*g).adopted {
+        crate::fatal("runtime.Goexit called in a thread that was not created by the Go runtime");
+    }
     lock();
-    if (*g).prev.is_null() {
-        ALL = (*g).next;
-    } else {
-        (*(*g).prev).next = (*g).next;
-    }
-    if !(*g).next.is_null() {
-        (*(*g).next).prev = (*g).prev;
-    }
-    (*g).cache.flush();
-    RUNNING -= 1;
-    if !(*g).bubble.is_null() {
-        bubble::ended(g);
-    }
-    THREADS -= 1;
-    USER -= !(*g).system as usize;
+    (*g).unlink();
     check_deadlock();
     if NIDLE < MAX_IDLE && (*g).locked == 0 {
         // Starting a thread takes long, so it waits for another goroutine.
@@ -375,7 +447,8 @@ pub unsafe fn finish() -> ! {
 
 /// Reports that nothing can ever run again.
 unsafe fn check_deadlock() {
-    if RUNNING == 0 && SLEEPING == 0 && !crate::timer::pending() {
+    // Threads of C code may still call Go; the oracle is silent then, too.
+    if RUNNING == 0 && SLEEPING == 0 && !crate::cgo::enabled() && !crate::timer::pending() {
         if USER == 0 {
             fatal_all("no goroutines (main called runtime.Goexit) - deadlock!");
         }

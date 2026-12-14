@@ -1,5 +1,5 @@
-//! Runs tests/diff/*.go and compares with the recorded behaviour of the official
-//! go1.27.4 (tools/record-diff.sh).
+//! Runs the programs in tests/diff, which are files or directories, and compares with the
+//! recorded behaviour of the official go1.27.4 (tools/record-diff.sh).
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -41,7 +41,7 @@ fn matches_official_toolchain() {
     let mut n = 0;
     for e in std::fs::read_dir(root.join("tests/diff")).unwrap().flatten() {
         let src = e.path();
-        if src.extension().is_none_or(|x| x != "go") {
+        if src.extension().is_none_or(|x| x != "go") && !src.is_dir() {
             continue;
         }
         let want = std::fs::read_to_string(src.with_extension("want")).unwrap();

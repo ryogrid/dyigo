@@ -6,3 +6,4 @@ license-file.workspace = true
 
 [dependencies]
 dyigo-syntax = { path = "../syntax" }
+dyigo-regex = { path = "../regex" }

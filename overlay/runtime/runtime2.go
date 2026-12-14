@@ -60,6 +60,7 @@ type g struct {
 	bubble         *synctestBubble
 	schedlink      *g
 	wakeups        uint32 // semaphore, see gopark
+	nocgocallback  bool
 	self           m
 }
 
@@ -71,6 +72,8 @@ type m struct {
 	mallocing   int32
 	throwing    throwType
 	traceback   uint8
+	lockedExt   uint32 // by LockOSThread
+	lockedInt   uint32 // by calls from C
 	ditEnabled  bool
 	cheaprand   uint32
 	cheaprand64 uint64
@@ -178,8 +181,6 @@ func cgoCheckPtrWrite(dst *unsafe.Pointer, src unsafe.Pointer)                {}
 func addb(p *byte, n uintptr) *byte {
 	return (*byte)(unsafe.Pointer(uintptr(unsafe.Pointer(p)) + n))
 }
-
-var cgoAlwaysFalse bool
 
 type notInHeap struct{}
 

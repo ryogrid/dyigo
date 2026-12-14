@@ -91,6 +91,9 @@ pub struct Func {
     pub external: bool,
     /// The outermost functions of the main goroutine, which tracebacks show as such.
     pub noinline: bool,
+    /// Parameters and results form one C struct: the function passes the address of the first
+    /// one to C (`//go:cgo_unsafe_args`).
+    pub c_frame: bool,
     /// For method wrappers: the method behind it, to forward the handshake.
     pub wrapper_of: Option<FuncId>,
 }
@@ -99,6 +102,8 @@ pub struct Global {
     pub symbol: String,
     pub ty: Ty,
     pub init: Data,
+    /// Defined by C code, with exactly this symbol.
+    pub foreign: bool,
 }
 
 /// Static data of a global.
@@ -113,6 +118,8 @@ pub enum Data {
     Bytes(Vec<u8>),
     /// Address of a global.
     Addr(GlobalId),
+    /// Address of a part of a global, by its offset.
+    Part(GlobalId, u64),
     /// A func value without captures.
     Func(FuncId),
     /// Pointer to a backing array and length.

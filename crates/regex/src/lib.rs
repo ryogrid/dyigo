@@ -1,6 +1,6 @@
 //! A small regular expression matcher for the syntax of package regexp that the
-//! test suites use. It only answers whether there is a match, by simulating an
-//! NFA, so it runs in linear time like the original.
+//! official test suites and cmd/go use. It only answers whether there is a match, by
+//! simulating an NFA, so it runs in linear time like the original.
 
 type Class = Vec<(char, char)>;
 

@@ -242,6 +242,23 @@ func rt_sigpipe()
 //go:linkname rt_signals_block rt_signals_block
 func rt_signals_block(how int)
 
+// cgo.
+
+//go:linkname rt_cgocall rt_cgocall
+func rt_cgocall(fn, arg unsafe.Pointer) int32
+
+//go:linkname rt_cgo_init rt_cgo_init
+func rt_cgo_init()
+
+//go:linkname rt_setenv rt_setenv
+func rt_setenv(k, v unsafe.Pointer)
+
+//go:linkname rt_is_global rt_is_global
+func rt_is_global(p unsafe.Pointer) bool
+
+//go:linkname rt_object_noscan rt_object_noscan
+func rt_object_noscan(p unsafe.Pointer) bool
+
 // Panics, functions and tracebacks.
 
 //go:linkname rt_panic rt_panic

@@ -180,6 +180,9 @@ unsafe fn unwind(mut p: Panic) -> ! {
             if goexit {
                 rt_goexit();
             }
+            while !(*g).callback.is_null() && ((*g).callback as usize) < f as usize {
+                (*g).callback = (*(*g).callback).outer;
+            }
             rt_resume(f);
         }
     }

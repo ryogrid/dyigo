@@ -33,15 +33,16 @@ func rtMain(c int32, v **byte, start func()) {
 	exithook.Gosched = Gosched
 	exithook.Goid = rt_goid
 	exithook.Throw = throw
+	if iscgo {
+		mainInitDoneChan = make(chan bool)
+		rt_cgo_init()
+	}
 	// Programs may do things in init that only the main thread can do.
-	LockOSThread()
+	lockOSThread()
 	start()
 	exithook.Run(0)
 	exit(0)
 }
-
-// rtInitDone is called between the initialisation of packages and main.main.
-func rtInitDone() { UnlockOSThread() }
 
 // rtGoexit runs the function of a new goroutine. It shows as runtime.goexit.
 func rtGoexit(fn func()) { fn() }
@@ -78,10 +79,34 @@ func Breakpoint() { breakpoint() }
 
 // LockOSThread wires the calling goroutine to its current operating system thread.
 // Every goroutine has a thread of its own, which ends with it if it is still wired then.
-func LockOSThread() { rt_lock_thread(1) }
+func LockOSThread() {
+	getg().m.lockedExt++
+	rt_lock_thread(1)
+}
 
 // UnlockOSThread undoes an earlier call to LockOSThread.
-func UnlockOSThread() { rt_lock_thread(-1) }
+func UnlockOSThread() {
+	if mp := getg().m; mp.lockedExt > 0 {
+		mp.lockedExt--
+		rt_lock_thread(-1)
+	}
+}
+
+// The same for the runtime itself.
+func lockOSThread() {
+	getg().m.lockedInt++
+	rt_lock_thread(1)
+}
+
+func unlockOSThread() {
+	getg().m.lockedInt--
+	rt_lock_thread(-1)
+}
+
+func lockedOSThread() bool {
+	mp := getg().m
+	return mp.lockedExt != 0 || mp.lockedInt != 0
+}
 
 // GOMAXPROCS sets the maximum number of CPUs that can be executing
 // simultaneously and returns the previous setting. If n < 1, it does not change
@@ -97,9 +122,6 @@ func defaultGOMAXPROCSUpdateGODEBUG() {}
 
 // NumCPU returns the number of logical CPUs usable by the current process.
 func NumCPU() int { return rt_numcpu() }
-
-// NumCgoCall returns the number of cgo calls made by the current process.
-func NumCgoCall() int64 { return 0 }
 
 // NumGoroutine returns the number of goroutines that currently exist.
 func NumGoroutine() int { return rt_gcount() }

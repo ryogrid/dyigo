@@ -8,5 +8,6 @@ time/tzdata: string zipdata lib/time/zoneinfo.zip
 
 # The parts of package runtime that do not depend on gc's scheduler, allocator
 # and function tables. The rest is in overlay/runtime and crates/rt.
-runtime: only alg.go asan0.go atomic_pointer.go compiler.go complex.go dit.go env_posix.go error.go extern.go fastlog2.go fastlog2table.go fipsbypass.go float.go iface.go linkname_shim.go map.go map_fast32.go map_fast64.go map_faststr.go mbarrier.go minmax.go msan0.go msize.go netpoll.go netpoll_epoll.go print.go proflabel.go race0.go rand.go rdebug.go runtime.go runtime1.go slice.go string.go stubs.go tagptr.go tagptr_64bit.go type.go unsafe.go utf8.go write_err.go
-runtime/cgo: only handle.go
+runtime: only alg.go asan0.go atomic_pointer.go cgo.go cgocall.go cgocallback.go compiler.go complex.go dit.go env_posix.go error.go extern.go fastlog2.go fastlog2table.go fipsbypass.go float.go iface.go linkname_shim.go map.go map_fast32.go map_fast64.go map_faststr.go mbarrier.go minmax.go msan0.go msize.go netpoll.go netpoll_epoll.go print.go proflabel.go race0.go rand.go rdebug.go runtime.go runtime1.go slice.go string.go stubs.go tagptr.go tagptr_64bit.go type.go unsafe.go utf8.go write_err.go
+runtime/cgo: only handle.go iscgo.go linux.go
+cmd/cgo/internal/...: cgo

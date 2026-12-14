@@ -106,9 +106,14 @@ impl Emit {
         let mut roots = vec![];
         for g in &globals {
             let (size, align) = self.p.types.size_align(g.ty);
+            let name = global_name(g);
+            if g.foreign {
+                // C code may call it as well, with a type that does not matter here.
+                self.externals.entry(g.symbol.clone()).or_insert_with(|| format!("{name} = external global i8\n"));
+                continue;
+            }
             // runtime.zeroVal, an array of bytes, is used as a value of any type.
             let align = if size >= 8 { align.max(8) } else { align.max(1) };
-            let name = global_name(&g.symbol);
             let (ll, init) = self.global_init(&globals, g.ty, &g.init);
             // reflect relies on faults of writes to this.
             let kind = if g.symbol == "runtime.staticuint64s" { "constant " } else { "global " };
@@ -148,7 +153,7 @@ impl Emit {
             ),
         );
         let z = self.zero_size;
-        self.define("@zero", "constant ", &format!("[{z} x i8] zeroinitializer, align 16"));
+        self.define("@go.zero", "constant ", &format!("[{z} x i8] zeroinitializer, align 16"));
         self.defs.insert("rt_type_equal".into(), units::Def::plain("data", runtime::TYPE_EQUAL.0, runtime::TYPE_EQUAL.1));
         self.defs.insert("rt_type_hash".into(), units::Def::plain("data", runtime::TYPE_HASH.0, runtime::TYPE_HASH.1));
         let main = "define i32 @main(i32 %argc, ptr %argv) {\n  call void @rt_start(ptr @go.program, i32 %argc, ptr %argv)\n  unreachable\n}\n";
@@ -178,6 +183,9 @@ impl Emit {
 
         self.f.dead = liveness::dead_variables(&self.p, f, &self.collecting);
         self.load_captures(&f.captures);
+        if f.c_frame {
+            self.c_frame(&f.params, &f.results);
+        }
         for (i, v) in f.params.iter().enumerate() {
             self.declare(*v, &format!("%p{i}"));
         }
@@ -224,10 +232,14 @@ impl Emit {
         }
         let s = std::mem::take(&mut self.f);
         let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
+        // The optimiser takes more than linear time on huge functions, which are
+        // initialisers of tables in practice. About half of the text are positions.
+        let huge = s.body.len() > 2 << 20;
+        let attrs = if huge { " optnone noinline" } else if f.noinline { " noinline" } else { "" };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
-            self.llty_results(&results), p.concat(), if f.noinline { " noinline" } else { "" }, hash128(key.as_bytes()), units::scope(0), s.allocas, s.body
+            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{attrs} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::scope(0), s.allocas, s.body
         );
         // Like a demangled name of C++, the linkage name tells whether there are parameters.
         let name = escape(f.name.as_bytes());
@@ -243,6 +255,25 @@ impl Emit {
             Some('<') => file,
             Some('/') => dyigo_syntax::line::clean(&file),
             _ => dyigo_syntax::line::clean(&format!("{}/{file}", self.cwd)),
+        }
+    }
+
+    /// Places the parameters and results as in the frame of an assembly function of gc:
+    /// {parameters, padding to a multiple of 8, results}, zeroed.
+    fn c_frame(&mut self, params: &[VarId], results: &[VarId]) {
+        let (mut offs, mut off) = (vec![], 0u64);
+        for (i, v) in params.iter().chain(results).enumerate() {
+            let (size, align) = self.p.types.size_align(self.p.vars[*v as usize].ty);
+            off = off.next_multiple_of(if i == params.len() { 8 } else { align.max(1) });
+            offs.push((*v, off));
+            off += size;
+        }
+        let size = off.next_multiple_of(8);
+        let frame = self.alloca_ll(&format!("[{size} x i8]"), 16);
+        self.emit(&format!("call void @llvm.memset.p0.i64(ptr {frame}, i8 0, i64 {size}, i1 false)"));
+        for (v, off) in offs {
+            let ptr = self.offset(&frame, off);
+            self.f.vars.insert(v, Loc::Stack { ptr, volatile: false });
         }
     }
 
@@ -599,7 +630,7 @@ impl Emit {
     fn zero(&mut self, t: Ty) -> String {
         if self.big(t) {
             self.zero_size = self.zero_size.max(self.p.types.size_align(t).0);
-            return "@zero".into();
+            return "@go.zero".into();
         }
         "zeroinitializer".into()
     }
@@ -720,8 +751,8 @@ fn hash128(b: &[u8]) -> u128 {
 fn quoted(s: &str) -> String {
     format!("@\"{}\"", escape(s.as_bytes()))
 }
-fn global_name(s: &str) -> String {
-    quoted(&format!("var.{s}"))
+fn global_name(g: &Global) -> String {
+    if g.foreign { quoted(&g.symbol) } else { quoted(&format!("var.{}", g.symbol)) }
 }
 fn null(p: &str) -> &str {
     if p == "zeroinitializer" { "null" } else { p }
