@@ -1,0 +1,11 @@
+{
+  "id": "page-12.3-a1",
+  "kind": "page",
+  "title": "write page: Overlay reflect, syscall and Other Packages",
+  "prompt_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/.dwwm/tasks/page-12.3-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/12-Standard-Library-Overlay-Go-Side/12.3-Overlay-reflect-syscall-and-Other-Packages.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-14T20:19:42Z"
+}

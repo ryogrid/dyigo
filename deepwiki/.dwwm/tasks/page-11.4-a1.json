@@ -1,0 +1,11 @@
+{
+  "id": "page-11.4-a1",
+  "kind": "page",
+  "title": "write page: Panic, Defer and Signals",
+  "prompt_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/.dwwm/tasks/page-11.4-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/11-Runtime-dyigo-rt/11.4-Panic-Defer-and-Signals.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-14T20:19:42Z"
+}

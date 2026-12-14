@@ -1,0 +1,11 @@
+{
+  "id": "page-4.1-a1",
+  "kind": "page",
+  "title": "write page: Scanner and Source Positions",
+  "prompt_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/.dwwm/tasks/page-4.1-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/4-Syntax-Frontend/4.1-Scanner-and-Source-Positions.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-14T20:19:41Z"
+}

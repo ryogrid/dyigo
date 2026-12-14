@@ -1,0 +1,988 @@
+{
+  "pages": [
+    {
+      "id": "1",
+      "title": "Overview",
+      "file": "1-Overview.md",
+      "parent": null,
+      "kind": "index",
+      "sources": [
+        "README.md",
+        "TODO.md",
+        "design/00-overview.md",
+        "design/01-architecture.md",
+        "Cargo.toml"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "2",
+      "title": "Driver and Build Pipeline",
+      "file": "2-Driver-and-Build-Pipeline.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/driver/src/main.rs",
+        "design/01-architecture.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "2.1",
+      "title": "The dyigo Command",
+      "file": "2-Driver-and-Build-Pipeline/2.1-The-dyigo-Command.md",
+      "parent": "2",
+      "kind": "leaf",
+      "sources": [
+        "crates/driver/src/main.rs",
+        "crates/driver/Cargo.toml",
+        "README.md"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "2.2",
+      "title": "Parallel Compilation Pool",
+      "file": "2-Driver-and-Build-Pipeline/2.2-Parallel-Compilation-Pool.md",
+      "parent": "2",
+      "kind": "leaf",
+      "sources": [
+        "crates/driver/src/pool.rs",
+        "crates/driver/src/main.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "2.3",
+      "title": "Embedding and the dyigo test Command",
+      "file": "2-Driver-and-Build-Pipeline/2.3-Embedding-and-the-dyigo-test-Command.md",
+      "parent": "2",
+      "kind": "leaf",
+      "sources": [
+        "crates/driver/src/embed.rs",
+        "crates/driver/src/test.rs",
+        "crates/driver/src/main.rs"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "3",
+      "title": "Package Loading",
+      "file": "3-Package-Loading.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/load/src/lib.rs",
+        "design/06-stdlib.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "3.1",
+      "title": "Loader and Package Patterns",
+      "file": "3-Package-Loading/3.1-Loader-and-Package-Patterns.md",
+      "parent": "3",
+      "kind": "leaf",
+      "sources": [
+        "crates/load/src/lib.rs",
+        "crates/load/src/patterns.rs",
+        "crates/load/src/flags.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "3.2",
+      "title": "Modules and Build Constraints",
+      "file": "3-Package-Loading/3.2-Modules-and-Build-Constraints.md",
+      "parent": "3",
+      "kind": "leaf",
+      "sources": [
+        "crates/load/src/modules.rs",
+        "crates/load/src/tags.rs",
+        "crates/syntax/src/constraint.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "3.3",
+      "title": "The Standard Library Overlay",
+      "file": "3-Package-Loading/3.3-The-Standard-Library-Overlay.md",
+      "parent": "3",
+      "kind": "leaf",
+      "sources": [
+        "crates/load/src/overlay.rs",
+        "overlay/MANIFEST",
+        "design/06-stdlib.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "3.4",
+      "title": "Loading Test Variants of Packages",
+      "file": "3-Package-Loading/3.4-Loading-Test-Variants-of-Packages.md",
+      "parent": "3",
+      "kind": "leaf",
+      "sources": [
+        "crates/load/src/test.rs",
+        "crates/load/src/lib.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "4",
+      "title": "Syntax Frontend",
+      "file": "4-Syntax-Frontend.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/syntax/src/lib.rs",
+        "design/02-frontend.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "4.1",
+      "title": "Scanner and Source Positions",
+      "file": "4-Syntax-Frontend/4.1-Scanner-and-Source-Positions.md",
+      "parent": "4",
+      "kind": "leaf",
+      "sources": [
+        "crates/syntax/src/scanner.rs",
+        "crates/syntax/src/line.rs",
+        "crates/syntax/src/unicode.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "4.2",
+      "title": "AST and Parser",
+      "file": "4-Syntax-Frontend/4.2-AST-and-Parser.md",
+      "parent": "4",
+      "kind": "leaf",
+      "sources": [
+        "crates/syntax/src/ast.rs",
+        "crates/syntax/src/parser.rs",
+        "crates/syntax/src/branches.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "4.3",
+      "title": "Printer, Hashing and Build Constraints",
+      "file": "4-Syntax-Frontend/4.3-Printer-Hashing-and-Build-Constraints.md",
+      "parent": "4",
+      "kind": "leaf",
+      "sources": [
+        "crates/syntax/src/printer.rs",
+        "crates/syntax/src/hash.rs",
+        "crates/syntax/src/constraint.rs",
+        "crates/syntax/src/lib.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5",
+      "title": "Type Checker (types2 Port)",
+      "file": "5-Type-Checker-types2-Port.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/types2/src/lib.rs",
+        "design/02-frontend.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.1",
+      "title": "Types, Objects, Scopes and the Universe",
+      "file": "5-Type-Checker-types2-Port/5.1-Types-Objects-Scopes-and-the-Universe.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/types.rs",
+        "crates/types2/src/object.rs",
+        "crates/types2/src/scope.rs",
+        "crates/types2/src/universe.rs",
+        "crates/types2/src/named.rs",
+        "crates/types2/src/alias.rs",
+        "crates/types2/src/signature.rs",
+        "crates/types2/src/struct_.rs",
+        "crates/types2/src/under.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.2",
+      "title": "Checker Core and Declaration Processing",
+      "file": "5-Type-Checker-types2-Port/5.2-Checker-Core-and-Declaration-Processing.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/check.rs",
+        "crates/types2/src/decl.rs",
+        "crates/types2/src/resolver.rs",
+        "crates/types2/src/cycles.rs",
+        "crates/types2/src/initorder.rs",
+        "crates/types2/src/version.rs",
+        "crates/types2/src/validtype.rs",
+        "crates/types2/src/context.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.3",
+      "title": "Expressions, Statements and Calls",
+      "file": "5-Type-Checker-types2-Port/5.3-Expressions-Statements-and-Calls.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/expr.rs",
+        "crates/types2/src/stmt.rs",
+        "crates/types2/src/call.rs",
+        "crates/types2/src/operand.rs",
+        "crates/types2/src/builtins.rs",
+        "crates/types2/src/conversions.rs",
+        "crates/types2/src/assignments.rs",
+        "crates/types2/src/return_.rs",
+        "crates/types2/src/range.rs",
+        "crates/types2/src/index.rs",
+        "crates/types2/src/literals.rs",
+        "crates/types2/src/lookup.rs",
+        "crates/types2/src/typexpr.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.4",
+      "title": "Generics: Inference and Instantiation",
+      "file": "5-Type-Checker-types2-Port/5.4-Generics-Inference-and-Instantiation.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/infer.rs",
+        "crates/types2/src/instantiate.rs",
+        "crates/types2/src/unify.rs",
+        "crates/types2/src/subst.rs",
+        "crates/types2/src/typeparam.rs",
+        "crates/types2/src/termlist.rs",
+        "crates/types2/src/mono.rs",
+        "crates/types2/src/store.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.5",
+      "title": "Interfaces and Type Sets",
+      "file": "5-Type-Checker-types2-Port/5.5-Interfaces-and-Type-Sets.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/interface.rs",
+        "crates/types2/src/typeset.rs",
+        "crates/types2/src/typeterm.rs",
+        "crates/types2/src/union.rs",
+        "crates/types2/src/predicates.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.6",
+      "title": "Constants and Constant Folding",
+      "file": "5-Type-Checker-types2-Port/5.6-Constants-and-Constant-Folding.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/constant.rs",
+        "crates/types2/src/const_.rs",
+        "crates/types2/src/isprint.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "5.7",
+      "title": "Errors, Recording and Type Strings",
+      "file": "5-Type-Checker-types2-Port/5.7-Errors-Recording-and-Type-Strings.md",
+      "parent": "5",
+      "kind": "leaf",
+      "sources": [
+        "crates/types2/src/errors.rs",
+        "crates/types2/src/recording.rs",
+        "crates/types2/src/typestring.rs",
+        "crates/types2/src/exprstring.rs",
+        "crates/types2/src/gcsizes.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "6",
+      "title": "gc Checks Outside types2",
+      "file": "6-gc-Checks-Outside-types2.md",
+      "parent": null,
+      "kind": "leaf",
+      "sources": [
+        "crates/gccheck/src/lib.rs",
+        "crates/gccheck/src/directives.rs",
+        "crates/gccheck/src/decls.rs",
+        "crates/gccheck/src/types.rs",
+        "crates/gccheck/src/sizes.rs",
+        "crates/gccheck/src/frames.rs",
+        "crates/gccheck/src/notinheap.rs",
+        "crates/gccheck/src/walk.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "7",
+      "title": "TIR: The Typed Intermediate Representation",
+      "file": "7-TIR-The-Typed-Intermediate-Representation.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/tir/src/lib.rs",
+        "design/01-architecture.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "7.1",
+      "title": "TIR Types and Interning",
+      "file": "7-TIR-The-Typed-Intermediate-Representation/7.1-TIR-Types-and-Interning.md",
+      "parent": "7",
+      "kind": "leaf",
+      "sources": [
+        "crates/tir/src/types.rs",
+        "crates/tir/src/lib.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "7.2",
+      "title": "TIR Structure, Visiting and SCCs",
+      "file": "7-TIR-The-Typed-Intermediate-Representation/7.2-TIR-Structure-Visiting-and-SCCs.md",
+      "parent": "7",
+      "kind": "leaf",
+      "sources": [
+        "crates/tir/src/lib.rs",
+        "crates/tir/src/visit.rs",
+        "crates/tir/src/scc.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "8",
+      "title": "Lowering to TIR",
+      "file": "8-Lowering-to-TIR.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/lower/src/lib.rs",
+        "design/02-frontend.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "8.1",
+      "title": "Lowering Driver and Monomorphisation",
+      "file": "8-Lowering-to-TIR/8.1-Lowering-Driver-and-Monomorphisation.md",
+      "parent": "8",
+      "kind": "leaf",
+      "sources": [
+        "crates/lower/src/lib.rs",
+        "crates/lower/src/types.rs",
+        "crates/lower/src/link.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "8.2",
+      "title": "Expression and Statement Lowering",
+      "file": "8-Lowering-to-TIR/8.2-Expression-and-Statement-Lowering.md",
+      "parent": "8",
+      "kind": "leaf",
+      "sources": [
+        "crates/lower/src/expr.rs",
+        "crates/lower/src/stmt.rs",
+        "crates/lower/src/stat.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "8.3",
+      "title": "Calls, Builtins and Constants",
+      "file": "8-Lowering-to-TIR/8.3-Calls-Builtins-and-Constants.md",
+      "parent": "8",
+      "kind": "leaf",
+      "sources": [
+        "crates/lower/src/call.rs",
+        "crates/lower/src/builtin.rs",
+        "crates/lower/src/konst.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "8.4",
+      "title": "Range-over-Func Lowering",
+      "file": "8-Lowering-to-TIR/8.4-Range-over-Func-Lowering.md",
+      "parent": "8",
+      "kind": "leaf",
+      "sources": [
+        "crates/lower/src/rangefunc.rs",
+        "crates/lower/src/stmt.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "9",
+      "title": "Inlining and Escape Analysis",
+      "file": "9-Inlining-and-Escape-Analysis.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/inline/src/lib.rs",
+        "crates/escape/src/lib.rs",
+        "design/03-codegen.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "9.1",
+      "title": "Inlining and Devirtualisation",
+      "file": "9-Inlining-and-Escape-Analysis/9.1-Inlining-and-Devirtualisation.md",
+      "parent": "9",
+      "kind": "leaf",
+      "sources": [
+        "crates/inline/src/lib.rs",
+        "crates/inline/src/devirt.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "9.2",
+      "title": "Escape Analysis",
+      "file": "9-Inlining-and-Escape-Analysis/9.2-Escape-Analysis.md",
+      "parent": "9",
+      "kind": "leaf",
+      "sources": [
+        "crates/escape/src/lib.rs",
+        "crates/escape/src/graph.rs",
+        "tools/compare-escape.py"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "10",
+      "title": "LLVM Code Generation",
+      "file": "10-LLVM-Code-Generation.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/emit/src/lib.rs",
+        "design/03-codegen.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "10.1",
+      "title": "Emission Units and Static Data",
+      "file": "10-LLVM-Code-Generation/10.1-Emission-Units-and-Static-Data.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/emit/src/lib.rs",
+        "crates/emit/src/units.rs",
+        "crates/emit/src/data.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "10.2",
+      "title": "Type Descriptors (rtype)",
+      "file": "10-LLVM-Code-Generation/10.2-Type-Descriptors-rtype.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/emit/src/rtype.rs",
+        "crates/emit/src/data.rs",
+        "design/03-codegen.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "10.3",
+      "title": "Expression and Statement Emission",
+      "file": "10-LLVM-Code-Generation/10.3-Expression-and-Statement-Emission.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/emit/src/expr.rs",
+        "crates/emit/src/stmt.rs",
+        "crates/emit/src/combine.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "10.4",
+      "title": "Calls, Runtime Interface and Intrinsics",
+      "file": "10-LLVM-Code-Generation/10.4-Calls-Runtime-Interface-and-Intrinsics.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/emit/src/calls.rs",
+        "crates/emit/src/runtime.rs",
+        "crates/emit/src/intrinsics.ll",
+        "crates/emit/src/intrinsics_v3.ll"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "10.5",
+      "title": "Write Barriers, Liveness and Lifetimes",
+      "file": "10-LLVM-Code-Generation/10.5-Write-Barriers-Liveness-and-Lifetimes.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/emit/src/barrier.rs",
+        "crates/emit/src/liveness.rs",
+        "crates/emit/src/lifetime.rs",
+        "tools/check-barriers.py"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "10.6",
+      "title": "The LLVM FFI Crate",
+      "file": "10-LLVM-Code-Generation/10.6-The-LLVM-FFI-Crate.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/llvm/src/lib.rs",
+        "crates/llvm/src/keep.rs",
+        "crates/llvm/src/late.rs",
+        "crates/llvm/build.rs",
+        "crates/rt/src/level.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "11",
+      "title": "Runtime (dyigo-rt)",
+      "file": "11-Runtime-dyigo-rt.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "crates/rt/src/lib.rs",
+        "design/04-runtime.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "11.1",
+      "title": "Scheduler, Goroutines and Stacks",
+      "file": "11-Runtime-dyigo-rt/11.1-Scheduler-Goroutines-and-Stacks.md",
+      "parent": "11",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/proc.rs",
+        "crates/rt/src/runtime2.rs",
+        "crates/rt/src/stack.rs",
+        "crates/rt/src/lib.rs"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "11.2",
+      "title": "Garbage Collector Interface",
+      "file": "11-Runtime-dyigo-rt/11.2-Garbage-Collector-Interface.md",
+      "parent": "11",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/gc.rs",
+        "overlay/runtime/gc_dyigo.go",
+        "overlay/runtime/proc_gc_dyigo.go",
+        "design/04-runtime.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "11.3",
+      "title": "Interfaces, Type Identity and Symbol Table",
+      "file": "11-Runtime-dyigo-rt/11.3-Interfaces-Type-Identity-and-Symbol-Table.md",
+      "parent": "11",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/iface.rs",
+        "crates/rt/src/types.rs",
+        "crates/rt/src/symtab.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "11.4",
+      "title": "Panic, Defer and Signals",
+      "file": "11-Runtime-dyigo-rt/11.4-Panic-Defer-and-Signals.md",
+      "parent": "11",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/panic.rs",
+        "crates/rt/src/signal.rs",
+        "overlay/runtime/panic.go",
+        "overlay/runtime/signal.go"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "11.5",
+      "title": "Netpoll, OS Interface and Locking",
+      "file": "11-Runtime-dyigo-rt/11.5-Netpoll-OS-Interface-and-Locking.md",
+      "parent": "11",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/netpoll.rs",
+        "crates/rt/src/os.rs",
+        "crates/rt/src/lock.rs",
+        "overlay/runtime/netpoll_dyigo.go"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "11.6",
+      "title": "Runtime Primitives: bytealg, Strings and Printing",
+      "file": "11-Runtime-dyigo-rt/11.6-Runtime-Primitives-bytealg-Strings-and-Printing.md",
+      "parent": "11",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/bytealg.rs",
+        "crates/rt/src/strings.rs",
+        "crates/rt/src/crc32.rs",
+        "crates/rt/src/print.rs",
+        "crates/rt/src/asm.rs",
+        "crates/rt/src/level.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "12",
+      "title": "Standard Library Overlay (Go Side)",
+      "file": "12-Standard-Library-Overlay-Go-Side.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "overlay/MANIFEST",
+        "design/06-stdlib.md",
+        "crates/load/src/overlay.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "12.1",
+      "title": "Overlay Runtime Package",
+      "file": "12-Standard-Library-Overlay-Go-Side/12.1-Overlay-Runtime-Package.md",
+      "parent": "12",
+      "kind": "leaf",
+      "sources": [
+        "overlay/runtime/rt.go",
+        "overlay/runtime/proc.go",
+        "overlay/runtime/runtime2_dyigo.go",
+        "overlay/runtime/type_dyigo.go",
+        "overlay/runtime/misc.go",
+        "overlay/runtime/time_dyigo.go",
+        "overlay/runtime/map_dyigo.go",
+        "overlay/runtime/mfinal_dyigo.go",
+        "overlay/runtime/heapdump_dyigo.go",
+        "overlay/runtime/mprof_dyigo.go",
+        "overlay/runtime/symtab.go",
+        "overlay/runtime/trace.go"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "12.2",
+      "title": "Overlay internal Packages",
+      "file": "12-Standard-Library-Overlay-Go-Side/12.2-Overlay-internal-Packages.md",
+      "parent": "12",
+      "kind": "leaf",
+      "sources": [
+        "overlay/internal/abi/abi_amd64.go",
+        "overlay/internal/abi/escape_dyigo.go",
+        "overlay/internal/bytealg/bytealg_dyigo.go",
+        "overlay/internal/cpu/cpu_dyigo.go",
+        "overlay/internal/chacha8rand/block_dyigo.go",
+        "overlay/internal/runtime/maps/memhash_dyigo.go",
+        "overlay/internal/buildcfg/zbootstrap.go",
+        "overlay/internal/runtime/sys/zversion.go"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "12.3",
+      "title": "Overlay reflect, syscall and Other Packages",
+      "file": "12-Standard-Library-Overlay-Go-Side/12.3-Overlay-reflect-syscall-and-Other-Packages.md",
+      "parent": "12",
+      "kind": "leaf",
+      "sources": [
+        "overlay/reflect/call_dyigo.go",
+        "overlay/syscall/asm_dyigo.go",
+        "overlay/hash/crc32/crc32_otherarch.go",
+        "overlay/math/bits/bits_dyigo.go",
+        "overlay/crypto/internal/boring/sig/sig_dyigo.go",
+        "overlay/golang.org/x/sys/cpu/cpu_dyigo.go",
+        "overlay/golang.org/x/sys/unix/syscall_linux_amd64_gc.go",
+        "overlay/golang.org/x/sys/unix/syscall_linux_gc.go",
+        "overlay/golang.org/x/sys/unix/syscall_unix_gc.go",
+        "overlay/testing/internal/testdeps/deps.go",
+        "overlay/testing/internal/testdeps/corpus.go"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "13",
+      "title": "cgo and the C ABI",
+      "file": "13-cgo-and-the-C-ABI.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "design/05-cgo-abi.md",
+        "crates/load/src/cgo.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "13.1",
+      "title": "cgo Processing in the Loader",
+      "file": "13-cgo-and-the-C-ABI/13.1-cgo-Processing-in-the-Loader.md",
+      "parent": "13",
+      "kind": "leaf",
+      "sources": [
+        "crates/load/src/cgo.rs",
+        "tools/build-oracle.sh"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "13.2",
+      "title": "Runtime and Overlay cgo Support",
+      "file": "13-cgo-and-the-C-ABI/13.2-Runtime-and-Overlay-cgo-Support.md",
+      "parent": "13",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/cgo.rs",
+        "overlay/runtime/cgo_dyigo.go",
+        "overlay/runtime/cgo/cgo_dyigo.go",
+        "overlay/cmd/cgo/internal/test/issue9400_linux.go"
+      ],
+      "diagrams": [
+        "flowchart",
+        "sequence"
+      ]
+    },
+    {
+      "id": "14",
+      "title": "Testing, Tools and Auxiliary Crates",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates.md",
+      "parent": null,
+      "kind": "section",
+      "sources": [
+        "design/07-testing.md",
+        "crates/testdir/src/main.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "14.1",
+      "title": "dyigo-testdir: Running the Official Tests",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.1-dyigo-testdir-Running-the-Official-Tests.md",
+      "parent": "14",
+      "kind": "leaf",
+      "sources": [
+        "crates/testdir/src/main.rs",
+        "crates/testdir/src/run.rs",
+        "crates/testdir/src/recipe.rs",
+        "crates/testdir/src/errorcheck.rs",
+        "crates/testdir/src/typesdata.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "14.2",
+      "title": "Oracle Tooling and CI",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.2-Oracle-Tooling-and-CI.md",
+      "parent": "14",
+      "kind": "leaf",
+      "sources": [
+        "tools/build-oracle.sh",
+        "tools/record-diff.sh",
+        "tools/check-barriers.py",
+        "tools/compare-escape.py",
+        ".github/workflows/ci.yml",
+        ".cargo/config.toml"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "14.3",
+      "title": "Regex Matcher and PGO Profiles",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.3-Regex-Matcher-and-PGO-Profiles.md",
+      "parent": "14",
+      "kind": "leaf",
+      "sources": [
+        "crates/regex/src/lib.rs",
+        "crates/pgo/src/lib.rs",
+        "crates/pgo/src/inflate.rs"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "14.4",
+      "title": "Benchmark Harness (TPC-H Tools)",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.4-Benchmark-Harness-TPC-H-Tools.md",
+      "parent": "14",
+      "kind": "leaf",
+      "sources": [
+        "tools/tpch/paired.py",
+        "tools/tpch/counters.sh",
+        "tools/tpch/env.sh",
+        "tools/tpch/load.sh"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    },
+    {
+      "id": "15",
+      "title": "Glossary",
+      "file": "15-Glossary.md",
+      "parent": null,
+      "kind": "leaf",
+      "sources": [
+        "design/00-overview.md",
+        "design/01-architecture.md",
+        "README.md"
+      ],
+      "diagrams": [
+        "flowchart"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "page-13.1-a1",
+  "kind": "page",
+  "title": "write page: cgo Processing in the Loader",
+  "prompt_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/.dwwm/tasks/page-13.1-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/hatch/workspace/dyigo-wiki/deepwiki/13-cgo-and-the-C-ABI/13.1-cgo-Processing-in-the-Loader.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-14T20:19:42Z"
+}

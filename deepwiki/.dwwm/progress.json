@@ -1,0 +1,370 @@
+{
+  "pages": [
+    {
+      "id": "1",
+      "file": "1-Overview.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "2",
+      "file": "2-Driver-and-Build-Pipeline.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3",
+      "file": "3-Package-Loading.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4",
+      "file": "4-Syntax-Frontend.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5",
+      "file": "5-Type-Checker-types2-Port.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6",
+      "file": "6-gc-Checks-Outside-types2.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "7",
+      "file": "7-TIR-The-Typed-Intermediate-Representation.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8",
+      "file": "8-Lowering-to-TIR.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9",
+      "file": "9-Inlining-and-Escape-Analysis.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10",
+      "file": "10-LLVM-Code-Generation.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11",
+      "file": "11-Runtime-dyigo-rt.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "12",
+      "file": "12-Standard-Library-Overlay-Go-Side.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13",
+      "file": "13-cgo-and-the-C-ABI.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "15",
+      "file": "15-Glossary.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "2.1",
+      "file": "2-Driver-and-Build-Pipeline/2.1-The-dyigo-Command.md",
+      "status": "done",
+      "attempts": 2
+    },
+    {
+      "id": "2.2",
+      "file": "2-Driver-and-Build-Pipeline/2.2-Parallel-Compilation-Pool.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "2.3",
+      "file": "2-Driver-and-Build-Pipeline/2.3-Embedding-and-the-dyigo-test-Command.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.1",
+      "file": "3-Package-Loading/3.1-Loader-and-Package-Patterns.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.2",
+      "file": "3-Package-Loading/3.2-Modules-and-Build-Constraints.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.3",
+      "file": "3-Package-Loading/3.3-The-Standard-Library-Overlay.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.4",
+      "file": "3-Package-Loading/3.4-Loading-Test-Variants-of-Packages.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4.1",
+      "file": "4-Syntax-Frontend/4.1-Scanner-and-Source-Positions.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4.2",
+      "file": "4-Syntax-Frontend/4.2-AST-and-Parser.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4.3",
+      "file": "4-Syntax-Frontend/4.3-Printer-Hashing-and-Build-Constraints.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.1",
+      "file": "5-Type-Checker-types2-Port/5.1-Types-Objects-Scopes-and-the-Universe.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.2",
+      "file": "5-Type-Checker-types2-Port/5.2-Checker-Core-and-Declaration-Processing.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.3",
+      "file": "5-Type-Checker-types2-Port/5.3-Expressions-Statements-and-Calls.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.4",
+      "file": "5-Type-Checker-types2-Port/5.4-Generics-Inference-and-Instantiation.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.5",
+      "file": "5-Type-Checker-types2-Port/5.5-Interfaces-and-Type-Sets.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.6",
+      "file": "5-Type-Checker-types2-Port/5.6-Constants-and-Constant-Folding.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.7",
+      "file": "5-Type-Checker-types2-Port/5.7-Errors-Recording-and-Type-Strings.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "7.1",
+      "file": "7-TIR-The-Typed-Intermediate-Representation/7.1-TIR-Types-and-Interning.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "7.2",
+      "file": "7-TIR-The-Typed-Intermediate-Representation/7.2-TIR-Structure-Visiting-and-SCCs.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.1",
+      "file": "8-Lowering-to-TIR/8.1-Lowering-Driver-and-Monomorphisation.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.2",
+      "file": "8-Lowering-to-TIR/8.2-Expression-and-Statement-Lowering.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.3",
+      "file": "8-Lowering-to-TIR/8.3-Calls-Builtins-and-Constants.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.4",
+      "file": "8-Lowering-to-TIR/8.4-Range-over-Func-Lowering.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.1",
+      "file": "9-Inlining-and-Escape-Analysis/9.1-Inlining-and-Devirtualisation.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.2",
+      "file": "9-Inlining-and-Escape-Analysis/9.2-Escape-Analysis.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.1",
+      "file": "10-LLVM-Code-Generation/10.1-Emission-Units-and-Static-Data.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.2",
+      "file": "10-LLVM-Code-Generation/10.2-Type-Descriptors-rtype.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.3",
+      "file": "10-LLVM-Code-Generation/10.3-Expression-and-Statement-Emission.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.4",
+      "file": "10-LLVM-Code-Generation/10.4-Calls-Runtime-Interface-and-Intrinsics.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.5",
+      "file": "10-LLVM-Code-Generation/10.5-Write-Barriers-Liveness-and-Lifetimes.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.6",
+      "file": "10-LLVM-Code-Generation/10.6-The-LLVM-FFI-Crate.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.1",
+      "file": "11-Runtime-dyigo-rt/11.1-Scheduler-Goroutines-and-Stacks.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.2",
+      "file": "11-Runtime-dyigo-rt/11.2-Garbage-Collector-Interface.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.3",
+      "file": "11-Runtime-dyigo-rt/11.3-Interfaces-Type-Identity-and-Symbol-Table.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.4",
+      "file": "11-Runtime-dyigo-rt/11.4-Panic-Defer-and-Signals.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.5",
+      "file": "11-Runtime-dyigo-rt/11.5-Netpoll-OS-Interface-and-Locking.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.6",
+      "file": "11-Runtime-dyigo-rt/11.6-Runtime-Primitives-bytealg-Strings-and-Printing.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "12.1",
+      "file": "12-Standard-Library-Overlay-Go-Side/12.1-Overlay-Runtime-Package.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "12.2",
+      "file": "12-Standard-Library-Overlay-Go-Side/12.2-Overlay-internal-Packages.md",
+      "status": "done",
+      "attempts": 2
+    },
+    {
+      "id": "12.3",
+      "file": "12-Standard-Library-Overlay-Go-Side/12.3-Overlay-reflect-syscall-and-Other-Packages.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.1",
+      "file": "13-cgo-and-the-C-ABI/13.1-cgo-Processing-in-the-Loader.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.2",
+      "file": "13-cgo-and-the-C-ABI/13.2-Runtime-and-Overlay-cgo-Support.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.1",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.1-dyigo-testdir-Running-the-Official-Tests.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.2",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.2-Oracle-Tooling-and-CI.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.3",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.3-Regex-Matcher-and-PGO-Profiles.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.4",
+      "file": "14-Testing-Tools-and-Auxiliary-Crates/14.4-Benchmark-Harness-TPC-H-Tools.md",
+      "status": "done",
+      "attempts": 1
+    }
+  ]
+}
