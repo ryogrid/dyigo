@@ -116,9 +116,9 @@ requires Go 1.27. The same toolchain serves as the oracle in 07.
   unions, bit fields, arrays, enums, large structs by value, errno, callbacks, C threads,
   collections during calls, checks of pointers. It also runs with a collection at every
   allocation.
-- `dyigo test cmd/cgo/internal/test`. Three tests fail: `Test10303` needs variables on
-  the stack (M4), `Test45451` a `reflect.New` that refuses incomplete C types, and
-  `TestCallbackCallers` lists functions of the oracle's stack switch.
+- `dyigo test cmd/cgo/internal/test`. Two tests fail: `Test45451` needs a `reflect.New` that
+  refuses incomplete C types, and `TestCallbackCallers` lists functions of the oracle's stack
+  switch.
 - The other suites next to it (`testerrors`, `testlife`, `teststdio`, `testso`) run the command
   `go`. They can be run with a script in its place that calls dyigo.
 - M7: compare generated headers, exported symbols, and struct layouts as seen by C.
