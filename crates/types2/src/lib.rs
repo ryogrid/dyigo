@@ -1,0 +1,57 @@
+//! A port of cmd/compile/internal/types2, one module per file of the oracle.
+//! See design/02-frontend.md.
+#![allow(clippy::too_many_arguments)]
+
+pub mod alias;
+pub mod assignments;
+pub mod builtins;
+pub mod call;
+pub mod check;
+pub mod const_;
+pub mod constant;
+pub mod context;
+pub mod conversions;
+pub mod cycles;
+pub mod decl;
+pub mod errors;
+pub mod expr;
+pub mod gcsizes;
+pub mod index;
+pub mod infer;
+pub mod initorder;
+pub mod instantiate;
+pub mod interface;
+pub mod labels;
+pub mod literals;
+pub mod lookup;
+pub mod mono;
+pub mod named;
+pub mod object;
+pub mod operand;
+pub mod predicates;
+pub mod range;
+pub mod recording;
+pub mod resolver;
+pub mod return_;
+pub mod scope;
+pub mod signature;
+pub mod stmt;
+pub mod store;
+pub mod struct_;
+pub mod subst;
+pub mod termlist;
+pub mod typeparam;
+pub mod types;
+pub mod typeset;
+pub mod typestring;
+pub mod typeterm;
+pub mod typexpr;
+pub mod under;
+pub mod unify;
+pub mod union;
+pub mod universe;
+pub mod validtype;
+pub mod version;
+
+pub use constant::Const;
+pub use types::*;

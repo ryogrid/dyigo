@@ -43,12 +43,17 @@ pub enum ChanDir { Both, Send, Recv }
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub id: ExprId,
+    /// As in the oracle: the operator of a binary expression, otherwise the start.
     pub pos: Pos,
+    /// Position of the last token, e.g. the closing parenthesis of a call.
+    pub end: Pos,
     pub kind: ExprKind,
 }
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
+    /// Stands for an expression with a syntax error.
+    Bad,
     Ident(String),
     Int(String),
     Float(String),
@@ -186,8 +191,10 @@ pub struct ValueSpec {
     pub names: Vec<Ident>,
     pub ty: Option<Expr>,
     pub values: Vec<Expr>,
-    /// Position within a const group. Implicit repetition is already expanded.
+    /// Position within a const group.
     pub iota: u32,
+    /// `ty` and `values` are implicitly repeated from an earlier spec.
+    pub inherited: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -238,4 +245,20 @@ pub struct File {
     pub imports: Vec<Import>,
     pub decls: Vec<Decl>,
     pub directives: Vec<Directive>,
+}
+
+impl Expr {
+    /// The position of the first token (syntax.StartPos).
+    pub fn start(&self) -> Pos {
+        match &self.kind {
+            ExprKind::Binary(_, x, _) => x.start(),
+            ExprKind::CompositeLit { ty: Some(t), .. } => t.start(),
+            ExprKind::Selector(x, _) | ExprKind::Index(x, _) | ExprKind::Slice(x, _) | ExprKind::TypeAssert(x, _) => x.start(),
+            ExprKind::Call { fun, .. } => fun.start(),
+            _ => self.pos,
+        }
+    }
+    pub fn is_blank(&self) -> bool {
+        matches!(&self.kind, ExprKind::Ident(n) if n == "_")
+    }
 }

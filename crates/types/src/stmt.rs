@@ -100,7 +100,7 @@ impl Checker {
                 self.check_lhs(x, &t)
             }
             StmtKind::Assign { op: Some(op), lhs, rhs } => {
-                let fake = Expr { id: u32::MAX - s.pos, pos: s.pos, kind: ExprKind::Binary(*op, Box::new(lhs[0].clone()), Box::new(rhs[0].clone())) };
+                let fake = Expr { id: u32::MAX - s.pos, pos: s.pos, end: s.pos, kind: ExprKind::Binary(*op, Box::new(lhs[0].clone()), Box::new(rhs[0].clone())) };
                 let mut r = self.binary(&fake, *op, &lhs[0], &rhs[0])?;
                 let t = self.expr(&lhs[0])?;
                 self.check_lhs(&lhs[0], &t)?;
@@ -172,7 +172,7 @@ impl Checker {
                         for e in cl.exprs.iter().flatten() {
                             match tag {
                                 Some(t) => {
-                                    let fake = Expr { id: u32::MAX - e.pos, pos: e.pos, kind: ExprKind::Binary(BinOp::Eq, Box::new(e.clone()), Box::new(t.clone())) };
+                                    let fake = Expr { id: u32::MAX - e.pos, pos: e.pos, end: e.pos, kind: ExprKind::Binary(BinOp::Eq, Box::new(e.clone()), Box::new(t.clone())) };
                                     // The tag keeps its recorded type.
                                     let saved = s.info.tv[&t.id].clone();
                                     let r = s.case_value(&fake, e, t, &saved);

@@ -124,7 +124,8 @@ impl Parser<'_> {
     fn mk(&mut self, pos: Pos, kind: ExprKind) -> Expr {
         let id = *self.next_id;
         *self.next_id += 1;
-        Expr { id, pos, kind }
+        let end = self.toks[self.i.saturating_sub(1)].0.max(pos);
+        Expr { id, pos, end, kind }
     }
     fn ident(&mut self) -> R<Ident> {
         let pos = self.pos();
@@ -250,6 +251,7 @@ impl Parser<'_> {
                         // Implicit repetition. Ids are renewed because each copy is
                         // checked with its own iota.
                         if let Some((t, v)) = &prev {
+                            s.inherited = true;
                             s.ty = t.clone();
                             s.values = v.clone();
                             s.ty.iter_mut().chain(s.values.iter_mut()).for_each(|e| p.renumber(e));
@@ -298,7 +300,7 @@ impl Parser<'_> {
             _ => Some(self.ty()?),
         };
         let values = if self.got(&Tok::Assign) { self.expr_list()? } else { vec![] };
-        Ok(ValueSpec { pos, names, ty, values, iota })
+        Ok(ValueSpec { pos, names, ty, values, iota, inherited: false })
     }
 
     fn type_spec(&mut self) -> R<TypeSpec> {
@@ -805,14 +807,14 @@ impl Parser<'_> {
 
     fn primary_suffix(&mut self, mut x: Expr) -> R<Expr> {
         loop {
-            let pos = self.pos();
+            let _pos = self.pos();
             match self.tok() {
                 Tok::Dot => {
                     self.next();
                     if self.got(&Tok::LParen) {
                         let t = if self.got_kw(Kw::Type) { None } else { Some(Box::new(self.nested(|p| p.ty())?)) };
                         self.want(Tok::RParen)?;
-                        x = self.mk(pos, ExprKind::TypeAssert(Box::new(x), t));
+                        x = self.mk(x.pos, ExprKind::TypeAssert(Box::new(x), t));
                     } else {
                         let sel = self.ident()?;
                         x = self.mk(x.pos, ExprKind::Selector(Box::new(x), sel));
@@ -820,7 +822,7 @@ impl Parser<'_> {
                 }
                 Tok::LBrack => {
                     self.next();
-                    x = self.nested(|p| p.index_or_slice(pos, x))?;
+                    x = self.nested(|p| p.index_or_slice(x.pos, x))?;
                 }
                 Tok::LParen => {
                     self.next();
@@ -839,7 +841,7 @@ impl Parser<'_> {
                         return self.unexpected(" in argument list; possibly missing comma or )");
                     }
                     self.next();
-                    x = self.mk(pos, ExprKind::Call { fun: Box::new(x), args, spread });
+                    x = self.mk(x.pos, ExprKind::Call { fun: Box::new(x), args, spread });
                 }
                 Tok::LBrace => {
                     let named = match &x.kind {
