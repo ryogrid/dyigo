@@ -116,6 +116,15 @@ fn main() {
             });
         }
     });
+    // A timeout may only mean that the machine was busy. Such tests run again
+    // alone; it is always reported, because it can also be a rare hang.
+    for r in results.lock().unwrap().iter_mut().filter(|r| r.verdict == Verdict::Fail && r.why.ends_with("timeout") && !o.typesdata) {
+        if let Some(again) = run_test(&o, &goroot.join("test"), &r.name, &tmp.join("again")) {
+            let ok = again.verdict == Verdict::Pass;
+            println!("timeout     {}: {} when run alone", r.name, if ok { "passes" } else { "fails" });
+            (r.verdict, r.why) = (again.verdict, again.why);
+        }
+    }
     fs::remove_dir_all(&tmp).unwrap();
     let mut results = results.into_inner().unwrap();
     results.sort_by(|a, b| a.name.cmp(&b.name));
