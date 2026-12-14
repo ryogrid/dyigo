@@ -3932,6 +3932,7 @@ runtime TestCgoExternalThreadSIGPROF
 runtime TestCgoExternalThreadSignal
 runtime TestCgoLockOSThreadExit
 runtime TestCgoNoCallback
+runtime TestCgoNoEscape
 runtime TestCgoNumGoroutine
 runtime TestCgoPanicCallback
 runtime TestCgoPanicDeadlock

@@ -8,8 +8,8 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2417 | 7 | 10 | 300 |
-| of these `run` (1053) | 1025 | 7 | 1 | 20 |
+| `test/**` all recipes (2734) | 2418 | 6 | 10 | 300 |
+| of these `run` (1053) | 1026 | 6 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
@@ -33,18 +33,16 @@ are not counted; `tests/expected-std.txt` lists those that pass.
 | `encoding/...`, `hash/...`, `compress/...`, `archive/...`, `image/...`, `mime/...`, `database/sql` | 34 | 999 | 0 |
 | `reflect` | 1 | 220 | 0 |
 | `go/...` | 16 | 375 | 0 |
-| `internal/...` without `coverage` and `fuzz` | 37 | 258 | 1 |
-| `runtime`, the test files listed in `overlay/MANIFEST` | 1 | 152 | 20 |
-| Total | 148 | 4451 | 68 |
-| `internal/...` without `coverage` and `fuzz` | 37 | 282 | 0 |
-| Total | 152 | 4985 | 2 |
+| `internal/...` without `coverage` and `fuzz` | 37 | 283 | 0 |
+| `runtime`, the test files listed in `overlay/MANIFEST` | 1 | 153 | 19 |
+| Total | 153 | 5139 | 21 |
 
 Causes of the failures:
 
 - `unique.TestNestedHandle`: temporaries on the stack keep objects alive, since stacks are scanned
   conservatively.
 - `os/signal.TestSignalTrace`: there is no execution tracer.
-- `runtime`: 11 need profiles or the tracer, 4 the rest of the cgo contract (M7), one escape analysis, and
+- `runtime`: 11 need profiles or the tracer, 4 the rest of the cgo contract (M7), and
   `TestCgoCallbackX15`, `TestFakeTime`, `TestRuntimePanic` and `TestBadTraceback` are about gc's own means.
 
 The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
@@ -222,7 +220,9 @@ Known deviations from gc:
 How it was validated beyond the tests: a temporary check in `Heap::drain` that no object on the heap
 holds an address of a stack, with a collection at every allocation for 1143 tests of `test/`, and with
 `GOGC=1` for the library. It found only wait queues, defer records and padding. It is worth repeating
-after changes of `crates/escape`.
+after changes of `crates/escape`. It was repeated after the merge with the scheduler, whose channels keep
+addresses of elements on stacks in sudogs: 1169 run tests with a collection at every allocation, and goopg with
+`GOGC=10`. It found sudogs, defer records, strings of the arguments of the program and padding only.
 
 ## M5 Scheduler port
 
@@ -253,8 +253,8 @@ resident and 3.9 GiB of page tables (gc: 2.6 GiB), 9.7 s to start them (gc: 1.7 
 - [ ] Data races on plain LLVM accesses, R4 (`Emit::load` and `Emit::store` in `crates/emit/src/lib.rs`)
 - [ ] CPU, memory, block and mutex profiles; execution tracer; `faketime` (`overlay/runtime/mprof.go`,
       `trace.go`). The setters of the block and mutex profiles are accepted without effect
-- [ ] Closures and captured variables in the official files are allocated, for example one per
-      unbuffered send: should go away with escape analysis
+- [ ] `systemstack` and `mcall` have no `//go:noescape` yet, so closures for them are allocated
+      (`overlay/runtime/rt.go`)
 - [ ] A conservative scan can keep garbage: see the list of causes in design/04
 - [ ] Marking uses one thread (M6)
 
@@ -265,7 +265,8 @@ The first large target, see [design/00](design/00-overview.md). Comes before the
 - [x] Modules: `require`, `replace` and `vendor` of `go.mod`, module cache
 - [x] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
 - [x] `cmd/goopg` builds (1:56 min cold; gc 0:42)
-- [ ] `initdb`, start, simple queries; its tests against the binary
+- [x] `initdb`, start, queries, recovery after a kill; pgbench
+- [ ] Its tests against the binary
 - [ ] Benchmark (TPC-H runner, pgbench-like load) against gc, with profiles
 
 ## M6 GC port
