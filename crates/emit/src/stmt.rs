@@ -38,7 +38,12 @@ impl Emit {
 
     fn call(&mut self, dsts: &[Option<VarId>], callee: &Callee, args: &[Expr]) {
         let results = match callee {
-            Callee::Static(f) => self.results[*f as usize].clone(),
+            // As the caller declares them: for a function found by its linkname that can be
+            // uintptr instead of a pointer.
+            Callee::Static(f) => {
+                let own = self.results[*f as usize].iter().zip(dsts);
+                own.map(|(t, d)| d.map_or(*t, |v| self.p.vars[v as usize].ty)).collect()
+            }
             Callee::Value(e) => match self.p.types.ukind(e.ty) {
                 Kind::Func(s) => s.results.clone(),
                 k => unreachable!("call of {k:?}"),

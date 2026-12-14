@@ -37,6 +37,13 @@ pub unsafe extern "C" fn rt_write(fd: usize, p: *const u8, n: i32) -> i32 {
     }
 }
 #[no_mangle]
+pub unsafe extern "C" fn rt_read(fd: i32, p: *mut u8, n: i32) -> i32 {
+    match libc::read(fd, p.cast(), n as usize) {
+        -1 => -*libc::__errno_location(),
+        n => n as i32,
+    }
+}
+#[no_mangle]
 pub unsafe extern "C" fn rt_fcntl(fd: i32, cmd: i32, arg: i32) -> Pair {
     match libc::fcntl(fd, cmd, arg) {
         -1 => Pair(usize::MAX, *libc::__errno_location() as usize),

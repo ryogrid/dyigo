@@ -58,6 +58,8 @@ type g struct {
 	preempt        bool
 	stackguard0    uintptr
 	bubble         *synctestBubble
+	schedlink      *g
+	wakeups        uint32 // semaphore, see gopark
 	self           m
 }
 

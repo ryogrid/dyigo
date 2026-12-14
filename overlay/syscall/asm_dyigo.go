@@ -12,7 +12,13 @@ func rawSyscallNoError(trap, a1, a2, a3 uintptr) (r1, r2 uintptr) {
 // rawVforkSyscall does a fork instead: LLVM may let the code of parent and child
 // use the same stack slots for different things.
 func rawVforkSyscall(trap, a1, a2, a3 uintptr) (r1 uintptr, err Errno) {
-	r1, _, err = RawSyscall6(trap, a1&^(CLONE_VM|CLONE_VFORK), 0, a2, a3, 0, 0)
+	const vfork = CLONE_VM | CLONE_VFORK
+	if trap == _SYS_clone3 {
+		(*cloneArgs)(unsafe.Pointer(a1)).flags &^= vfork
+	} else {
+		a1 &^= vfork
+	}
+	r1, _, err = RawSyscall6(trap, a1, a2, a3, 0, 0, 0)
 	return
 }
 

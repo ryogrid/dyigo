@@ -163,6 +163,17 @@ pub unsafe extern "C" fn rt_timer_set(t: *mut Timer, when: i64, period: i64) -> 
     pending
 }
 
+/// Sets a timer without a channel; `seq` is passed to its function.
+#[no_mangle]
+pub unsafe extern "C" fn rt_timer_modify(t: *mut Timer, when: i64, period: i64, seq: usize) {
+    lock();
+    (*t).when = when;
+    (*t).period = period;
+    (*t).seq = seq;
+    update(t);
+    unlock();
+}
+
 /// Before an operation on a channel: sends the value of its timer if that has
 /// expired. Timers in the heap are the business of `rt_timer_next`.
 pub unsafe fn run_channel_timer(c: &Case) {

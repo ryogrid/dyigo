@@ -34,6 +34,9 @@ func rt_abort()
 //go:linkname rt_write rt_write
 func rt_write(fd uintptr, p unsafe.Pointer, n int32) int32
 
+//go:linkname rt_read rt_read
+func rt_read(fd int32, p unsafe.Pointer, n int32) int32
+
 //go:linkname rt_nanotime rt_nanotime
 func rt_nanotime() int64
 
@@ -68,6 +71,12 @@ func rt_stack() (lo, hi uintptr)
 
 //go:linkname rt_go_system rt_go_system
 func rt_go_system(fn unsafe.Pointer)
+
+// rt_background says that the current goroutine does not keep the program from being
+// deadlocked.
+//
+//go:linkname rt_background rt_background
+func rt_background()
 
 //go:linkname rt_goexit rt_goexit
 func rt_goexit()
@@ -122,6 +131,11 @@ func rt_mutex_unlock(key *uint32)
 //go:linkname rt_semacquire rt_semacquire
 func rt_semacquire(addr *uint32, lifo bool)
 
+// rt_semacquire_external is for events from outside of the program.
+//
+//go:linkname rt_semacquire_external rt_semacquire_external
+func rt_semacquire_external(addr *uint32)
+
 //go:linkname rt_semrelease rt_semrelease
 func rt_semrelease(addr *uint32)
 
@@ -164,6 +178,9 @@ func rt_timer_init(t *timer, c unsafe.Pointer)
 
 //go:linkname rt_timer_set rt_timer_set
 func rt_timer_set(t *timer, when, period int64) bool
+
+//go:linkname rt_timer_modify rt_timer_modify
+func rt_timer_modify(t *timer, when, period int64, seq uintptr)
 
 //go:linkname rt_timer_next rt_timer_next
 func rt_timer_next(seq *uintptr, delta *int64) *timer

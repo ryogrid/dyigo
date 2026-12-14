@@ -355,6 +355,20 @@ pub unsafe extern "C" fn rt_sleep(ns: i64) {
     SLEEPING -= 1;
     unlock();
 }
+/// Counts goroutines that wait for something outside of the program.
+pub unsafe fn external(n: isize) {
+    lock();
+    SLEEPING = SLEEPING.wrapping_add_signed(n);
+    unlock();
+}
+/// The current goroutine never parks and does not count as running: it serves others.
+#[no_mangle]
+pub unsafe extern "C" fn rt_background() {
+    lock();
+    RUNNING -= 1;
+    check_deadlock();
+    unlock();
+}
 /// Makes a parked goroutine runnable. Called with the lock held, so it cannot
 /// happen during a collection.
 pub unsafe fn ready(g: *mut G) {

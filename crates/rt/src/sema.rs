@@ -43,6 +43,14 @@ pub unsafe extern "C" fn rt_semacquire(addr: *const AtomicU32, lifo: bool) {
     park(); // rt_semrelease acquires on our behalf
 }
 
+/// The same for an event from outside of the program: waiting for it is no deadlock.
+#[no_mangle]
+pub unsafe extern "C" fn rt_semacquire_external(addr: *const AtomicU32) {
+    crate::sched::external(1);
+    rt_semacquire(addr, false);
+    crate::sched::external(-1);
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn rt_semrelease(addr: *const AtomicU32) {
     lock();
