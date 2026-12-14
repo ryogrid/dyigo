@@ -55,7 +55,7 @@ func grow(depth, k int) (string, error) {
 	}
 	// LLVM has only one register for the address of results and that of the closure on this path.
 	if x, ok, err := call(func(i int) (any, bool, error) {
-		var page [700]int
+		var page [2000]int
 		page[depth] = i
 		return page[k%700] + k, total > 0, err
 	}, depth); ok != (total > 0) || x.(int) < k || (err == nil) != (depth != 0) {
