@@ -184,9 +184,70 @@ impl Emit {
         }
         let size = |keys: &[String]| keys.iter().map(|k| self.defs[k].text.lock().unwrap().len()).sum();
         let units = units.into_iter().map(|(name, defs)| (name, defs.into_iter().map(|d| d.0.clone()).collect::<Vec<_>>()));
-        let units = units.map(|(name, keys)| Unit { size: size(&keys), name, keys }).collect();
-        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime, call_graph }
+        let mut units: Vec<_> = units.map(|(name, keys)| Unit { size: size(&keys), name, keys, imports: vec![] }).collect();
+        let list: Vec<&String> = self.defs.keys().collect();
+        let index: HashMap<&str, u32> = list.iter().enumerate().map(|(i, k)| (k.as_str(), i as u32)).collect();
+        let defs: Vec<&Def> = self.defs.values().collect();
+        let refs = all_references(&defs, &index);
+        // Functions that other modules or C code and crates/rt refer to.
+        let mut shared = vec![false; defs.len()];
+        for f in &self.p.called {
+            if let Some(i) = index.get(self.p.funcs[*f as usize].symbol.as_str()) {
+                shared[*i as usize] = true;
+            }
+        }
+        let mut unit_of = vec![0; defs.len()];
+        for (n, u) in units.iter().enumerate() {
+            u.keys.iter().for_each(|k| unit_of[index[k.as_str()] as usize] = n);
+        }
+        for (n, u) in units.iter_mut().enumerate() {
+            let own: Vec<u32> = u.keys.iter().map(|k| index[k.as_str()]).collect();
+            let imports = imports(&own, &defs, &refs);
+            for i in own.iter().chain(&imports) {
+                refs[*i as usize].iter().filter(|r| unit_of[**r as usize] != n).for_each(|r| shared[*r as usize] = true);
+            }
+            u.imports = imports.iter().map(|i| list[*i as usize].clone()).collect();
+        }
+        let local = list.iter().zip(&defs).zip(&shared).filter(|((k, d), s)| !**s && d.scope.is_some() && !k.starts_with("rt_"));
+        let local = local.map(|((k, _), _)| k.to_string()).collect();
+        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime, call_graph, local }
     }
+}
+
+/// The definitions that each one refers to.
+fn all_references(defs: &[&Def], index: &HashMap<&str, u32>) -> Vec<Vec<u32>> {
+    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let size = defs.len().div_ceil(jobs).max(1);
+    let find = |d: &&Def| {
+        let mut names = BTreeSet::new();
+        references(&d.text.lock().unwrap(), &mut names);
+        names.iter().filter_map(|n| index.get(n.as_str()).copied()).collect()
+    };
+    std::thread::scope(|s| {
+        let parts: Vec<_> = defs.chunks(size).map(|c| s.spawn(move || c.iter().map(find).collect::<Vec<_>>())).collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    })
+}
+
+/// The functions that a module with the definitions `own` imports.
+fn imports(own: &[u32], defs: &[&Def], refs: &[Vec<u32>]) -> Vec<u32> {
+    let mut seen: dyigo_syntax::hash::HashSet<u32> = own.iter().copied().collect();
+    let functions = own.iter().filter(|i| defs[**i as usize].scope.is_some());
+    let mut todo: BTreeSet<u32> = functions.flat_map(|i| &refs[*i as usize]).copied().collect();
+    let (mut limit, mut out) = (import_limit(), vec![]);
+    while !todo.is_empty() {
+        let mut next = BTreeSet::new();
+        for i in todo {
+            let d = defs[i as usize];
+            if d.importable && d.text.lock().unwrap().len() <= limit && seen.insert(i) {
+                next.extend(&refs[i as usize]);
+                out.push(i);
+            }
+        }
+        todo = next;
+        limit = limit * 7 / 10;
+    }
+    out
 }
 
 struct Unit {
@@ -195,6 +256,8 @@ struct Unit {
     keys: Vec<String>,
     /// About the length of its text.
     size: usize,
+    /// Functions of other modules that it has copies of.
+    imports: Vec<String>,
 }
 
 /// The modules of a program. Their texts are large, so each is made only when it is wanted.
@@ -204,6 +267,8 @@ pub struct Modules {
     intrinsics: HashMap<String, String>,
     externals: HashMap<String, String>,
     runtime: HashMap<String, &'static str>,
+    /// Functions that only their own module refers to. LLVM can remove them, and knows all their calls.
+    local: dyigo_syntax::hash::HashSet<String>,
     /// Calls by symbols, with weights from a profile.
     pub call_graph: Vec<(String, String, i64)>,
 }
@@ -217,42 +282,21 @@ impl Modules {
     pub fn size(&self, i: usize) -> usize {
         self.units[i].size
     }
-    /// The functions that a module imports.
-    fn imports(&self, keys: &[String]) -> Vec<(&String, &Def)> {
-        let mut seen: BTreeSet<String> = keys.iter().cloned().collect();
-        let mut refs = BTreeSet::new();
-        let functions = keys.iter().map(|k| &self.defs[k]).filter(|d| d.scope.is_some());
-        functions.for_each(|d| references(&d.text.lock().unwrap(), &mut refs));
-        let (mut limit, mut out) = (import_limit(), vec![]);
-        while !refs.is_empty() {
-            let mut next = BTreeSet::new();
-            for k in refs {
-                let Some((k, d)) = self.defs.get_key_value(&k).filter(|d| d.1.importable) else { continue };
-                let text = d.text.lock().unwrap();
-                if text.len() <= limit && seen.insert(k.clone()) {
-                    references(&text, &mut next);
-                    out.push((k, d));
-                }
-            }
-            refs = next;
-            limit = limit * 7 / 10;
-        }
-        out
-    }
     /// The text of a module, which can be had only once.
     pub fn make(&self, i: usize) -> Module {
-        let Unit { name, keys, .. } = &self.units[i];
-        let imports = self.imports(keys);
-        let defs: Vec<(&String, &Def)> = keys.iter().map(|k| (k, &self.defs[k])).chain(imports).collect();
+        let Unit { name, keys, imports, .. } = &self.units[i];
+        let defs: Vec<(&String, &Def)> = keys.iter().chain(imports).map(|k| (k, &self.defs[k])).collect();
         let mut ir = format!("target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n");
         let mut work = BTreeSet::new();
         let mut meta = String::new();
         let mut files: HashMap<&str, usize> = HashMap::default();
         let mut inlined: HashMap<(&String, &String, usize), usize> = HashMap::default();
         let mut next = 10;
-        for (i, (_, d)) in defs.iter().enumerate() {
+        for (i, (key, d)) in defs.iter().enumerate() {
             let mut text = d.text.lock().unwrap();
-            let text = if i >= keys.len() {
+            let text = if self.local.contains(*key) {
+                std::mem::take(&mut *text).replacen("define hidden ", "define internal ", 1)
+            } else if i >= keys.len() {
                 text.replacen("define ", "define available_externally ", 1)
             } else if d.importable {
                 text.clone()
