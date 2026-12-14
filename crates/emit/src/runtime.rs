@@ -1,7 +1,27 @@
 //! Declarations of the runtime functions called by generated code.
 
-pub const ATTRS: &str =
-    "nounwind \"frame-pointer\"=\"all\" \"probe-stack\"=\"inline-asm\" \"disable-tail-calls\"=\"true\"";
+/// "split-stack" makes LLVM compare the stack pointer, less the size of larger frames, with the
+/// word at fs:0x70 before anything else, and call `__morestack` (crates/rt/src/asm.rs) if it is
+/// below. Probes of the stack would write to the stacks of other goroutines.
+pub const ATTRS: &str = "nounwind \"frame-pointer\"=\"all\" \"split-stack\" \"disable-tail-calls\"=\"true\"";
+
+/// Makes the pass place-safepoints insert `POLL` in loops that have no calls and are not known to end
+/// soon.
+pub const GC: &str = "gc \"statepoint-example\"";
+
+/// Is the stack guard poisoned (stackPreempt)? `rt_poll` saves all registers.
+pub const POLL: &str = r#"declare preserve_allcc void @rt_poll()
+define weak_odr hidden void @gc.safepoint_poll() nounwind section ".text.go.poll" {
+  %v = load volatile i64, ptr addrspace(257) inttoptr (i64 112 to ptr addrspace(257))
+  %c = icmp eq i64 %v, -1314
+  br i1 %c, label %preempt, label %done, !prof !{!"branch_weights", i32 1, i32 1000000}
+preempt:
+  call preserve_allcc void @rt_poll() cold
+  br label %done
+done:
+  ret void
+}
+"#;
 
 pub const RUNTIME: &str = r#"
 @rt_zerobase = external global i64

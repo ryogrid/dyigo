@@ -2,7 +2,7 @@
 //! (design/03-codegen.md). overlay/reflect/call_dyigo.go is the other side.
 
 use crate::{units, Emit, FuncState};
-use crate::runtime::ATTRS;
+use crate::runtime::{ATTRS, GC};
 use dyigo_tir::*;
 
 /// Declared in Go: returns the table made here.
@@ -62,7 +62,7 @@ impl Emit {
     fn finish(&mut self, symbol: &str, ret: &str, params: &str) {
         let f = std::mem::take(&mut self.f);
         let text = format!(
-            "define hidden {ret} {symbol}({params}) {ATTRS} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {ret} {symbol}({params}) {ATTRS} {GC} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             units::scope(0), f.allocas, f.body
         );
         let decl = format!("declare hidden {ret} {symbol}({params}) nounwind\n");

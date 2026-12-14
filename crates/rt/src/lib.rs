@@ -7,6 +7,7 @@
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref)]
 #![allow(non_upper_case_globals)]
 
+pub mod asm;
 pub mod bubble;
 pub mod cgo;
 pub mod chan;

@@ -16,7 +16,7 @@ pub use units::intrinsic_names;
 
 use dyigo_syntax::{Position, SourceMap};
 use dyigo_tir::*;
-use runtime::ATTRS;
+use runtime::{ATTRS, GC};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
@@ -238,7 +238,7 @@ impl Emit {
         let attrs = if huge { " optnone noinline" } else if f.noinline { " noinline" } else { "" };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{attrs} section \".text.go.{:x}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS}{attrs} section \".text.go.{:x}\" {GC} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::scope(0), s.allocas, s.body
         );
         // Like a demangled name of C++, the linkage name tells whether there are parameters.

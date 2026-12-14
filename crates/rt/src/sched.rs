@@ -273,6 +273,22 @@ impl G {
         self.tid = libc::gettid();
         self.stack_lo = lo as usize;
         self.stack_hi = lo as usize + size;
+        crate::asm::set_guard(self.stack_lo + SLACK);
+    }
+}
+
+/// Below the stack guard, for code that does not look at it.
+const SLACK: usize = 256 << 10;
+
+/// Called if the stack pointer, less the size of a frame, is below the guard.
+pub unsafe extern "C" fn newstack(frame: usize, sp: usize) {
+    let g = getg();
+    if sp - frame < (*g).stack_lo + SLACK {
+        crate::asm::set_guard(0);
+        let (lo, hi) = ((*g).stack_lo, (*g).stack_hi);
+        let text = format!("runtime: goroutine stack exceeds 1000000000-byte limit\nruntime: sp={sp:#x} stack=[{lo:#x}, {hi:#x}]\n");
+        crate::write_stderr(text.as_bytes());
+        crate::fatal("stack overflow");
     }
 }
 
