@@ -17,7 +17,7 @@ pub struct DeferFrame {
     defers: *mut Defer,
 }
 #[repr(C)]
-struct Defer {
+pub struct Defer {
     next: *mut Defer,
     thunk: Closure,
     /// The thunk is the deferred function itself.
@@ -65,7 +65,11 @@ pub unsafe extern "C" fn rt_frame_push(f: *mut DeferFrame) {
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_defer(f: *mut DeferFrame, thunk: Closure, direct: bool) {
-    let d: *mut Defer = gc::alloc_raw(size_of::<Defer>(), false).cast();
+    rt_defer_in(gc::alloc_raw(size_of::<Defer>(), false).cast(), f, thunk, direct)
+}
+/// The same with a record in the frame of the function.
+#[no_mangle]
+pub unsafe extern "C" fn rt_defer_in(d: *mut Defer, f: *mut DeferFrame, thunk: Closure, direct: bool) {
     *d = Defer { next: (*f).defers, thunk, direct };
     (*f).defers = d;
 }

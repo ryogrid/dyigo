@@ -17,6 +17,7 @@ commands:
   build      compile to an executable
   run        compile and run
   test       test packages; see dyigo test -h
+  escape     print the decisions of the escape analysis; -pkg path for all functions of a package
   emit-llvm  print the LLVM IR (after optimisation, unless -O0)
 
 flags:
@@ -42,13 +43,17 @@ struct Options {
     complete: bool,
     /// Import path of the package whose test program is wanted, instead of `files` or `dir`.
     test: Option<String>,
+    /// Only print what the escape analysis decides.
+    log_escape: bool,
+    /// Import path of a package to be lowered with all its functions.
+    library: Option<String>,
 }
 
 impl Default for Options {
     fn default() -> Options {
         Options {
             files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, lang: "go1.27".into(), tags: vec![], extra: vec![],
-            complete: false, test: None,
+            complete: false, test: None, log_escape: false, library: None,
         }
     }
 }
@@ -99,6 +104,7 @@ fn run() {
         let mut value = || args.next().unwrap_or_else(|| fail(format!("{a} needs an argument")));
         match a.as_str() {
             "-complete" => o.complete = true,
+            "-pkg" if cmd == "escape" => o.library = Some(value()),
             f if flag(&mut o, f) => {}
             "-o" => o.out = Some(value().into()),
             "-I" => {
@@ -113,13 +119,17 @@ fn run() {
             _ => fail(format!("unknown argument {a}\n{USAGE}")),
         }
     }
-    if o.files.is_empty() && o.dir.is_none() {
+    if o.files.is_empty() && o.dir.is_none() && o.library.is_none() {
         eprintln!("{USAGE}");
         quit(2);
     }
     match cmd.as_str() {
         "check" => {
             check(&o, false);
+        }
+        "escape" => {
+            o.log_escape = true;
+            front_end(&o);
         }
         "emit-llvm" => {
             for m in front_end(&o).0 {
@@ -242,6 +252,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     let mut program = match (&o.test, &o.dir) {
         (Some(path), _) => load_test(&mut l, path),
         (None, Some(d)) => l.load_dir(&d.canonicalize().unwrap_or_else(|e| fail(e))),
+        (None, None) if o.library.is_some() => l.load_paths(&[o.library.as_deref().unwrap()]),
         (None, None) => l.load_files(&o.files),
     };
     if build && program.package("runtime").is_none() {
@@ -321,7 +332,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     if !errs.is_empty() {
         report(&map.borrow(), errs);
     }
-    if build {
+    if build && o.library.is_none() {
         let main = &out.last().unwrap().id;
         let scope = c.package(*main).scope;
         if c.package(*main).name != "main" {
@@ -337,13 +348,27 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
 
 fn front_end(o: &Options) -> (Vec<dyigo_emit::Module>, Vec<cgo::Build>) {
     let (mut c, pkgs, builds) = check(o, true);
-    match dyigo_lower::lower(&mut c, &pkgs, &dyigo_emit::intrinsic_names()) {
+    let known = dyigo_emit::intrinsic_names();
+    match dyigo_lower::lower(&mut c, &pkgs, &known, o.library.is_some()) {
         Ok(mut p) => {
+            if o.opt != dyigo_llvm::OptLevel::None && !o.log_escape {
+                dyigo_inline::inline(&mut p, &known);
+            }
             // cmd/link does this in the oracle.
             if let Some(g) = p.globals.iter_mut().find(|g| g.symbol == "runtime.defaultGOROOT") {
                 let root = goroot().canonicalize().unwrap_or_else(|e| fail(e));
                 g.init = dyigo_tir::Data::Str(root.into_os_string().into_encoded_bytes());
             }
+            if o.log_escape {
+                let mut log = vec![];
+                dyigo_escape::analyze(&mut p, Some(&mut log));
+                let map = c.source.borrow();
+                for d in log {
+                    println!("{}: {}", map.position(d.pos), d.what);
+                }
+                quit(0)
+            }
+            dyigo_escape::analyze(&mut p, None);
             (dyigo_emit::emit(p, c.source.clone()), builds)
         }
         Err(e) => report(&c.source.borrow(), e),

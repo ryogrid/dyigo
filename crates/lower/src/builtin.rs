@@ -35,9 +35,9 @@ impl Lower<'_> {
                         let len = sizes.next().unwrap();
                         let len = self.temp(len);
                         let cap = sizes.next().unwrap_or_else(|| len.clone());
-                        Stmt::MakeSlice { dst, len, cap }
+                        Stmt::MakeSlice { dst, len, cap, mem: Storage::Heap }
                     }
-                    Kind::Map(..) => Stmt::MakeMap { dst, hint: sizes.next() },
+                    Kind::Map(..) => Stmt::MakeMap { dst, hint: sizes.next(), mem: Storage::Heap },
                     Kind::Chan(..) => Stmt::MakeChan { dst, size: sizes.next() },
                     k => unreachable!("make of {k:?}"),
                 };
@@ -140,7 +140,7 @@ impl Lower<'_> {
 
     fn append(&mut self, slice: TE, elems: Vec<TE>, spread: Option<TE>) -> TE {
         let dst = self.dst(slice.ty);
-        self.push(Stmt::Append { dst, slice, elems, spread });
+        self.push(Stmt::Append { dst, slice, elems, spread, mem: Storage::Heap });
         self.var(dst)
     }
 

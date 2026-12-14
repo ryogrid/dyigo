@@ -11,8 +11,11 @@ use std::collections::{HashMap, HashSet};
 /// Go functions called by generated code.
 const CALLED: &[&str] = &[
     "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
-    "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
-    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.rtMapIterInit", "runtime.mapIterNext",
+    "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess1", "runtime.mapaccess2", "runtime.mapassign",
+    "runtime.mapaccess1_fast32", "runtime.mapaccess2_fast32", "runtime.mapassign_fast32", "runtime.mapdelete_fast32",
+    "runtime.mapaccess1_fast64", "runtime.mapaccess2_fast64", "runtime.mapassign_fast64", "runtime.mapassign_fast64ptr", "runtime.mapdelete_fast64",
+    "runtime.mapaccess1_faststr", "runtime.mapaccess2_faststr", "runtime.mapassign_faststr", "runtime.mapdelete_faststr",
+    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.makemap_small", "runtime.rand", "runtime.rtMapIterInit", "runtime.mapIterNext",
     "runtime.rtItab", "runtime.rtPanicWrap", "runtime.gopanic", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
     "runtime.nilinterhash",
 ];
@@ -42,6 +45,12 @@ pub(crate) struct Links {
     keep_alive: HashSet<Pos>,
     /// These functions, and those without a Go body.
     pub keeping: HashSet<FuncId>,
+    /// Positions of functions with `//go:noinline`.
+    pub noinline: HashSet<Pos>,
+    /// Positions of functions with `//go:noescape`.
+    pub noescape: HashSet<Pos>,
+    /// Positions of functions with `//go:uintptrescapes`.
+    pub uintptr_escapes: HashSet<Pos>,
     /// Positions of functions with `//go:cgo_unsafe_args`.
     pub c_frames: HashSet<Pos>,
 }
@@ -57,7 +66,13 @@ impl Lower<'_> {
                         // The entry point, which code generation makes.
                         (["go:cgo_export_static", "main"], _) => {}
                         (["go:cgo_export_static", name, ..], _) => self.links.exported.push(name.to_string()),
-                        (["go:uintptrescapes" | "go:uintptrkeepalive"], Some(f)) => drop(self.links.keep_alive.insert(f)),
+                        (["go:noinline"], Some(f)) => drop(self.links.noinline.insert(f)),
+                        (["go:noescape"], Some(f)) => drop(self.links.noescape.insert(f)),
+                        (["go:uintptrescapes"], Some(f)) => {
+                            self.links.keep_alive.insert(f);
+                            self.links.uintptr_escapes.insert(f);
+                        }
+                        (["go:uintptrkeepalive"], Some(f)) => drop(self.links.keep_alive.insert(f)),
                         (["go:cgo_unsafe_args"], Some(f)) => drop(self.links.c_frames.insert(f)),
                         _ => {}
                     }

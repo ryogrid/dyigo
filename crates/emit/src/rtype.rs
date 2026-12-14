@@ -189,7 +189,7 @@ impl Emit {
         }
     }
     /// Values can be compared and hashed as plain bytes.
-    fn regular_memory(&self, t: Ty) -> bool {
+    pub(crate) fn regular_memory(&self, t: Ty) -> bool {
         let types = &self.p.types;
         match types.ukind(t) {
             Kind::Basic(b) => b.int_info().is_some() || matches!(b, Basic::Bool | Basic::UnsafePointer),
@@ -426,17 +426,23 @@ impl Emit {
         s
     }
 
-    /// The fields of abi.MapType after the common part (reflectdata/map.go).
-    fn map_type(&mut self, k: Ty, v: Ty, tys: &mut Vec<&str>, vals: &mut Vec<String>) {
+    /// The types of a slot and of a group of slots.
+    pub(crate) fn map_group(&mut self, k: Ty, v: Ty) -> (Ty, Ty) {
         let types = &mut self.p.types;
-        let (ks, vs) = (types.size_align(k).0, types.size_align(v).0);
         // Large keys and elements are stored indirectly.
-        let key = if ks > 128 { types.ptr(k) } else { k };
-        let elem = if vs > 128 { types.ptr(v) } else { v };
+        let key = if types.size_align(k).0 > 128 { types.ptr(k) } else { k };
+        let elem = if types.size_align(v).0 > 128 { types.ptr(v) } else { v };
         let field = |name: &str, ty| Field { name: name.into(), ty, embedded: false, tag: String::new() };
         let slot = types.mk(Kind::Struct(vec![field("key", key), field("elem", elem)]));
         let slots = types.mk(Kind::Array(8, slot));
-        let group = types.mk(Kind::Struct(vec![field("ctrl", Basic::Uint64.ty()), field("slots", slots)]));
+        (slot, types.mk(Kind::Struct(vec![field("ctrl", Basic::Uint64.ty()), field("slots", slots)])))
+    }
+
+    /// The fields of abi.MapType after the common part (reflectdata/map.go).
+    fn map_type(&mut self, k: Ty, v: Ty, tys: &mut Vec<&str>, vals: &mut Vec<String>) {
+        let (slot, group) = self.map_group(k, v);
+        let types = &mut self.p.types;
+        let (ks, vs) = (types.size_align(k).0, types.size_align(v).0);
         let slot_size = types.size_align(slot).0;
         let elem_off = types.struct_layout(slot).0[1];
         let keys_off = types.struct_layout(group).0[1];

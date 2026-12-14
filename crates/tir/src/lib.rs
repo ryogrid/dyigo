@@ -7,9 +7,13 @@
 //! order, which fixes the order of evaluation the way gc's order pass does.
 
 pub mod types;
+mod scc;
+mod visit;
 
 use num_bigint::BigInt;
 pub use types::{Basic, Field, Kind, MethodDecl, Named, Sig, Ty, Types};
+pub use scc::components;
+pub use visit::{walk, walk_mut};
 
 pub type VarId = u32;
 pub type FuncId = u32;
@@ -31,6 +35,9 @@ pub struct Program {
     /// Method sets of the types whose values can be in interfaces, in the order
     /// of `types::method_order`.
     pub methods: std::collections::HashMap<Ty, Vec<IfaceMethod>>,
+    /// The functions that call runtime.GC, by static calls; see `liveness.rs` in crates/emit.
+    /// Nothing of theirs is on the stack except plain variables.
+    pub collecting: std::collections::HashSet<FuncId>,
 }
 
 #[derive(Clone, Debug)]
@@ -54,13 +61,43 @@ pub struct Var {
     pub captured: bool,
     /// Assigned other than by its declaration.
     pub reassigned: bool,
+    /// Assigned after the first closure captured it, or large: closures need its address.
+    pub changed: bool,
+    /// Outlives its scope. Set by the escape analysis, only if `by_ref`.
+    pub heap: bool,
 }
 
 impl Var {
-    /// Must live on the heap (until escape analysis, M4).
-    pub fn boxed(&self) -> bool {
-        self.addr_taken || (self.captured && self.reassigned)
+    /// Is the variable more than its value, so that closures capture its address?
+    pub fn by_ref(&self) -> bool {
+        self.addr_taken || (self.captured && self.changed)
     }
+}
+
+/// Where the memory comes from that an expression or statement allocates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Storage {
+    #[default]
+    Heap,
+    /// The frame of the function. An operation in a loop gets the same memory each time.
+    Stack,
+    /// The operand of a conversion between string and bytes: nothing modifies the result, or
+    /// nothing keeps it.
+    Shared,
+    /// During the escape analysis: the number of the allocation in its function.
+    Site(u32),
+}
+
+/// What is known of a static callee's use of its arguments.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Link {
+    /// Its body, or the directives of the external function.
+    #[default]
+    Known,
+    /// Called through a declaration without body, whose directives count. Oracle: paramTag in
+    /// cmd/compile/internal/escape.
+    Escapes,
+    NoEscape,
 }
 
 #[derive(Debug, Default)]
@@ -79,7 +116,7 @@ pub struct Func {
     pub params: Vec<VarId>,
     pub results: Vec<VarId>,
     /// Variables of enclosing functions, in closure object order. Captured by
-    /// value, or by reference if `boxed`.
+    /// value, or by reference if `Var::by_ref`.
     pub captures: Vec<VarId>,
     pub body: Vec<Stmt>,
     /// Holds a pointer to the defer frame, if the function or the body of a
@@ -89,11 +126,18 @@ pub struct Func {
     pub token: Option<VarId>,
     /// Declared without body: implemented elsewhere.
     pub external: bool,
-    /// The outermost functions of the main goroutine, which tracebacks show as such.
+    /// `//go:noinline`, and the outermost functions of the main goroutine, which tracebacks show
+    /// as such.
     pub noinline: bool,
     /// Parameters and results form one C struct: the function passes the address of the first
     /// one to C (`//go:cgo_unsafe_args`).
     pub c_frame: bool,
+    /// For closures: the function around it.
+    pub outer: Option<FuncId>,
+    /// `//go:noescape`, for external functions.
+    pub noescape: bool,
+    /// `//go:uintptrescapes`
+    pub uintptr_escapes: bool,
     /// For method wrappers: the method behind it, to forward the handshake.
     pub wrapper_of: Option<FuncId>,
 }
@@ -136,6 +180,8 @@ pub struct Expr {
     pub ty: Ty,
     /// Where a panic happens; 0 for that of the expression or statement around it.
     pub pos: u32,
+    /// For expressions that allocate: Closure, Concat, Convert, ToIface, New, SliceLit.
+    pub mem: Storage,
     pub kind: ExprKind,
 }
 
@@ -199,7 +245,7 @@ pub enum ExprKind {
     MakeComplex(Box<Expr>, Box<Expr>),
     Real(Box<Expr>),
     Imag(Box<Expr>),
-    /// A heap object holding the value.
+    /// A new object holding the value.
     New(Box<Expr>),
     /// Struct or array; missing parts are zero.
     Aggregate(Vec<(i64, Expr)>),
@@ -242,12 +288,14 @@ pub enum Stmt {
     /// Assigns to a place, or to the blank identifier (evaluates only).
     Assign(Option<Expr>, Expr),
     /// Simultaneous evaluation is the lowering's business; this is sequential.
-    Call { dsts: Vec<Option<VarId>>, callee: Callee, args: Vec<Expr> },
+    Call { dsts: Vec<Option<VarId>>, callee: Callee, args: Vec<Expr>, link: Link },
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     /// `Break` leaves it, `Continue` runs `post` and repeats.
     Loop { label: LabelId, body: Vec<Stmt>, post: Vec<Stmt> },
     /// `Break` leaves it.
     Block { label: LabelId, body: Vec<Stmt> },
+    /// The body of a function, called at the current position.
+    Inlined { func: FuncId, body: Vec<Stmt> },
     Break(LabelId),
     Continue(LabelId),
     Label(LabelId),
@@ -256,7 +304,7 @@ pub enum Stmt {
     Return,
     /// Runs a closure without parameters and results. `direct` if it is the
     /// deferred function itself rather than a thunk.
-    Defer { frame: VarId, closure: Expr, direct: bool },
+    Defer { frame: VarId, closure: Expr, direct: bool, mem: Storage },
     /// In a deferred thunk: names the function about to be called.
     DeferCallee(Callee),
     Go(Expr),
@@ -270,16 +318,18 @@ pub enum Stmt {
     Close(Expr),
     /// Panics if it fails and there is no `ok`.
     TypeAssert { dst: Option<VarId>, ok: Option<VarId>, x: Expr },
-    MakeSlice { dst: VarId, len: Expr, cap: Expr },
-    MakeMap { dst: VarId, hint: Option<Expr> },
+    MakeSlice { dst: VarId, len: Expr, cap: Expr, mem: Storage },
+    MakeMap { dst: VarId, hint: Option<Expr>, mem: Storage },
     MakeChan { dst: VarId, size: Option<Expr> },
     MapGet { dst: Option<VarId>, ok: Option<VarId>, map: Expr, key: Expr },
     MapSet { map: Expr, key: Expr, value: Expr },
+    /// The address of the element for a key, which is added if missing.
+    MapSlot { dst: VarId, map: Expr, key: Expr },
     MapDelete { map: Expr, key: Expr },
     /// Map or slice.
     Clear(Expr),
-    /// Appends elements, or all elements of a slice or string.
-    Append { dst: VarId, slice: Expr, elems: Vec<Expr>, spread: Option<Expr> },
+    /// Appends elements, or all elements of a slice or string. `mem` is for the first array.
+    Append { dst: VarId, slice: Expr, elems: Vec<Expr>, spread: Option<Expr>, mem: Storage },
     Copy { dst: Option<VarId>, to: Expr, from: Expr },
     /// Iterator state in `it` (type `Types::map_iter`).
     MapIterInit { it: VarId, map: Expr },
@@ -294,44 +344,24 @@ pub enum Stmt {
 
 impl Expr {
     pub fn new(ty: Ty, kind: ExprKind) -> Expr {
-        Expr { ty, pos: 0, kind }
+        Expr { ty, pos: 0, mem: Storage::Heap, kind }
     }
     pub fn int(ty: Ty, v: i64) -> Expr {
-        Expr { ty, pos: 0, kind: ExprKind::Int(v.into()) }
+        Expr::new(ty, ExprKind::Int(v.into()))
     }
     pub fn bool(v: bool) -> Expr {
-        Expr { ty: Basic::Bool.ty(), pos: 0, kind: ExprKind::Bool(v) }
+        Expr::new(Basic::Bool.ty(), ExprKind::Bool(v))
     }
     pub fn zero(ty: Ty) -> Expr {
-        Expr { ty, pos: 0, kind: ExprKind::Zero }
+        Expr::new(ty, ExprKind::Zero)
     }
     pub fn field(self, types: &Types, i: usize) -> Expr {
         let Kind::Struct(f) = types.ukind(self.ty) else { panic!("field of a non-struct") };
-        Expr { ty: f[i].ty, pos: 0, kind: ExprKind::Field(Box::new(self), i) }
+        Expr::new(f[i].ty, ExprKind::Field(Box::new(self), i))
     }
     pub fn deref(self, types: &Types) -> Expr {
         let ty = types.elem(self.ty);
-        Expr { ty, pos: 0, kind: ExprKind::Deref(Box::new(self)) }
-    }
-    /// Calls `f` for the direct operands.
-    pub fn children(&self, f: &mut dyn FnMut(&Expr)) {
-        use ExprKind::*;
-        match &self.kind {
-            Zero | Bool(_) | Int(_) | Float(_) | Complex(..) | Str(_) | Var(_) | Global(_) | Func(_) | Closure(_) => {}
-            Deref(x) | Field(x, _) | Addr(x) | CodePtr(x) | Unary(_, x) | IsNil(x) | Convert(x) | ToIface(x) | TypeIs(x, _) | Unpack(x)
-            | Len(x) | Cap(x) | Real(x) | Imag(x) | New(x) | DataPtr(x) => f(x),
-            Index(x, y) | Binary(_, x, y) | Compare(_, x, y) | AndAnd(x, y) | OrOr(x, y) | MakeComplex(x, y) | PtrAdd(x, y)
-            | UnsafeSlice(x, y) | UnsafeString(x, y) => {
-                f(x);
-                f(y);
-            }
-            Concat(v) | MinMax { args: v, .. } => v.iter().for_each(f),
-            Slice(x, v) => {
-                f(x);
-                v.iter().flatten().for_each(|x| f(x));
-            }
-            Aggregate(v) | SliceLit(_, v) => v.iter().for_each(|x| f(&x.1)),
-        }
+        Expr::new(ty, ExprKind::Deref(Box::new(self)))
     }
     /// Evaluation has no effect and gives the same value at any time.
     pub fn is_const(&self) -> bool {

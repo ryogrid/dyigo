@@ -2,42 +2,58 @@
 
 use crate::gc::{alloc_raw, round_up_size};
 use crate::types::*;
-use crate::{bytes, runtime_error};
-use std::ptr::{copy, copy_nonoverlapping, null};
+use crate::{bytes, runtime_error, sched};
+use std::ptr::{copy, copy_nonoverlapping, null, null_mut};
 
+/// The size of the buffers in stack frames that generated code passes as `buf`, or null.
+const TMP_BUF: usize = 32;
+
+/// Memory for bytes: the buffer if they fit.
+unsafe fn room(buf: *mut u8, n: usize) -> *mut u8 {
+    if !buf.is_null() && n <= TMP_BUF { buf } else { alloc_raw(n, true) }
+}
 pub unsafe fn new_string(b: &[u8]) -> Str {
+    new_string_in(null_mut(), b)
+}
+unsafe fn new_string_in(buf: *mut u8, b: &[u8]) -> Str {
     if b.is_empty() {
         return Str { ptr: null(), len: 0 };
     }
-    let p = alloc_raw(b.len(), true);
+    let p = room(buf, b.len());
     copy_nonoverlapping(b.as_ptr(), p, b.len());
     Str { ptr: p, len: b.len() as i64 }
 }
 
+/// The only operand of a concatenation that is not empty: it is the result, unless it is on the
+/// stack and the result, for which there is no buffer, may live longer.
+unsafe fn single(buf: *mut u8, s: Str) -> Str {
+    let g = sched::getg();
+    if buf.is_null() && ((*g).stack_lo..(*g).stack_hi).contains(&(s.ptr as usize)) { new_string(bytes(s)) } else { s }
+}
 #[no_mangle]
-pub unsafe extern "C" fn rt_concat(a: *const u8, an: i64, b: *const u8, bn: i64) -> Str {
+pub unsafe extern "C" fn rt_concat(buf: *mut u8, a: *const u8, an: i64, b: *const u8, bn: i64) -> Str {
     if an == 0 {
-        return Str { ptr: b, len: bn };
+        return single(buf, Str { ptr: b, len: bn });
     }
     if bn == 0 {
-        return Str { ptr: a, len: an };
+        return single(buf, Str { ptr: a, len: an });
     }
-    let p = alloc_raw((an + bn) as usize, true);
+    let p = room(buf, (an + bn) as usize);
     copy_nonoverlapping(a, p, an as usize);
     copy_nonoverlapping(b, p.add(an as usize), bn as usize);
     Str { ptr: p, len: an + bn }
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_concat_n(parts: *const Str, n: i64) -> Str {
+pub unsafe extern "C" fn rt_concat_n(buf: *mut u8, parts: *const Str, n: i64) -> Str {
     let parts = std::slice::from_raw_parts(parts, n as usize);
     let total = parts.iter().map(|p| p.len).sum::<i64>();
     let mut nonempty = parts.iter().filter(|p| p.len > 0);
     match (nonempty.next(), nonempty.next()) {
         (None, _) => return Str { ptr: null(), len: 0 },
-        (Some(p), None) => return *p,
+        (Some(p), None) => return single(buf, *p),
         _ => {}
     }
-    let p = alloc_raw(total as usize, true);
+    let p = room(buf, total as usize);
     let mut at = p;
     for s in parts {
         copy_nonoverlapping(bytes(*s).as_ptr(), at, s.len as usize);
@@ -72,41 +88,39 @@ pub unsafe extern "C" fn rt_decode_rune(p: *const u8, n: i64, i: i64) -> i64 {
     }
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_rune_to_string(r: i64) -> Str {
+pub unsafe extern "C" fn rt_rune_to_string(buf: *mut u8, r: i64) -> Str {
     let c = u32::try_from(r).ok().and_then(char::from_u32).unwrap_or('\u{fffd}');
-    new_string(c.encode_utf8(&mut [0; 4]).as_bytes())
+    new_string_in(buf, c.encode_utf8(&mut [0; 4]).as_bytes())
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_bytes_to_string(p: *const u8, n: i64) -> Str {
-    new_string(bytes(Str { ptr: p, len: n }))
+pub unsafe extern "C" fn rt_bytes_to_string(buf: *mut u8, p: *const u8, n: i64) -> Str {
+    new_string_in(buf, bytes(Str { ptr: p, len: n }))
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_string_to_bytes(out: *mut Slice, p: *const u8, n: i64) {
-    let b = alloc_raw(n as usize, true);
-    copy_nonoverlapping(if n == 0 { b } else { p }, b, n as usize);
-    *out = Slice { ptr: b, len: n, cap: round_up_size(n as usize, true) as i64 };
-    // The spare capacity must really exist.
-    if (*out).cap > n {
-        let b2 = alloc_raw((*out).cap as usize, true);
-        copy_nonoverlapping(b, b2, n as usize);
-        (*out).ptr = b2;
+pub unsafe extern "C" fn rt_string_to_bytes(out: *mut Slice, buf: *mut u8, p: *const u8, n: i64) {
+    let cap = if !buf.is_null() && n as usize <= TMP_BUF { TMP_BUF } else { round_up_size(n as usize, true) };
+    let b = room(buf, cap);
+    if n > 0 {
+        copy_nonoverlapping(p, b, n as usize);
     }
+    *out = Slice { ptr: b, len: n, cap: cap as i64 };
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_runes_to_string(p: *const i32, n: i64) -> Str {
+pub unsafe extern "C" fn rt_runes_to_string(buf: *mut u8, p: *const i32, n: i64) -> Str {
     let r = if n == 0 { &[][..] } else { std::slice::from_raw_parts(p, n as usize) };
     let s: String = r.iter().map(|r| char::from_u32(*r as u32).unwrap_or('\u{fffd}')).collect();
-    new_string(s.as_bytes())
+    new_string_in(buf, s.as_bytes())
 }
 #[no_mangle]
-pub unsafe extern "C" fn rt_string_to_runes(out: *mut Slice, p: *const u8, n: i64) {
+pub unsafe extern "C" fn rt_string_to_runes(out: *mut Slice, buf: *mut i32, p: *const u8, n: i64) {
     let (mut i, mut count) = (0, 0);
     while i < n {
         i += rt_decode_rune(p, n, i) >> 32;
         count += 1;
     }
-    let cap = round_up_size(count * 4, true) / 4;
-    let b: *mut i32 = alloc_raw(cap * 4, true).cast();
+    let small = !buf.is_null() && count <= TMP_BUF;
+    let cap = if small { TMP_BUF } else { round_up_size(count * 4, true) / 4 };
+    let b = if small { buf } else { alloc_raw(cap * 4, true).cast() };
     (i, count) = (0, 0);
     while i < n {
         let r = rt_decode_rune(p, n, i);

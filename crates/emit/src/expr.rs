@@ -19,6 +19,14 @@ fn predicate(op: CmpOp, unsigned: bool) -> &'static str {
     }
 }
 
+/// A part of a struct for comparisons.
+#[derive(Clone, Copy)]
+enum Part {
+    /// Bytes that are equal exactly if the values are.
+    Memory(u64),
+    Value(Ty),
+}
+
 const SLICE: &str = "{ptr, i64, i64}";
 
 impl Emit {
@@ -38,6 +46,24 @@ impl Emit {
             }
             ExprKind::Compare(op, a, b) => {
                 let t = a.ty;
+                if self.p.types.is_interface(t) {
+                    for (x, y) in [(a, b), (b, a)] {
+                        match &y.kind {
+                            ExprKind::ToIface(v) if !self.p.types.is_interface(v.ty) && self.p.types.comparable(v.ty) => {
+                                let (i, c);
+                                if std::ptr::eq(x, a) {
+                                    i = self.expr(x);
+                                    c = self.expr(v);
+                                } else {
+                                    c = self.expr(v);
+                                    i = self.expr(x);
+                                }
+                                return self.compare_mixed(*op, &i, x.ty, &c, v.ty);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 let (a, b) = (self.expr(a), self.expr(b));
                 self.compare(*op, &a, &b, t)
             }
@@ -119,7 +145,7 @@ impl Emit {
             }
             ExprKind::Addr(x) => self.addr(x),
             ExprKind::Func(f) => self.static_closure(*f),
-            ExprKind::Closure(f) => self.make_closure(*f),
+            ExprKind::Closure(f) => self.make_closure(*f, e.mem),
             ExprKind::CodePtr(x) => {
                 let f = self.expr(x);
                 let code = self.val(&format!("load ptr, ptr {f}"));
@@ -156,8 +182,9 @@ impl Emit {
                     let v = self.expr(p);
                     vals.push(self.parts(t, &v));
                 }
+                let buf = self.buffer(e.mem, 32);
                 if let [(p, n), (q, m)] = &vals[..] {
-                    return self.val(&format!("call {{ptr, i64}} @rt_concat(ptr {p}, i64 {n}, ptr {q}, i64 {m})"));
+                    return self.val(&format!("call {{ptr, i64}} @rt_concat(ptr {buf}, ptr {p}, i64 {n}, ptr {q}, i64 {m})"));
                 }
                 let k = vals.len();
                 let arr = self.alloca_ll(&format!("[{k} x {{ptr, i64}}]"), 8);
@@ -167,15 +194,15 @@ impl Emit {
                     let a = self.offset(&arr, 16 * i as u64 + 8);
                     self.emit(&format!("store i64 {n}, ptr {a}"));
                 }
-                self.val(&format!("call {{ptr, i64}} @rt_concat_n(ptr {arr}, i64 {k})"))
+                self.val(&format!("call {{ptr, i64}} @rt_concat_n(ptr {buf}, ptr {arr}, i64 {k})"))
             }
             ExprKind::Convert(x) => {
                 let v = self.expr(x);
-                self.conversion(&v, x.ty, t)
+                self.conversion(&v, x.ty, t, e.mem)
             }
             ExprKind::ToIface(x) => {
                 let v = self.expr(x);
-                self.to_iface(&v, x.ty, t)
+                self.to_iface(&v, x, t, e.mem)
             }
             ExprKind::Unpack(x) => {
                 let v = self.expr(x);
@@ -207,7 +234,7 @@ impl Emit {
                 if matches!(e.kind, ExprKind::Real(_)) { p.0 } else { p.1 }
             }
             ExprKind::New(x) => {
-                let p = self.new_object(x.ty);
+                let p = self.object(x.ty, e.mem);
                 self.fill(&p, x);
                 p
             }
@@ -221,7 +248,7 @@ impl Emit {
             ExprKind::SliceLit(n, elems) => {
                 let et = self.p.types.elem(t);
                 let at = self.p.types.mk(Kind::Array(*n, et));
-                let p = self.new_object(at);
+                let p = self.object(at, e.mem);
                 self.fill_parts(&p, at, elems);
                 let n = n.to_string();
                 self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)])
@@ -465,7 +492,8 @@ impl Emit {
         self.val(&format!("phi ptr [null, %{from}], [{t}, %{a}]"))
     }
 
-    fn to_iface(&mut self, v: &str, from: Ty, to: Ty) -> String {
+    fn to_iface(&mut self, v: &str, x: &Expr, to: Ty, mem: Storage) -> String {
+        let from = x.ty;
         let empty = self.p.types.is_empty_interface(to);
         if self.p.types.is_interface(from) {
             let mut w = self.type_word(from, v);
@@ -480,11 +508,68 @@ impl Emit {
         let d = if self.p.types.is_direct(from) {
             self.direct_word(from, v)
         } else {
-            let p = self.new_object(from);
-            self.store(from, v, &p);
-            p
+            self.iface_data(v, x, mem)
         };
         self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)])
+    }
+    /// The address of a copy of the value that nothing modifies. Oracle: dataWord in
+    /// cmd/compile/internal/walk/convert.go.
+    fn iface_data(&mut self, v: &str, x: &Expr, mem: Storage) -> String {
+        let t = x.ty;
+        let (size, align) = self.p.types.size_align(t);
+        if size == 0 {
+            return "@rt_zerobase".into();
+        }
+        if v == "zeroinitializer" || v == "@go.zero" {
+            self.zero_size = self.zero_size.max(size);
+            return "@go.zero".into();
+        }
+        let ll = self.llty(t);
+        if x.is_const() && !self.big(t) {
+            let name = format!("@const.{:032x}", crate::hash128(format!("{ll} {v}").as_bytes()));
+            if !self.defined.contains(&name) {
+                self.define(&name, "constant ", &format!("{ll} {v}, align {}", align.max(8)));
+            }
+            return name;
+        }
+        if size == 1 {
+            let p = self.spill(t, v);
+            let i = self.val(&format!("load i8, ptr {p}"));
+            let i = self.val(&format!("zext i8 {i} to i64"));
+            return self.val(&format!("getelementptr i64, ptr @rt_small_ints, i64 {i}"));
+        }
+        if mem == Storage::Stack {
+            let p = self.alloca(t);
+            self.store(t, v, &p);
+            return p;
+        }
+        let pointers = self.p.types.has_pointers(t);
+        match self.p.types.ukind(t) {
+            Kind::Basic(Basic::String) => {
+                let (p, n) = self.parts(t, v);
+                self.val(&format!("call ptr @rt_conv_string(ptr {p}, i64 {n})"))
+            }
+            Kind::Slice(_) => {
+                let (p, n) = self.parts(t, v);
+                let c = self.extract(SLICE, v, 2);
+                self.val(&format!("call ptr @rt_conv_slice(ptr {p}, i64 {n}, i64 {c})"))
+            }
+            _ if !pointers && size == align && size <= 8 => {
+                let bits = size * 8;
+                let p = self.spill(t, v);
+                let i = self.val(&format!("load i{bits}, ptr {p}, align {align}"));
+                self.val(&format!("call ptr @rt_conv{bits}(i{bits}{} {i})", if bits == 16 { " zeroext" } else { "" }))
+            }
+            _ => {
+                let p = self.new_object(t);
+                self.store(t, v, &p);
+                p
+            }
+        }
+    }
+    /// A buffer in the frame for a result that may be small, or null.
+    fn buffer(&mut self, mem: Storage, size: usize) -> String {
+        if mem == Storage::Stack { self.alloca_ll(&format!("[{size} x i8]"), 8) } else { "null".into() }
     }
 
     /// Tests whether a dynamic type word matches `t`, and the first word an
@@ -631,8 +716,15 @@ impl Emit {
         if types.is_interface(t) {
             let (w1, w2) = (self.type_word(t, a), self.type_word(t, b));
             let (d1, d2) = (self.parts(t, a).1, self.parts(t, b).1);
+            let (l, d) = (self.new_label("cmp"), self.new_label("done"));
+            let same = self.val(&format!("icmp eq ptr {w1}, {w2}"));
+            let from = self.f.block.clone();
+            self.cond_br(&same, &l, &d);
+            self.label(&l);
             let r = self.val(&format!("call i8 @rt_iface_eq(ptr {w1}, ptr {d1}, ptr {w2}, ptr {d2})"));
-            let c = self.val(&format!("icmp ne i8 {r}, 0"));
+            let r = self.val(&format!("icmp ne i8 {r}, 0"));
+            self.label(&d);
+            let c = self.val(&format!("phi i1 [false, %{from}], [{r}, %{l}]"));
             return negate(self, c);
         }
         if types.is_string(t) {
@@ -643,8 +735,8 @@ impl Emit {
                 let from = self.f.block.clone();
                 self.cond_br(&same, &l, &d);
                 self.label(&l);
-                let r = self.val(&format!("call i8 @rt_streq(ptr {p}, ptr {q}, i64 {n})"));
-                let r = self.val(&format!("icmp ne i8 {r}, 0"));
+                let r = self.val(&format!("call i32 @memcmp(ptr {p}, ptr {q}, i64 {m})"));
+                let r = self.val(&format!("icmp eq i32 {r}, 0"));
                 self.label(&d);
                 let c = self.val(&format!("phi i1 [false, %{from}], [{r}, %{l}]"));
                 return negate(self, c);
@@ -672,7 +764,13 @@ impl Emit {
             return self.val(&format!("fcmp {p} {ll} {a}, {b}"));
         }
         if matches!(types.ukind(t), Kind::Struct(_) | Kind::Array(..)) {
-            let (rt, p, q) = (self.rtype(t), self.spill(t, a), self.spill(t, b));
+            let (p, q) = (self.spill(t, a), self.spill(t, b));
+            let mut parts = vec![];
+            if self.equal_parts(t, 0, &mut parts) {
+                let c = self.compare_parts(&p, &q, parts);
+                return negate(self, c);
+            }
+            let rt = self.rtype(t);
             let r = self.val(&format!("call i8 @rt_eq(ptr {rt}, ptr {p}, ptr {q})"));
             let c = self.val(&format!("icmp ne i8 {r}, 0"));
             return negate(self, c);
@@ -681,9 +779,88 @@ impl Emit {
         self.val(&format!("icmp {} {ll} {a}, {b}", predicate(op, unsigned)))
     }
 
+    /// Compares an interface value with a concrete one, without putting the latter in an
+    /// interface. Oracle: walkCompare in cmd/compile/internal/walk/compare.go.
+    fn compare_mixed(&mut self, op: CmpOp, i: &str, it: Ty, c: &str, t: Ty) -> String {
+        let w = self.type_word(it, i);
+        let d = self.parts(it, i).1;
+        let rt = self.rtype(t);
+        let same = self.val(&format!("icmp eq ptr {w}, {rt}"));
+        let (l, done) = (self.new_label("cmp"), self.new_label("done"));
+        let from = self.f.block.clone();
+        self.cond_br(&same, &l, &done);
+        self.label(&l);
+        let u = self.unpack(&d, &w, t);
+        let r = self.compare(CmpOp::Eq, &u, c, t);
+        let to = self.f.block.clone();
+        self.label(&done);
+        let r = self.val(&format!("phi i1 [false, %{from}], [{r}, %{to}]"));
+        if op == CmpOp::Ne { self.val(&format!("xor i1 {r}, true")) } else { r }
+    }
+
+    /// Lists what has to be equal in a struct or array, by offset: memory, then other fields.
+    /// Returns false if there is too much for inline code, or an interface, whose comparison can
+    /// panic. Oracle: cmd/compile/internal/compare.
+    fn equal_parts(&self, t: Ty, off: u64, out: &mut Vec<(u64, Part)>) -> bool {
+        const MAX: usize = 4;
+        let types = &self.p.types;
+        let size = types.size_align(t).0;
+        if size == 0 {
+            return true;
+        }
+        if self.regular_memory(t) {
+            match out.last_mut() {
+                Some((o, Part::Memory(n))) if *o + *n == off => *n += size,
+                _ => out.push((off, Part::Memory(size))),
+            }
+            return out.len() <= MAX;
+        }
+        match types.ukind(t) {
+            Kind::Struct(f) => {
+                let offs = types.struct_layout(t).0;
+                f.iter().zip(offs).filter(|(f, _)| types::unqualified(&f.name) != "_").all(|(f, o)| self.equal_parts(f.ty, off + o, out))
+            }
+            Kind::Array(n, e) if *n <= MAX as i64 => {
+                let size = types.size_align(*e).0;
+                (0..*n as u64).all(|i| self.equal_parts(*e, off + i * size, out))
+            }
+            Kind::Basic(_) => {
+                out.push((off, Part::Value(t)));
+                out.len() <= MAX
+            }
+            _ => false,
+        }
+    }
+    fn compare_parts(&mut self, p: &str, q: &str, mut parts: Vec<(u64, Part)>) -> String {
+        // Strings last.
+        parts.sort_by_key(|x| matches!(x.1, Part::Value(t) if self.p.types.is_string(t)));
+        let (no, done) = (self.new_label("differ"), self.new_label("done"));
+        for (off, part) in parts {
+            let (a, b) = (self.offset(p, off), self.offset(q, off));
+            let c = match part {
+                Part::Memory(n) => {
+                    let r = self.val(&format!("call i32 @memcmp(ptr {a}, ptr {b}, i64 {n})"));
+                    self.val(&format!("icmp eq i32 {r}, 0"))
+                }
+                Part::Value(t) => {
+                    let (a, b) = (self.load(t, &a), self.load(t, &b));
+                    self.compare(CmpOp::Eq, &a, &b, t)
+                }
+            };
+            let next = self.new_label("equal");
+            self.cond_br(&c, &next, &no);
+            self.label(&next);
+        }
+        let from = self.f.block.clone();
+        self.br(&done);
+        self.label(&no);
+        self.label(&done);
+        self.val(&format!("phi i1 [true, %{from}], [false, %{no}]"))
+    }
+
     // ---- explicit conversions
 
-    fn conversion(&mut self, v: &str, from: Ty, to: Ty) -> String {
+    fn conversion(&mut self, v: &str, from: Ty, to: Ty, mem: Storage) -> String {
         let types = &self.p.types;
         let numeric = |t| types.is_integer(t) || types.is_float(t);
         if numeric(from) && numeric(to) {
@@ -702,18 +879,30 @@ impl Emit {
             }
             (Kind::Basic(Basic::String), Kind::Slice(e)) => {
                 let (p, n) = self.parts(from, v);
+                if mem == Storage::Shared {
+                    // Not nil, even for the empty string.
+                    let nil = self.val(&format!("icmp eq ptr {p}, null"));
+                    let p = self.val(&format!("select i1 {nil}, ptr @rt_zerobase, ptr {p}"));
+                    return self.aggregate(SLICE, &[("ptr", &p), ("i64", &n), ("i64", &n)]);
+                }
                 let (out, f) = (self.alloca(to), name(self, e));
-                self.emit(&format!("call void @rt_string_to_{f}(ptr {out}, ptr {p}, i64 {n})"));
+                let buf = self.buffer(mem, if f == "bytes" { 32 } else { 128 });
+                self.emit(&format!("call void @rt_string_to_{f}(ptr {out}, ptr {buf}, ptr {p}, i64 {n})"));
                 self.take_slice(to, &out)
             }
             (Kind::Slice(e), Kind::Basic(Basic::String)) => {
                 let (p, n) = self.parts(from, v);
+                if mem == Storage::Shared {
+                    return self.aggregate("{ptr, i64}", &[("ptr", &p), ("i64", &n)]);
+                }
                 let f = name(self, e);
-                self.val(&format!("call {{ptr, i64}} @rt_{f}_to_string(ptr {p}, i64 {n})"))
+                let buf = self.buffer(mem, 32);
+                self.val(&format!("call {{ptr, i64}} @rt_{f}_to_string(ptr {buf}, ptr {p}, i64 {n})"))
             }
             (Kind::Basic(b), Kind::Basic(Basic::String)) if b.int_info().is_some() => {
                 let x = self.extend(v, from);
-                self.val(&format!("call {{ptr, i64}} @rt_rune_to_string(i64 {x})"))
+                let buf = self.buffer(mem, 32);
+                self.val(&format!("call {{ptr, i64}} @rt_rune_to_string(ptr {buf}, i64 {x})"))
             }
             (Kind::Basic(Basic::Uintptr), Kind::Basic(Basic::UnsafePointer)) => self.val(&format!("inttoptr i64 {v} to ptr")),
             (Kind::Basic(Basic::UnsafePointer), Kind::Basic(Basic::Uintptr)) => self.val(&format!("ptrtoint ptr {} to i64", null(v))),

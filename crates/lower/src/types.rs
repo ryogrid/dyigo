@@ -503,7 +503,7 @@ impl Lower<'_> {
                     let n = self.p.types.as_named(e).unwrap();
                     let full = format!("{}.{}", n.pkg, unqualified(&n.name));
                     let args = [full.as_str(), unqualified(name)].map(|s| TE::new(Basic::String.ty(), ExprKind::Str(s.into())));
-                    let call = Stmt::Call { dsts: vec![], callee: Callee::Static(panicwrap), args: args.to_vec() };
+                    let call = Stmt::Call { dsts: vec![], callee: Callee::Static(panicwrap), args: args.to_vec(), link: Link::Known };
                     self.push(Stmt::If(nil, vec![call], vec![]));
                 }
             }
@@ -536,9 +536,9 @@ impl Lower<'_> {
     pub(crate) fn call_and_return(&mut self, callee: Callee, args: Vec<TE>) {
         let results = self.p.funcs[self.cur() as usize].results.clone();
         for r in &results {
-            self.p.vars[*r as usize].reassigned = true;
+            self.reassigned(*r);
         }
-        self.push(Stmt::Call { dsts: results.into_iter().map(Some).collect(), callee, args });
+        self.push(Stmt::Call { dsts: results.into_iter().map(Some).collect(), callee, args, link: Link::Known });
         self.push(Stmt::Return);
     }
 }

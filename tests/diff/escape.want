@@ -1,0 +1,37 @@
+exit 0
+[0bc 1bc 2bc]
+1 3 98
+abc bcd
+30 31 0
+runtime error: integer divide by zero 0
+6 [0 1 2 3 4 5] 4 [0 0 1]
+runtime error: makeslice: cap out of range
+new 0
+closure 0
+defer 0
+variable 0
+small slice 0
+large slice 1
+escape 1
+map 0
+lookup 0
+compare 0
+range bytes 0
+small int 0
+constant 0
+boxed 1
+short concat 0
+append 0
+0 10 0 1 2 20
+0 1 2 
+3 3 2
+a b c
+6 5 1 9 7
+44 runtime error: invalid memory address or nil pointer dereference
+14 15 12
+2
+3
+2 4 4
+6
+45 3
+one 
