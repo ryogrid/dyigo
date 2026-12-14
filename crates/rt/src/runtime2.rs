@@ -51,6 +51,8 @@ pub const Pdead: u32 = 4;
 
 // Some values of waitReason.
 pub const WAIT_IO: u8 = 2;
+/// Waiting for sync.Mutex.Lock, sync.RWMutex.RLock, sync.RWMutex.Lock (isMutexWait).
+pub const WAIT_MUTEX: std::ops::RangeInclusive<u8> = 22..=24;
 
 /// `G::stackguard0` if the goroutine is to be preempted. crates/emit/src/runtime.rs compares with it.
 pub const stackPreempt: usize = -1314isize as usize;
@@ -154,6 +156,11 @@ pub struct G {
     /// Handshake of `recover`, see panic.rs.
     pub armed: bool,
     pub callee: *const u8,
+    /// For statistics, see `proc::track`.
+    pub tracking: bool,
+    pub tracking_seq: u8,
+    pub tracking_stamp: i64,
+    pub runnable_time: i64,
 }
 
 #[repr(C)]
@@ -390,6 +397,7 @@ pub unsafe extern "C" fn rt_check_layout(got: *const usize, n: usize, p_end: usi
         &offsets!(P: id, status, link, m, sudogcache, sudogbuf, timers, pinner_cache, run_safe_point_fn, gc_stop_time, goroutines_created,
             wb_next, go)[..],
         &offsets!(Timers: mu, heap, len, zombies, race_ctx, min_when_heap, min_when_modified)[..],
+        &[*WAIT_MUTEX.start() as usize],
         &offsets!(Schedt: lock, gcwaiting, npidle, nmspinning, runq, totaltime, procresizetime, go)[..],
     ]
     .concat();

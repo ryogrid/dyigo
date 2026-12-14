@@ -50,7 +50,7 @@ const (
 var (
 	Fadd64, Fsub64, Fmul64, Fdiv64, F64to32, F32to64, Fcmp64, Fintto64, F64toint struct{}
 
-	CasGStatusAlwaysTrack, X86HasAVX = new(bool), new(bool)
+	X86HasAVX = new(bool)
 )
 
 type (

@@ -50,6 +50,9 @@ pub(crate) struct Inline {
     pub outer: usize,
 }
 
+/// The number of the metadata for a branch that is hardly ever taken.
+pub const UNLIKELY: usize = 9;
+
 /// Functions per module; larger packages are split by file, so that most of
 /// their modules are the same for programs that use different parts of them.
 const MAX_FUNCS: usize = 300;
@@ -280,7 +283,7 @@ impl Emit {
                     "!llvm.dbg.cu = !{{!1}}\n!llvm.module.flags = !{{!4, !5}}\n\
                      !1 = distinct !DICompileUnit(language: DW_LANG_Go, file: !{f}, producer: \"dyigo\", isOptimized: true, runtimeVersion: 0, \
                      emissionKind: FullDebug, nameTableKind: None)\n!2 = !{{null}}\n!3 = !DISubroutineType(types: !2)\n\
-                     !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n{meta}"
+                     !4 = !{{i32 2, !\"Debug Info Version\", i32 3}}\n!5 = !{{i32 7, !\"Dwarf Version\", i32 4}}\n!{UNLIKELY} = !{{!\"branch_weights\", i32 1, i32 100000}}\n{meta}"
                 )
                 .unwrap();
             }

@@ -79,8 +79,6 @@ struct Table {
     funcs: HashMap<usize, &'static Func>,
     strings: HashMap<String, Str>,
     returns: HashMap<(usize, bool), &'static Return>,
-    /// See `virtual_pc`.
-    virtuals: Vec<&'static [Frame]>,
 }
 // SAFETY: the raw pointers are to leaked memory that is never written again.
 unsafe impl Send for Table {}
@@ -90,6 +88,15 @@ static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 /// Where the addresses begin that stand for calls without code of their own.
 const VIRTUAL: usize = 1 << 62;
 const STRIDE: usize = 16;
+const MAX_DEPTH: usize = 1 << 12;
+
+/// An address that stands for the frames of the instruction at `pc` without the first `depth` ones. gc has
+/// instructions for this that do nothing; here it is outside of the address space. Programs compare such
+/// addresses between runs (internal/bisect), so they depend on nothing else.
+fn virtual_pc(pc: usize, depth: usize) -> usize {
+    // Users subtract 1 from return addresses.
+    VIRTUAL + (pc * MAX_DEPTH + depth) * STRIDE + 1
+}
 
 /// The sections of the executable, which stays mapped.
 unsafe fn sections() -> Option<gimli::Dwarf<Reader>> {
@@ -161,7 +168,8 @@ impl Table {
     /// Empty outside of Go code.
     fn frames(&mut self, pc: usize) -> &'static [Frame] {
         if pc >= VIRTUAL {
-            return self.virtuals.get((pc - VIRTUAL) / STRIDE).copied().unwrap_or(&[]);
+            let n = (pc - VIRTUAL) / STRIDE;
+            return self.frames(n / MAX_DEPTH).get(n % MAX_DEPTH..).unwrap_or(&[]);
         }
         if let Some(f) = self.frames.get(&pc) {
             return f;
@@ -204,14 +212,6 @@ impl Table {
         Some(out)
     }
 
-    /// An address that stands for `frames[depth..]`. gc has instructions for this
-    /// that do nothing; here it is outside of the address space.
-    fn virtual_pc(&mut self, frames: &'static [Frame], depth: usize) -> usize {
-        self.virtuals.push(&frames[depth..]);
-        // Users subtract 1 from return addresses.
-        VIRTUAL + (self.virtuals.len() - 1) * STRIDE + 1
-    }
-
     /// `pc` is a return address, or that of an instruction that trapped.
     fn returns(&mut self, pc: usize, trap: bool) -> &'static Return {
         if let Some(r) = self.returns.get(&(pc, trap)) {
@@ -225,7 +225,7 @@ impl Table {
             // return, and at the end of inlined code, something else is there.
             let after = self.frames(call + 1);
             let same = after.len() == frames.len() && after[0].entry == frames[0].entry && after[0].name.ptr == frames[0].name.ptr;
-            pcs.push(if depth == 0 && same { call + 1 } else { self.virtual_pc(frames, depth) });
+            pcs.push(if depth == 0 && same { call + 1 } else { virtual_pc(call, depth) });
         }
         let r: &'static Return = Box::leak(Box::new(Return { pc, trap, frames, pcs: pcs.leak() }));
         self.returns.insert((pc, trap), r);
@@ -236,7 +236,7 @@ impl Table {
 fn table(guard: &mut MutexGuard<'static, Option<Table>>) -> &'static mut Table {
     let t = guard.get_or_insert_with(|| Table {
         context: unsafe { sections() }.and_then(|s| addr2line::Context::from_dwarf(s).ok()),
-        frames: HashMap::new(), funcs: HashMap::new(), strings: HashMap::new(), returns: HashMap::new(), virtuals: vec![],
+        frames: HashMap::new(), funcs: HashMap::new(), strings: HashMap::new(), returns: HashMap::new(),
     });
     // SAFETY: callers keep the guard while they use it.
     unsafe { &mut *(t as *mut Table) }
@@ -269,13 +269,10 @@ pub extern "C" fn rt_pc_frames(pc: usize) -> Pair {
 /// An address for a call around the one that the return address `pc` stands for.
 #[no_mangle]
 pub extern "C" fn rt_outer_pc(pc: usize, depth: usize) -> usize {
-    let mut guard = TABLE.lock().unwrap();
-    let table = table(&mut guard);
     if pc < VIRTUAL {
-        return table.returns(pc, false).pcs[depth];
+        return table(&mut TABLE.lock().unwrap()).returns(pc, false).pcs[depth];
     }
-    let frames = table.frames(pc);
-    table.virtual_pc(frames, depth)
+    pc + depth * STRIDE
 }
 
 // ---- stacks

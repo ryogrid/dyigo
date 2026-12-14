@@ -52,11 +52,6 @@ func syscall_runtime_doAllThreadsSyscall(trap, a1, a2, a3, a4, a5, a6 uintptr) (
 //go:linkname rt_all_threads_syscall rt_all_threads_syscall
 func rt_all_threads_syscall(args *[8]uintptr) (errno uintptr)
 
-//go:linkname runtime_debug_WriteHeapDump runtime/debug.WriteHeapDump
-func runtime_debug_WriteHeapDump(fd uintptr) {
-	throw("runtime/debug.WriteHeapDump is not implemented")
-}
-
 //go:linkname secret_count runtime/secret.count
 func secret_count() int32 { return 0 }
 

@@ -193,6 +193,8 @@ func rtLayout() {
 		unsafe.Offsetof(t.mu), unsafe.Offsetof(t.heap), unsafe.Offsetof(t.len), unsafe.Offsetof(t.zombies),
 		unsafe.Offsetof(t.raceCtx), unsafe.Offsetof(t.minWhenHeap), unsafe.Offsetof(t.minWhenModified),
 
+		uintptr(waitReasonSyncMutexLock),
+
 		unsafe.Offsetof(sched.lock), unsafe.Offsetof(sched.gcwaiting), unsafe.Offsetof(sched.npidle), unsafe.Offsetof(sched.nmspinning),
 		unsafe.Offsetof(sched.runq), unsafe.Offsetof(sched.totaltime), unsafe.Offsetof(sched.procresizetime), unsafe.Offsetof(sched.idleTime),
 	}

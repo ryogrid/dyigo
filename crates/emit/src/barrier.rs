@@ -5,10 +5,11 @@
 //!
 //! ```text
 //!     cmp dword ptr [rt_write_barrier], 0
-//!     jne slow                              slow: remember the old and the new pointers
+//!     jne slow                              slow: remember the new pointer and the one to be overwritten
 //!     store
 //! ```
 //!
+//! Stores with nothing but computations between them share one test, as with gc.
 //! The collector changes the flag only while the goroutine is stopped at a call or a poll. Polls are inserted
 //! after the optimiser, which must not move the test away from the store: so it is inline
 //! assembly, which also gives a comparison with memory.
@@ -31,11 +32,28 @@ pub(crate) enum Dst {
     New,
 }
 
+/// Stores that wait for others to share the test with.
+#[derive(Default)]
+pub(crate) struct Stores {
+    /// The slots, unless they are new and zero, and the new pointers.
+    barriers: Vec<(Option<String>, String)>,
+    /// The instructions.
+    lines: Vec<String>,
+}
+impl Stores {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+}
+
 impl Emit {
     /// Remembers that `to` points into the same object as `from`.
     pub(crate) fn derive(&mut self, from: &str, to: &str) {
         if self.on_stack(from) {
             self.f.in_frame.insert(to.to_string());
+            if self.f.private.contains(from) {
+                self.f.private.insert(to.to_string());
+            }
         }
     }
     /// Is the address in the frame of this function?
@@ -112,34 +130,83 @@ impl Emit {
             return;
         }
         let zero = v == "zeroinitializer" || v == "null" || v == "@go.zero";
-        if self.p.types.has_pointers(t) && !self.on_stack(p) && !(zero && dst == Dst::New) {
-            self.barrier(t, v, p, dst, zero);
+        let stack = self.on_stack(p);
+        let wait = self.p.types.has_pointers(t) && !stack && !(zero && dst == Dst::New) && self.barrier(t, v, p, dst, zero);
+        let text = if self.big(t) {
+            format!("call void @llvm.memmove.p0.p0.i64(ptr align {align} {p}, ptr {v}, i64 {size}, i1 {volatile})")
+        } else {
+            format!("store {}{} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }, self.llty(t))
+        };
+        if wait || !self.f.pending.is_empty() && !stack && !self.big(t) {
+            let line = self.line(&text);
+            self.f.pending.lines.push(line);
+        } else {
+            self.emit(&text);
         }
-        if self.big(t) {
-            self.emit(&format!(
-                "call void @llvm.memmove.p0.p0.i64(ptr align {align} {p}, ptr {v}, i64 {size}, i1 {volatile})"
-            ));
+    }
+    /// Can the instruction come before stores that wait: is it a computation, or an access to a slot of the frame that they cannot
+    /// concern?
+    pub(crate) fn passes_stores(&self, s: &str) -> bool {
+        const PURE: [&str; 20] = [
+            "getelementptr ", "extractvalue ", "insertvalue ", "icmp ", "select ", "add ", "sub ", "mul ", "and ", "or ", "xor ", "shl ", "lshr ",
+            "ashr ", "zext ", "sext ", "trunc ", "ptrtoint ", "inttoptr ", "bitcast ",
+        ];
+        let op = s.split_once(" = ").map_or(s, |x| x.1);
+        let local = || {
+            let address = op.rsplit_once("ptr ").map_or("", |x| x.1);
+            self.f.private.contains(address.split(',').next().unwrap_or(""))
+        };
+        PURE.iter().any(|p| op.starts_with(p)) || (op.starts_with("load ") || op.starts_with("store ")) && local()
+    }
+    /// Emits the stores that wait.
+    pub(crate) fn flush_stores(&mut self) {
+        if self.f.pending.is_empty() {
             return;
         }
-        let ll = self.llty(t);
-        self.emit(&format!("store {}{ll} {v}, ptr {p}, align {align}", if volatile { "volatile " } else { "" }));
+        let Stores { barriers, lines } = std::mem::take(&mut self.f.pending);
+        if !barriers.is_empty() {
+            let done = self.if_marking();
+            for (slot, new) in barriers {
+                self.plain(&match slot {
+                    None => format!("call preserve_allcc void @rt_gcwb1(ptr {new}) cold memory(inaccessiblemem: readwrite)"),
+                    Some(p) => format!("call preserve_allcc void @rt_gcwb2(ptr {p}, ptr {new}) cold memory(inaccessiblemem: readwrite, argmem: read)"),
+                });
+            }
+            self.label(&done);
+        }
+        lines.iter().for_each(|l| self.f.body.push_str(l));
     }
 
+    /// Emits an instruction without a position, which barriers do not need; there are very many of them.
+    fn plain(&mut self, s: &str) {
+        self.f.body.push_str("  ");
+        self.f.body.push_str(s);
+        self.f.body.push('\n');
+    }
+    fn plain_val(&mut self, s: &str) -> String {
+        self.f.tmp += 1;
+        let t = format!("%t{}", self.f.tmp);
+        self.plain(&format!("{t} = {s}"));
+        t
+    }
     /// Branches to a new block if the collector is marking. Returns the label of the one after it.
-    pub(crate) fn if_marking(&mut self) -> String {
+    fn if_marking(&mut self) -> String {
+        self.here();
         let (slow, done) = (self.new_label("wb"), self.new_label("nowb"));
-        let c = self.val("call i8 asm sideeffect \"cmpl $$0, rt_write_barrier\", \"={\\40ccne},~{dirflag},~{fpsr},~{flags}\"()");
-        let c = self.val(&format!("icmp ne i8 {c}, 0"));
-        self.term(&format!("br i1 {c}, label %{slow}, label %{done}, !prof !{{!\"branch_weights\", i32 1, i32 100000}}"));
+        let c = self.plain_val("call i8 asm sideeffect \"cmpl $$0, rt_write_barrier\", \"={\\40ccne},~{dirflag},~{fpsr},~{flags}\"()");
+        let c = self.plain_val(&format!("trunc i8 {c} to i1"));
+        self.plain(&format!("br i1 {c}, label %{slow}, label %{done}, !prof !{}", crate::units::UNLIKELY));
+        self.f.terminated = true;
         self.label(&slow);
         done
     }
-    fn barrier(&mut self, t: Ty, v: &str, p: &str, dst: Dst, zero: bool) {
+    /// The barrier for a store. Returns whether that has to wait for `flush_stores`.
+    fn barrier(&mut self, t: Ty, v: &str, p: &str, dst: Dst, zero: bool) -> bool {
         let mut words = vec![];
         if self.ptr_bytes(t) <= 64 * 8 {
             self.pointer_words(t, 0, &mut words);
         }
-        if words.is_empty() || words.len() > MAX_INLINE {
+        if words.is_empty() || words.len() > MAX_INLINE || self.big(t) {
             let rt = self.alloc_type(t);
             let done = self.if_marking();
             if zero {
@@ -148,40 +215,43 @@ impl Emit {
                 let v = self.spill(t, v);
                 self.emit(&format!("call void @\"runtime.wbMove\"(ptr nest null, ptr {rt}, ptr {p}, ptr {v}) cold"));
             }
-            return self.label(&done);
+            self.label(&done);
+            return false;
         }
         // Static data is not of interest.
         let single = self.llty(t) == "ptr";
-        let new = !zero && !(single && v.starts_with('@'));
-        if !new && dst == Dst::New {
-            return;
+        if dst == Dst::New && single && v.starts_with('@') {
+            return false;
         }
-        let done = self.if_marking();
-        let mut list = vec![];
-        if new && single {
-            list.push(null(v).to_string());
-        } else if new {
+        if self.f.terminated {
+            self.here();
+        }
+        let part = match self.p.types.ukind(t) {
+            _ if zero || single => None,
+            Kind::Basic(Basic::String) | Kind::Slice(_) => Some(0),
+            Kind::Interface(_) => Some(1),
+            _ => None,
+        };
+        let new = if zero {
+            vec!["null".to_string(); words.len()]
+        } else if single {
+            vec![if v.starts_with('@') { "null" } else { null(v) }.to_string()]
+        } else if let Some(i) = part {
+            let ll = self.llty(t);
+            vec![self.extract(&ll, v, i)]
+        } else {
             let v = self.spill(t, v);
-            for w in &words {
+            let load = |w: &u64| {
                 let a = self.offset(&v, w * 8);
-                list.push(self.val(&format!("load ptr, ptr {a}, align 8")));
-            }
+                self.val(&format!("load ptr, ptr {a}, align 8"))
+            };
+            words.iter().map(load).collect()
+        };
+        for (w, new) in words.iter().zip(new) {
+            let slot = (dst == Dst::Memory).then(|| self.offset(p, w * 8));
+            self.f.pending.barriers.push((slot, new));
         }
-        if dst == Dst::Memory {
-            for w in &words {
-                let a = self.offset(p, w * 8);
-                list.push(self.val(&format!("load ptr, ptr {a}, align 8")));
-            }
-        }
-        self.remember(&list);
-        self.label(&done);
-    }
-    /// Puts pointers in the buffer of the P. Oracle: gcWriteBarrier.
-    fn remember(&mut self, list: &[String]) {
-        for p in list.chunks(2) {
-            let args: Vec<_> = p.iter().map(|p| format!("ptr {p}")).collect();
-            self.emit(&format!("call preserve_allcc void @rt_gcwb{}({}) cold memory(inaccessiblemem: readwrite)", p.len(), args.join(", ")));
-        }
+        true
     }
 
     /// copy(dst, src) for elements with pointers. Returns their number.

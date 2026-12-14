@@ -798,6 +798,9 @@ func rtGoroutineEnds(gp *g) {
 // rtAddScannable changes the amount of stack that the pacer expects to be scanned.
 func rtAddScannable(pp *p, amount int64) { gcController.addScannableStack(pp, amount) }
 
+// rtTimeToRun records how long a goroutine was runnable before it ran.
+func rtTimeToRun(ns int64) { sched.timeToRun.record(ns) }
+
 // rtMinit prepares the Go part of an M, when it first runs the scheduler with a P. Not when it is
 // created, as that can happen without a P.
 func rtMinit(mp *m) {

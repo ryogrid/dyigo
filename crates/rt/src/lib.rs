@@ -85,6 +85,8 @@ pub struct Hooks {
     pub sysmon: extern "C" fn(i64) -> bool,
     pub goroutine_ends: extern "C" fn(*mut G),
     pub add_scannable: extern "C" fn(*mut P, i64),
+    /// A goroutine was runnable for this time before it ran.
+    pub time_to_run: extern "C" fn(i64),
     pub wb_flush: extern "C" fn(),
 }
 use runtime2::{G, M, P};
@@ -109,6 +111,7 @@ pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *co
     PROGRAM = p;
     ARGS = (argc, argv);
     os::checkfds();
+    gc::init();
     stack::init();
     signal::init();
     proc::run_main()

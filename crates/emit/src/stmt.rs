@@ -542,6 +542,7 @@ impl Emit {
         }
         // Local to this function, so that LLVM keeps them in registers.
         let (ptr_slot, cap_slot) = (self.alloca_ll("ptr", 8), self.alloca_ll("i64", 8));
+        self.f.private.extend([ptr_slot.clone(), cap_slot.clone()]);
         let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
         self.emit(&format!("store ptr {base}, ptr {ptr_slot}"));
         self.emit(&format!("store i64 {cap}, ptr {cap_slot}"));

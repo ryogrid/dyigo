@@ -36,7 +36,7 @@ const HOOKS: &[&str] = &[
     "runtime.rtSchedinit", "runtime.rtMinit", "runtime.rtProcInit", "runtime.rtProcDestroy", "runtime.rtProcsResized", "runtime.rtAcquirep",
     "runtime.rtProcIdle", "runtime.rtFindGCWorker", "runtime.rtAssignGCWorker", "runtime.rtReleaseNextWorker", "runtime.rtShouldScheduleWorker", "runtime.rtNeedIdleWorker",
     "runtime.rtIdleWorker", "runtime.rtWakeFinalizers", "runtime.rtSysmon", "runtime.rtGoroutineEnds", "runtime.rtAddScannable",
-    "runtime.wbBufFlush",
+    "runtime.rtTimeToRun", "runtime.wbBufFlush",
 ];
 
 /// Names that functions of overlay/runtime show in place of their own.

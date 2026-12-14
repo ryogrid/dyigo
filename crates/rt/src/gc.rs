@@ -5,7 +5,7 @@
 use crate::runtime2::*;
 use crate::types::Pair;
 use std::ptr::{addr_of, null_mut};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 
 /// type writeBarrier of mgc.go. Generated code tests the first four bytes before it stores pointers.
 #[repr(C)]
@@ -46,8 +46,15 @@ extern "C" {
 unsafe extern "C" fn flush() {
     (crate::program().hooks.wb_flush)()
 }
-// rt_gcwb1(p) and rt_gcwb2(p, q) append pointers to the write barrier buffer of the P (type wbBuf of
-// mwbbuf.go), and flush it first if it is full. They preserve all registers but r11.
+/// Has the processor registers of more than 16 bytes, which generated code may use?
+static WIDE: AtomicBool = AtomicBool::new(false);
+pub fn init() {
+    WIDE.store(std::is_x86_feature_detected!("avx"), Relaxed);
+}
+
+// rt_gcwb1(new) appends a pointer to the write barrier buffer of the P (type wbBuf of mwbbuf.go),
+// rt_gcwb2(slot, new) also what the slot contains. They flush the buffer first if it is full, and preserve all
+// registers but r11.
 // Oracle: gcWriteBarrier in asm_amd64.s.
 std::arch::global_asm!(
     ".macro GCWB name, n",
@@ -58,8 +65,7 @@ std::arch::global_asm!(
     "mov r11, fs:[rt_tls_g@TPOFF]", "mov r11, [r11 + {m}]", "mov r11, [r11 + {p}]",
     "mov rax, [r11 + {next}]", "add rax, 8 * \\n", "cmp rax, [r11 + {end}]", "ja 3f",
     "mov [r11 + {next}], rax",
-    "mov [rax - 8 * \\n], rdi",
-    ".if \\n > 1", "mov [rax - 8], rsi", ".endif",
+    ".if \\n > 1", "mov [rax - 16], rsi", "mov r11, [rdi]", "mov [rax - 8], r11", ".else", "mov [rax - 8], rdi", ".endif",
     "pop rax", "ret",
     "3:", "call rt_gcwb_flush", "jmp 2b",
     ".endm",
@@ -70,6 +76,7 @@ std::arch::global_asm!(
     "rt_gcwb_flush:",
     "push rbp", "mov rbp, rsp",
     "push rcx", "push rdx", "push rsi", "push rdi", "push r8", "push r9", "push r10", "push rbx",
+    "cmp byte ptr [rip + {wide}], 0", "jne 4f",
     "sub rsp, 256", "and rsp, -16",
     "movups [rsp], xmm0", "movups [rsp+16], xmm1", "movups [rsp+32], xmm2", "movups [rsp+48], xmm3",
     "movups [rsp+64], xmm4", "movups [rsp+80], xmm5", "movups [rsp+96], xmm6", "movups [rsp+112], xmm7",
@@ -80,11 +87,18 @@ std::arch::global_asm!(
     "movups xmm4, [rsp+64]", "movups xmm5, [rsp+80]", "movups xmm6, [rsp+96]", "movups xmm7, [rsp+112]",
     "movups xmm8, [rsp+128]", "movups xmm9, [rsp+144]", "movups xmm10, [rsp+160]", "movups xmm11, [rsp+176]",
     "movups xmm12, [rsp+192]", "movups xmm13, [rsp+208]", "movups xmm14, [rsp+224]", "movups xmm15, [rsp+240]",
-    "lea rsp, [rbp - 64]",
+    "5:", "lea rsp, [rbp - 64]",
     "pop rbx", "pop r10", "pop r9", "pop r8", "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rbp", "ret",
+    // All vector and mask registers, in the standard format. The header has to be zero.
+    "4:", "sub rsp, 2688", "and rsp, -64",
+    "xor eax, eax", "mov [rsp+512], rax", "mov [rsp+520], rax", "mov [rsp+528], rax", "mov [rsp+536], rax", "mov [rsp+544], rax",
+    "mov [rsp+552], rax", "mov [rsp+560], rax", "mov [rsp+568], rax",
+    "mov eax, 0xe6", "xor edx, edx", "xsave [rsp]",
+    "call {flush}",
+    "mov eax, 0xe6", "xor edx, edx", "xrstor [rsp]", "jmp 5b",
     m = const std::mem::offset_of!(G, m), p = const std::mem::offset_of!(M, p),
     next = const std::mem::offset_of!(P, wb_next), end = const std::mem::offset_of!(P, wb_end),
-    flush = sym flush,
+    flush = sym flush, wide = sym WIDE,
 );
 
 pub unsafe fn reserve(size: usize) -> *mut u8 {

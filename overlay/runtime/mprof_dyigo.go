@@ -55,6 +55,22 @@ func pprof_cyclesPerSecond() int64 { return ticksPerSecond() }
 // CPUProfile panics.
 func CPUProfile() []byte { panic("CPUProfile no longer available") }
 
+// profilealloc resets the current mcache's nextSample counter and
+// records a memory profile sample. It is also called when the rate changes to 0: then nothing is
+// recorded here, since the first look at a stack reads the debug information of the program, which takes
+// milliseconds.
+func profilealloc(mp *m, x unsafe.Pointer, size uintptr) {
+	c := getMCache(mp)
+	if c == nil {
+		throw("profilealloc called without a P or outside bootstrapping")
+	}
+	c.memProfRate = MemProfileRate
+	c.nextSample = nextSample()
+	if MemProfileRate != 0 {
+		mProf_Malloc(mp, x, size)
+	}
+}
+
 func saveblockevent(cycles, rate int64, skip int, which bucketType) {
 	if debug.profstackdepth == 0 {
 		// profstackdepth is set to 0 by the user, so mp.profStack is nil and we
@@ -81,6 +97,12 @@ func saveg(pc, sp uintptr, gp *g, r *profilerecord.StackRecord, pcbuf []uintptr)
 	throw("saveg")
 }
 
+//go:cgo_import_static rt_always_track
+//go:linkname casgstatusAlwaysTrack rt_always_track
+var casgstatusAlwaysTrack bool // for tests
+
+//go:cgo_import_static rt_mutex_wait_time
+//go:linkname totalMutexWaitTime rt_mutex_wait_time
 var totalMutexWaitTime atomic.Int64
 
 // totalMutexWaitTimeNanos is the total time goroutines have spent blocked on sync.Mutex. Not the time

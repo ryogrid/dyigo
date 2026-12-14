@@ -93,6 +93,43 @@ pub unsafe fn casgstatus(gp: *mut G, old: u32, new: u32) {
     if !(*gp).bubble.is_null() {
         (program().hooks.bubble_status)((*gp).bubble, gp, old, new);
     }
+    if matches!(old, Grunning | Gsyscall) && !matches!(new, Grunning | Gsyscall) {
+        // Track some of the goroutines that stop running.
+        (*gp).tracking |= (*gp).tracking_seq % TRACKING_PERIOD == 0 || rt_always_track.load(Relaxed);
+        (*gp).tracking_seq = (*gp).tracking_seq.wrapping_add(1);
+    }
+    if (*gp).tracking {
+        track(gp, old, new);
+    }
+}
+/// casgstatusAlwaysTrack, for tests.
+#[no_mangle]
+static rt_always_track: AtomicBool = AtomicBool::new(false);
+/// gTrackingPeriod
+const TRACKING_PERIOD: u8 = 8;
+/// Time that goroutines have spent blocked on a sync.Mutex or sync.RWMutex.
+#[no_mangle]
+static rt_mutex_wait_time: AtomicI64 = AtomicI64::new(0);
+/// Measures how long goroutines were runnable, and how long they waited for locks. Oracle: the end of
+/// casgstatus.
+unsafe fn track(gp: *mut G, old: u32, new: u32) {
+    let (now, for_mutex) = (nanotime(), WAIT_MUTEX.contains(&(*gp).waitreason));
+    let since = now - (*gp).tracking_stamp;
+    match old {
+        Grunnable => (*gp).runnable_time += since,
+        Gwaiting if for_mutex && (*gp).tracking_stamp != 0 => drop(rt_mutex_wait_time.fetch_add(since * TRACKING_PERIOD as i64, SeqCst)),
+        _ => {}
+    }
+    (*gp).tracking_stamp = 0;
+    match new {
+        Gwaiting if for_mutex => (*gp).tracking_stamp = now,
+        Grunnable => (*gp).tracking_stamp = now,
+        Grunning => {
+            (*gp).tracking = false;
+            (hooks().time_to_run)(std::mem::take(&mut (*gp).runnable_time));
+        }
+        _ => {}
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_casgstatus(gp: *mut G, old: u32, new: u32) {
@@ -1586,6 +1623,14 @@ unsafe extern "C" fn goyield_m(gp: *mut G) -> ! {
 pub unsafe extern "C" fn rt_gosched() {
     rt_mcall_fn(gosched_m);
 }
+#[no_mangle]
+pub unsafe extern "C" fn rt_is_system(gp: *const G) -> bool {
+    (*gp).system
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_procid(mp: *const M) -> u64 {
+    (*mp).procid as u64
+}
 /// Does the current goroutine, which belongs to the runtime, run a function of the program?
 #[no_mangle]
 pub unsafe extern "C" fn rt_run_user(on: bool) {
@@ -2002,6 +2047,7 @@ unsafe fn newproc1(f: *const Code, callergp: *mut G, pc: usize, status: u32, rea
     }
     add_scannable(pp, gp, MIN_STACK);
     (*pp).goroutines_created += 1;
+    (*gp).tracking_seq = cheaprand(mp) as u8;
     const BATCH: u64 = 16;
     if (*pp).goidcache == (*pp).goidcacheend {
         (*pp).goidcache = sched().goidgen.fetch_add(BATCH, SeqCst) + 1;

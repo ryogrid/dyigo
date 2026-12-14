@@ -188,7 +188,7 @@ The compiler knows about package `runtime` that
 - types that contain `sys.NotInHeap` are not in the heap, so pointers to them are no pointers (`Types::not_in_heap`);
 - loops are not polled, also in `internal/runtime/*`: as in the oracle, only function calls are places where the runtime is
   preempted (`isAsyncSafePoint`);
-- nil pointers are not checked for: a fault is as good;
+- internal functions do not check for nil pointers: a fault is as good;
 - the files of `units::MEMORY` form one module;
 - variables have masks with their pointers (`@go.roots`), of which the program makes `gcdatamask` when it starts;
 - `go` statements start system goroutines.
@@ -224,7 +224,7 @@ before (as by gc).
 | Stacks are not in spans. `StackInuse` is an estimate of 8 KB per stack; `startingStackSize` is constant | They are not allocated from the heap and do not move |
 | `runtime.GC` first waits until goroutines that run or could run have blocked, ended or computed for 100 us, at most 50 ms (`rt_settle`), and clears the stack below it | Conservative scans see what they have not yet overwritten |
 | `internal/runtime/gc/scan` uses the generic kernels, not those for AVX-512 | They are Plan 9 assembly. On processors without AVX-512 there is no difference |
-| No heap dumps (`heapdump.go`) | They need stack maps |
+| Heap dumps show the stack of a goroutine as one frame | There are no stack maps |
 
 There are no deviations in sizes, limits, pacing, sweeping and scavenging.
 

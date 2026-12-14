@@ -11,11 +11,12 @@
 //! address can belong to the next object. So, after the optimiser, each loop in which the collector can
 //! run gets one use of the base of every address that is computed in it, at the poll, which is hardly
 //! ever executed, or else behind a call. Being used there, the base stays in a register or on the stack
-//! in the whole loop. Risk R1 in design/00-overview.md.
+//! in the whole loop, and in those inside of it. Risk R1 in design/00-overview.md.
 
 use crate::Ref;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_uint};
+use std::rc::Rc;
 
 extern "C" {
     fn LLVMGetFirstFunction(m: Ref) -> Ref;
@@ -29,6 +30,7 @@ extern "C" {
     fn LLVMGetInstructionOpcode(i: Ref) -> c_int;
     fn LLVMGetNumSuccessors(i: Ref) -> c_uint;
     fn LLVMGetSuccessor(i: Ref, n: c_uint) -> Ref;
+    fn LLVMGetNumOperands(v: Ref) -> c_int;
     fn LLVMGetOperand(v: Ref, n: c_uint) -> Ref;
     fn LLVMCountIncoming(phi: Ref) -> c_uint;
     fn LLVMGetIncomingValue(phi: Ref, n: c_uint) -> Ref;
@@ -58,6 +60,7 @@ const ALLOCA: c_int = 26;
 
 struct Block {
     succ: Vec<usize>,
+    pred: Vec<usize>,
     /// A call that can stop the goroutine; rather that of the poll.
     stop: Option<(Ref, bool)>,
     /// Computations of addresses.
@@ -136,16 +139,23 @@ unsafe fn function(f: Ref, context: Ref, builder: Ref) {
         list.push(b);
         b = LLVMGetNextBasicBlock(b);
     }
-    let blocks: Vec<Block> = list
+    let mut blocks: Vec<Block> = list
         .iter()
         .map(|b| {
             let t = LLVMGetBasicBlockTerminator(*b);
             let succ = (0..LLVMGetNumSuccessors(t)).map(|i| numbers[&LLVMGetSuccessor(t, i)]).collect();
-            let mut r = Block { succ, stop: None, geps: vec![] };
+            let mut r = Block { succ, pred: vec![], stop: None, geps: vec![] };
             let mut i = LLVMGetFirstInstruction(*b);
             while !i.is_null() {
                 match LLVMGetInstructionOpcode(i) {
-                    GEP => r.geps.push(i),
+                    GEP => {
+                        // Fields at fixed places are inside of the object, unless the address moves through it.
+                        let pointer = LLVMGetOperand(i, 0);
+                        let moves = !LLVMIsAInstruction(pointer).is_null() && LLVMGetInstructionOpcode(pointer) == PHI;
+                        if moves || (1..LLVMGetNumOperands(i)).any(|k| LLVMIsAConstant(LLVMGetOperand(i, k as c_uint)).is_null()) {
+                            r.geps.push(i);
+                        }
+                    }
                     CALL if LLVMIsAIntrinsicInst(i).is_null() => {
                         let callee = LLVMGetCalledValue(i);
                         if LLVMIsAInlineAsm(callee).is_null() {
@@ -164,18 +174,21 @@ unsafe fn function(f: Ref, context: Ref, builder: Ref) {
             r
         })
         .collect();
+    for i in 0..blocks.len() {
+        for s in blocks[i].succ.clone() {
+            blocks[s].pred.push(i);
+        }
+    }
     // Loops, from outer to inner ones: without the edges to its header, a loop falls apart into those in it.
     let all: Vec<usize> = (0..blocks.len()).collect();
-    let mut work = cycles(&blocks, &all, None);
-    while let Some(body) = work.pop() {
+    // With each loop go the bases that one around it uses already.
+    let mut work: Vec<_> = cycles(&blocks, &all, None).into_iter().map(|b| (b, Rc::new(HashSet::new()))).collect();
+    while let Some((body, mut kept)) = work.pop() {
         let inside: HashSet<usize> = body.iter().copied().collect();
-        let entered = |n: &usize| blocks.iter().enumerate().any(|(i, b)| !inside.contains(&i) && b.succ.contains(n));
+        let entered = |n: &usize| blocks[*n].pred.iter().any(|p| !inside.contains(p));
         // Goto can make loops with several entries; any of them will do.
-        let header = body.iter().copied().filter(entered).min();
-        if let Some(h) = header {
-            work.extend(cycles(&blocks, &body, Some(h)));
-        }
         let stops = body.iter().filter_map(|n| blocks[*n].stop);
+        // Without a stop there is none in the inner loops either.
         let Some((stop, _)) = stops.max_by_key(|s| s.1) else { continue };
         let is_inside = |v: Ref| !LLVMIsAInstruction(v).is_null() && inside.contains(&numbers[&LLVMGetInstructionParent(v)]);
         let mut bases = BTreeSet::new();
@@ -193,8 +206,12 @@ unsafe fn function(f: Ref, context: Ref, builder: Ref) {
                 SELECT if is_inside(v) => open.extend([LLVMGetOperand(v, 1), LLVMGetOperand(v, 2)]),
                 ALLOCA => {}
                 _ if is_inside(v) => {}
+                _ if kept.contains(&v) => {}
                 _ => drop(bases.insert(v)),
             }
+        }
+        if !bases.is_empty() {
+            kept = Rc::new(kept.iter().chain(&bases).copied().collect());
         }
         for base in bases {
             let at = LLVMGetNextInstruction(stop);
@@ -208,6 +225,10 @@ unsafe fn function(f: Ref, context: Ref, builder: Ref) {
             LLVMPositionBuilderBefore(builder, at);
             LLVMBuildCall2(builder, ty, asm, [base].as_mut_ptr(), 1, c"".as_ptr());
         }
+        let header = body.iter().copied().filter(entered).min();
+        if let Some(h) = header {
+            work.extend(cycles(&blocks, &body, Some(h)).into_iter().map(|b| (b, kept.clone())));
+        }
     }
 }
 
@@ -219,7 +240,7 @@ mod tests {
     fn finds_nested_loops() {
         // 0 -> 1 -> 2 -> 2, 2 -> 1, 1 -> 3
         let succ = [vec![1], vec![2, 3], vec![2, 1], vec![]];
-        let blocks: Vec<_> = succ.into_iter().map(|succ| Block { succ, stop: None, geps: vec![] }).collect();
+        let blocks: Vec<_> = succ.into_iter().map(|succ| Block { succ, pred: vec![], stop: None, geps: vec![] }).collect();
         let mut outer = cycles(&blocks, &[0, 1, 2, 3], None);
         assert_eq!(outer.len(), 1);
         outer[0].sort();
