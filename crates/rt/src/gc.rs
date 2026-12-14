@@ -433,6 +433,13 @@ pub unsafe extern "C" fn rt_alloc(size: u64, noscan: bool) -> *mut u8 {
 
 #[no_mangle]
 pub unsafe extern "C" fn rt_gc() {
+    // The oracle parks the caller, which lets goroutines that are about to block
+    // or end do so. Here it matters even more: a running thread keeps everything
+    // alive that is left on its stack.
+    let limit = crate::os::rt_nanotime() + 1_000_000;
+    while sched::others_running() && crate::os::rt_nanotime() < limit {
+        libc::sched_yield();
+    }
     sched::lock();
     rt_with_regs(collect_here);
     sched::unlock();

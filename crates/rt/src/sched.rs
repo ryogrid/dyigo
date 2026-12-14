@@ -289,6 +289,9 @@ pub unsafe extern "C" fn rt_stack() -> Pair {
 pub unsafe extern "C" fn rt_gcount() -> usize {
     std::ptr::read_volatile(addr_of!(USER))
 }
+pub unsafe fn others_running() -> bool {
+    std::ptr::read_volatile(addr_of!(RUNNING)) > 1
+}
 #[no_mangle]
 pub unsafe extern "C" fn rt_threads() -> usize {
     std::ptr::read_volatile(addr_of!(THREADS))
