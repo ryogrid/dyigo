@@ -279,13 +279,17 @@ checks the result.
 
 Open items:
 
-- [ ] Risk R1: addresses behind the end of an object in code without loops (`crates/llvm/src/keep.rs`)
+- [ ] Risk R1: addresses behind the end of an object in code without loops (`crates/llvm/src/keep.rs`). `tests/gc/ends.go`
+      also passes without that pass: no program is known that fails without it
 - [ ] Tests that fail because stacks are scanned conservatively: `fixedbugs/issue32477.go`, `fixedbugs/issue46725.go`,
       `TestUserArenaClearsPointerBits`, `TestPhysicalMemoryUtilization`, parts of `TestGoroutineLeakProfile`
 - [ ] `print` ignores `g.writebuf`, so `hexdump_test.go` is not in the list
 - [ ] The kernels of `internal/runtime/gc/scan` for AVX-512
-- [ ] The inliner of LLVM expands more calls now, since functions that allocate have become cheaper in its eyes: `rangegen.go`
-      takes three times as long to compile
+- [ ] `rangegen.go` exceeds the time limit on this branch, whose base lacks the limit for inlining of commit c41ddb5; with
+      master merged it compiles as fast as there
+- [ ] Frames of inlined calls have large virtual addresses, which makes heap profiles in text form differ from gc's in
+      offsets and columns (`TestMemoryProfiler` of runtime/pprof; counts, sizes and lines are right)
+- [ ] No profile of contention of the runtime's own locks (`TestRuntimeLockMetricsAndProfile` is skipped)
 - [ ] `freeStackSpans` returns up to 4096 stacks at the end of a cycle, which takes some milliseconds of one thread
 
 ## M7 cgo and tools

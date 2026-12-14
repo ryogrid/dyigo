@@ -1,6 +1,7 @@
 // Tests that arrays stay alive while only a loop uses them (risk R1, crates/llvm/src/keep.rs): each loop computes
 // addresses in an array that fills its size class, and collections run in between. Run with
-// DYIGO_GCSTRESS=1 GODEBUG=clobberfree=1.
+// DYIGO_GCSTRESS=1 GODEBUG=clobberfree=1. LLVM 18 happens to keep the arrays alive here without that pass too, so this
+// does not show that the pass is needed.
 package main
 
 import (
