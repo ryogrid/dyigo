@@ -1,5 +1,6 @@
 //! Concrete interned types: identity is index equality (named types are nominal).
 
+use dyigo_syntax::scanner::quote;
 use std::collections::HashMap;
 
 pub type Ty = u32;
@@ -103,6 +104,8 @@ pub struct Named {
     pub name: String,
     /// Import path of the package; empty for predeclared types.
     pub pkg: String,
+    /// Number among the types declared in functions of the package; 0 for others.
+    pub gen: u32,
     pub underlying: Ty,
     pub methods: Vec<MethodDecl>,
 }
@@ -142,8 +145,8 @@ impl Types {
         self.index.insert(k, t);
         t
     }
-    pub fn new_named(&mut self, name: String, pkg: String) -> Ty {
-        self.named.push(Named { name, pkg, underlying: INVALID, methods: vec![] });
+    pub fn new_named(&mut self, name: String, pkg: String, gen: u32) -> Ty {
+        self.named.push(Named { name, pkg, gen, underlying: INVALID, methods: vec![] });
         self.mk(Kind::Named(self.named.len() as u32 - 1))
     }
     pub fn ptr(&mut self, t: Ty) -> Ty {
@@ -281,58 +284,102 @@ impl Types {
         }
     }
 
+    /// The type as reflect prints it. Oracle: NameString in cmd/compile/internal/types.
     pub fn name(&self, t: Ty) -> String {
+        self.string(t, false)
+    }
+    /// A string that tells different types apart, with the paths of packages.
+    /// Type arguments in names are written like this. Oracle: LinkString.
+    pub fn link_name(&self, t: Ty) -> String {
+        self.string(t, true)
+    }
+    fn string(&self, t: Ty, link: bool) -> String {
+        let name = |t: Ty| self.string(t, link);
         match self.kind(t) {
             Kind::Invalid => "invalid type".into(),
             Kind::Basic(b) => BASICS[*b as usize].1.into(),
-            Kind::Named(n) => self.named[*n as usize].name.clone(),
-            Kind::Pointer(e) => format!("*{}", self.name(*e)),
-            Kind::Slice(e) => format!("[]{}", self.name(*e)),
-            Kind::Array(n, e) => format!("[{n}]{}", self.name(*e)),
-            Kind::Map(k, v) => format!("map[{}]{}", self.name(*k), self.name(*v)),
+            Kind::Named(n) => {
+                let n = &self.named[*n as usize];
+                if !link || n.pkg.is_empty() {
+                    return n.name.clone();
+                }
+                let name = n.name.split_once('.').map_or(&*n.name, |x| x.1);
+                let gen = if n.gen == 0 { String::new() } else { format!("·{}", n.gen) };
+                format!("{}.{name}{gen}", path_prefix(&n.pkg))
+            }
+            Kind::Pointer(e) => format!("*{}", name(*e)),
+            Kind::Slice(e) => format!("[]{}", name(*e)),
+            Kind::Array(n, e) => format!("[{n}]{}", name(*e)),
+            Kind::Map(k, v) => format!("map[{}]{}", name(*k), name(*v)),
             Kind::Chan(d, e) => match d {
-                ChanDir::Both if matches!(self.kind(*e), Kind::Chan(ChanDir::Recv, _)) => format!("chan ({})", self.name(*e)),
-                ChanDir::Both => format!("chan {}", self.name(*e)),
-                ChanDir::Send => format!("chan<- {}", self.name(*e)),
-                ChanDir::Recv => format!("<-chan {}", self.name(*e)),
+                ChanDir::Both if matches!(self.kind(*e), Kind::Chan(ChanDir::Recv, _)) => format!("chan ({})", name(*e)),
+                ChanDir::Both => format!("chan {}", name(*e)),
+                ChanDir::Send => format!("chan<- {}", name(*e)),
+                ChanDir::Recv => format!("<-chan {}", name(*e)),
             },
             Kind::Struct(f) if f.is_empty() => "struct {}".into(),
             Kind::Struct(f) => {
-                let f: Vec<_> = f
-                    .iter()
-                    .map(|f| {
-                        let tag = if f.tag.is_empty() { String::new() } else { format!(" {:?}", f.tag) };
-                        let name = if f.embedded { String::new() } else { format!("{} ", unqualified(&f.name)) };
-                        format!("{name}{}{tag}", self.name(f.ty))
-                    })
-                    .collect();
-                format!("struct {{ {} }}", f.join("; "))
+                let field = |f: &Field| {
+                    let tag = if f.tag.is_empty() { String::new() } else { format!(" {}", quote(f.tag.as_bytes())) };
+                    let n = match (f.embedded, link) {
+                        (false, false) => format!("{} ", unqualified(&f.name)),
+                        (false, true) => format!("{} ", self.qualified(&f.name, link)),
+                        (true, false) => String::new(),
+                        (true, true) => {
+                            // Embedded under the name of an alias?
+                            let e = if let Kind::Pointer(e) = self.kind(f.ty) { *e } else { f.ty };
+                            let own = self.as_named(e).map_or(String::new(), |n| n.name.split('[').next().unwrap().to_string());
+                            if unqualified(&own) == unqualified(&f.name) { String::new() } else { format!("{} = ", self.qualified(&f.name, link)) }
+                        }
+                    };
+                    format!("{n}{}{tag}", name(f.ty))
+                };
+                format!("struct {{ {} }}", f.iter().map(field).collect::<Vec<_>>().join("; "))
             }
-            Kind::Func(_) => format!("func{}", self.sig_name(t)),
+            Kind::Func(_) => format!("func{}", self.sig_string(t, link)),
             Kind::Interface(m) if m.is_empty() => "interface {}".into(),
             Kind::Interface(m) => {
-                let m: Vec<_> = m.iter().map(|(n, t)| {
-                    let pkg = n.rsplit_once('.').map(|(p, _)| format!("{}.", self.packages.get(p).map_or(p, |s| s)));
-                    format!("{}{}{}", pkg.unwrap_or_default(), unqualified(n), self.sig_name(*t))
-                }).collect();
+                let m: Vec<_> = m.iter().map(|(n, t)| format!("{}{}", self.qualified(n, link), self.sig_string(*t, link))).collect();
                 format!("interface {{ {} }}", m.join("; "))
             }
         }
     }
-    fn sig_name(&self, t: Ty) -> String {
+    /// A field or method name with the name or path of its package, unless exported.
+    fn qualified(&self, name: &str, link: bool) -> String {
+        match name.rsplit_once('.') {
+            None => name.into(),
+            Some((path, n)) if link => format!("{}.{n}", path_prefix(path)),
+            Some((path, n)) => format!("{}.{n}", self.packages.get(path).map_or(path, |s| s)),
+        }
+    }
+    fn sig_string(&self, t: Ty, link: bool) -> String {
         let Kind::Func(s) = self.kind(t) else { return "?".into() };
-        let mut p: Vec<_> = s.params.iter().map(|t| self.name(*t)).collect();
+        let mut p: Vec<_> = s.params.iter().map(|t| self.string(*t, link)).collect();
         if s.variadic {
             let l = p.last_mut().unwrap();
             *l = format!("...{}", &l[2..]);
         }
-        let r: Vec<_> = s.results.iter().map(|t| self.name(*t)).collect();
+        let r: Vec<_> = s.results.iter().map(|t| self.string(*t, link)).collect();
         match r.len() {
             0 => format!("({})", p.join(", ")),
             1 => format!("({}) {}", p.join(", "), r[0]),
             _ => format!("({}) ({})", p.join(", "), r.join(", ")),
         }
     }
+}
+
+/// An import path in symbols. Oracle: PathToPrefix in cmd/internal/objabi.
+fn path_prefix(path: &str) -> String {
+    let slash = path.rfind('/');
+    let mut out = String::new();
+    for (i, c) in path.bytes().enumerate() {
+        if c <= b' ' || (c == b'.' && slash.is_none_or(|s| i > s)) || c == b'%' || c == b'"' || c >= 0x7f {
+            out += &format!("%{c:02x}");
+        } else {
+            out.push(c as char);
+        }
+    }
+    out
 }
 
 /// A field or method name without its package path.

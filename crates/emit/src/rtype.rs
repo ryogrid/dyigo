@@ -78,8 +78,7 @@ impl Emit {
         };
         match types.kind(t) {
             Kind::Named(_) => {
-                let n = types.as_named(t).unwrap();
-                list(format!("{}:{}", n.pkg, n.name), &[]);
+                list(types.link_name(t), &[]);
             }
             Kind::Pointer(e) => list("*".into(), &[*e]),
             Kind::Slice(e) => list("[]".into(), &[*e]),
@@ -383,10 +382,9 @@ impl Emit {
         )
     }
 
-    /// FNV-1a over the fully qualified name.
+    /// FNV-1a over the name that identifies the type.
     fn type_hash(&self, t: Ty) -> i32 {
-        let pkg = self.p.types.as_named(t).map_or("", |n| &n.pkg);
-        let id = format!("{pkg}:{}", self.p.types.name(t));
+        let id = self.p.types.link_name(t);
         id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193)) as i32
     }
 
