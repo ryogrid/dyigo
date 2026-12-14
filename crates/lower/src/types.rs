@@ -445,6 +445,9 @@ impl Lower<'_> {
         let r = self.var(recv);
         let (path, found, ..) = self.find(t, name).unwrap();
         let callee = self.method_callee(r, &path, &found, vec![], &mut args);
+        if let Callee::Static(m) = callee {
+            self.p.funcs[f as usize].wrapper_of = Some(m);
+        }
         self.call_and_return(callee, args);
         self.leave();
         f

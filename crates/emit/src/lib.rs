@@ -3,6 +3,7 @@
 //! Values of "big" types are represented by a pointer to memory that is never
 //! modified afterwards; all other values are SSA operands.
 
+mod calls;
 mod data;
 mod expr;
 mod rtype;
@@ -112,6 +113,7 @@ impl Emit {
             self.func(i as FuncId, f);
         }
         self.flush_rtypes();
+        self.reflect_calls();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
         let n = roots.len();
         self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64}}] [{}]", roots.join(", ")));
@@ -214,6 +216,10 @@ impl Emit {
     /// Returns the current contents of the result variables.
     fn ret(&mut self, vars: &[VarId], tys: &[Ty]) {
         let vals: Vec<_> = vars.iter().zip(tys).map(|(v, t)| { let x = self.load_var(*v); self.to_first_class(*t, &x) }).collect();
+        self.ret_values(&vals, tys);
+    }
+    /// Returns first-class values.
+    fn ret_values(&mut self, vals: &[String], tys: &[Ty]) {
         match vals.len() {
             0 => self.term("ret void"),
             1 => {

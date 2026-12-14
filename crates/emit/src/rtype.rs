@@ -45,7 +45,7 @@ impl Emit {
 
     /// The part of symbols that stands for a type: a hash of its structure, since
     /// numbers differ between programs and would make cached objects useless.
-    fn type_id(&mut self, t: Ty) -> String {
+    pub(crate) fn type_id(&mut self, t: Ty) -> String {
         if let Some(s) = self.type_ids.get(&t) {
             return s.clone();
         }

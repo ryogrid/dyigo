@@ -74,6 +74,8 @@ pub unsafe extern "C" fn rt_defer(f: *mut DeferFrame, thunk: Closure, direct: bo
 #[no_mangle]
 pub unsafe extern "C" fn rt_defer_return(f: *mut DeferFrame) {
     let g = getg();
+    // reflect runs deferred calls between a deferred stub and its target.
+    let callee = (*g).callee;
     while !(*f).defers.is_null() {
         let d = (*f).defers;
         (*f).defers = (*d).next;
@@ -84,6 +86,7 @@ pub unsafe extern "C" fn rt_defer_return(f: *mut DeferFrame) {
         }
         call_closure((*d).thunk);
     }
+    (*g).callee = callee;
     (*g).frame = (*f).prev;
 }
 
