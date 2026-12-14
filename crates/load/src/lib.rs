@@ -1,10 +1,11 @@
 //! Finds and parses the packages of a program, with everything they import.
 //! Oracle: go/build/build.go and cmd/go/internal/load, as far as needed to compile
-//! programs that use only the standard library and their own module.
+//! programs whose modules are on this computer, see modules.rs.
 //! Packages that import "C" are processed by cgo first, see cgo.rs.
 
 pub mod cgo;
 mod flags;
+mod modules;
 mod overlay;
 mod patterns;
 pub mod tags;
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 pub use tags::{Tags, RELEASE};
 
-/// The contents of go.mod that matter here.
+/// A module that provides packages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     pub path: String,
@@ -82,6 +83,8 @@ pub struct Loader {
     overlay: Option<PathBuf>,
     rules: overlay::Rules,
     pub module: Option<Module>,
+    /// The modules it requires.
+    dependencies: Vec<Module>,
     /// Version of packages that belong neither to a module nor to the standard library.
     pub go_version: String,
     /// Packages at given import paths, which take precedence over all others.
@@ -121,7 +124,7 @@ struct State {
 impl Loader {
     pub fn new(goroot: PathBuf) -> Loader {
         Loader {
-            goroot, tags: Tags::default(), cgo: None, overlay: None, rules: Default::default(), module: None, go_version: String::new(), extra: HashMap::new(),
+            goroot, tags: Tags::default(), cgo: None, overlay: None, rules: Default::default(), module: None, dependencies: vec![], go_version: String::new(), extra: HashMap::new(),
             local_prefix: None, set_strings: vec![], source_map: Rc::default(), next_id: 0,
         }
     }
@@ -137,7 +140,11 @@ impl Loader {
     pub fn set_module(&mut self, dir: &Path) -> Result<(), String> {
         let file = dir.join("go.mod");
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        self.module = Some(parse_go_mod(&text, dir).ok_or_else(|| format!("{}: no module declaration", file.display()))?);
+        let m = modules::GoMod::parse(&text);
+        self.dependencies = modules::dependencies(&m, dir);
+        let go_version = m.go_version();
+        let path = m.path.ok_or_else(|| format!("{}: no module declaration", file.display()))?;
+        self.module = Some(Module { path, dir: dir.into(), go_version });
         Ok(())
     }
 
@@ -277,21 +284,43 @@ impl Loader {
         if let Some(m) = &self.module {
             if let Some(sub) = path.strip_prefix(&m.path).filter(|s| s.is_empty() || s.starts_with('/')) {
                 let dir = m.dir.join(sub.trim_start_matches('/'));
-                if !dir.is_dir() {
+                if !dir.is_dir() && self.dependency(&path).is_none() {
                     return Err(format!("package {path} is not in std or module {}", m.path));
                 }
-                return Ok(Found { path, source: Source::Dir(dir), go_version: m.go_version.clone(), in_std: false });
+                if dir.is_dir() {
+                    return Ok(Found { path, source: Source::Dir(dir), go_version: m.go_version.clone(), in_std: false });
+                }
             }
         }
-        if self.std_dir_exists(&path) {
+        // The first element of a path outside the standard library has a dot. The overlay has
+        // such packages as well.
+        let dotted = path.split('/').next().is_some_and(|p| p.contains('.'));
+        if !dotted && self.std_dir_exists(&path) {
             return Ok(std(path));
         }
-        // The first element of a path outside the standard library has a dot.
-        Err(if path.split('/').next().is_some_and(|p| p.contains('.')) {
+        if let Some((m, dir)) = self.dependency(&path) {
+            if !m.dir.is_dir() {
+                return Err(format!("module {} providing package {path} is not in {}; try: go mod download", m.path, m.dir.display()));
+            }
+            return Ok(Found { path, source: Source::Dir(dir), go_version: m.go_version.clone(), in_std: false });
+        }
+        Err(if dotted {
             format!("no required module provides package {path}")
         } else {
             format!("package {path} is not in std ({})", self.goroot.join("src").join(&path).display())
         })
+    }
+
+    /// The required module that provides a package, and the directory of the package.
+    /// A module that is not in the cache is only returned if no other has the package.
+    fn dependency(&self, path: &str) -> Option<(&Module, PathBuf)> {
+        let candidates = self.dependencies.iter().filter_map(|m| {
+            let sub = path.strip_prefix(&m.path).filter(|s| s.is_empty() || s.starts_with('/'))?;
+            Some((m, m.dir.join(sub.trim_start_matches('/'))))
+        });
+        let candidates: Vec<_> = candidates.collect();
+        let found = candidates.iter().find(|(_, d)| d.is_dir()).or_else(|| candidates.iter().find(|(m, _)| !m.dir.is_dir()));
+        found.cloned()
     }
 
     fn std_dir_exists(&self, path: &str) -> bool {
@@ -299,8 +328,9 @@ impl Loader {
         valid && (self.goroot.join("src").join(path).is_dir() || self.overlay.as_ref().is_some_and(|o| o.join(path).is_dir()))
     }
 
-    /// The names and paths of the files in a directory, with the overlay applied.
-    fn list(&self, dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    /// The names and paths of the files in a directory, with the overlay applied: that of the
+    /// package `path` if it is given and not in the standard library.
+    fn list(&self, dir: &Path, path: Option<&str>) -> Result<BTreeMap<String, PathBuf>, String> {
         let mut files = BTreeMap::new();
         let mut add = |dir: &Path| -> std::io::Result<()> {
             for e in std::fs::read_dir(dir)? {
@@ -312,7 +342,11 @@ impl Loader {
             Ok(())
         };
         let r = add(dir);
-        let over = dir.strip_prefix(self.goroot.join("src")).ok().zip(self.overlay.as_ref()).map(|(rel, o)| o.join(rel));
+        let std = self.goroot.join("src");
+        // The packages x/... exist once more in the standard library, below vendor.
+        let name = |d: &Path| d.strip_prefix("vendor").map(Into::into).unwrap_or_else(|_| d.to_path_buf());
+        let rel = dir.strip_prefix(&std).ok().or(path.map(Path::new)).map(name);
+        let over = rel.zip(self.overlay.as_ref()).map(|(rel, o)| o.join(rel));
         match over.filter(|d| d.is_dir()) {
             Some(d) => add(&d),
             None => r,
@@ -348,7 +382,10 @@ impl Loader {
             }
             Source::Dir(dir) => {
                 let mut excluded = false;
-                let rule = if p.in_std { self.rules.get(&p.path) } else { Default::default() };
+                // Only packages of other modules: a program may have a package named "runtime".
+                let external = !p.in_std && self.dependency(&p.path).is_some_and(|(_, d)| d == dir);
+                let name = p.path.strip_prefix("vendor/").unwrap_or(&p.path);
+                let rule = if p.in_std || external { self.rules.get(name) } else { Default::default() };
                 if self.cgo.is_some() && (!p.in_std || rule.cgo) {
                     tags.set("cgo", true);
                 }
@@ -358,7 +395,7 @@ impl Loader {
                 // The package, its own test files, and its external tests.
                 let mut parts: [Part; 3] = Default::default();
                 let mut first: Option<(String, String)> = None;
-                for (name, path) in self.list(&dir)? {
+                for (name, path) in self.list(&dir, Some(&p.path).filter(|_| external).map(String::as_str))? {
                     let (go, test) = (name.ends_with(".go"), name.ends_with("_test.go"));
                     let ext = name.rsplit_once('.').map_or("", |n| n.1);
                     let foreign = cgo::foreign(ext).is_some() || matches!(ext, "S" | "sx" | "syso");
@@ -524,36 +561,12 @@ fn join(base: &str, rel: &str) -> String {
     parts.join("/")
 }
 
-/// `None` if there is no module line.
-fn parse_go_mod(text: &str, dir: &Path) -> Option<Module> {
-    let (mut path, mut go) = (None, "1.16");
-    let mut in_block = false;
-    for line in text.lines() {
-        let line = line.split("//").next().unwrap_or("").trim();
-        if in_block {
-            in_block = line != ")";
-            continue;
-        }
-        in_block = line.ends_with('(');
-        match line.split_once(char::is_whitespace) {
-            Some(("module", p)) => path = Some(p.trim().trim_matches(['"', '`']).to_string()),
-            Some(("go", v)) => go = v.trim(),
-            _ => {}
-        }
-    }
-    Some(Module { path: path?, dir: dir.into(), go_version: format!("go{go}") })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn go_mod() {
-        let text = "// hi\nmodule \"example.com/m\" // c\n\ngo 1.21.3\n\nrequire (\n\tgo 1.2\n)\nrequire x v1\n";
-        let m = parse_go_mod(text, Path::new("/m")).unwrap();
-        assert_eq!((m.path.as_str(), m.go_version.as_str()), ("example.com/m", "go1.21.3"));
-        assert_eq!(parse_go_mod("go 1.2\n", Path::new("/m")), None);
+    fn joined() {
         assert_eq!(join("test", "./a"), "test/a");
         assert_eq!(join("m/x", "../y/z"), "m/y/z");
     }

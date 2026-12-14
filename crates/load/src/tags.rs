@@ -25,9 +25,10 @@ const KNOWN_ARCH: [&str; 24] = [
 pub struct Tags(BTreeSet<String>);
 
 impl Default for Tags {
-    /// linux/amd64 without cgo.
+    /// linux/amd64 without cgo. Packages that contain assembly, above all crypto/..., have
+    /// another implementation for the tag purego.
     fn default() -> Tags {
-        let mut t: BTreeSet<String> = ["linux", "amd64", "gc", "unix", "amd64.v1"].map(String::from).into();
+        let mut t: BTreeSet<String> = ["linux", "amd64", "gc", "unix", "amd64.v1", "purego"].map(String::from).into();
         t.extend((1..=RELEASE).map(|i| format!("go1.{i}")));
         t.extend(BASELINE.map(|e| format!("goexperiment.{e}")));
         Tags(t)

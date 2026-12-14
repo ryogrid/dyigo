@@ -147,9 +147,9 @@ many goroutines on few threads, switched in user space. Runs in parallel with M4
 
 The first large target, see [design/00](design/00-overview.md). Comes before the rest of M4 and M5.
 
-- [ ] Modules: `require`, `replace` and `vendor` of `go.mod`, module cache
-- [ ] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
-- [ ] `cmd/goopg` builds
+- [x] Modules: `require`, `replace` and `vendor` of `go.mod`, module cache
+- [x] Assembly of `golang.org/x/sys/unix`, `x/sys/cpu`; pure-Go variants of `crypto/*`
+- [x] `cmd/goopg` builds (1:56 min cold; gc 0:42)
 - [ ] `initdb`, start, simple queries; its tests against the binary
 - [ ] Benchmark (TPC-H runner, pgbench-like load) against gc, with profiles
 
