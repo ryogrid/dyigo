@@ -48,8 +48,9 @@ fn matches_official_toolchain() {
         let (code, want) = want.split_once('\n').unwrap();
         for (opt, stress) in [(None, "0"), (Some("-O0"), "0"), (None, "1")] {
             let stem = src.file_stem().unwrap().to_str().unwrap();
-            if stress == "1" && stem == "conc" {
-                continue; // allocates too much for a collection each time
+            // One allocates too much for a collection each time, the other counts collections.
+            if stress == "1" && ["conc", "gcoff"].contains(&stem) {
+                continue;
             }
             let exe = std::env::temp_dir().join(format!("dyigo-diff-{stem}-{}", std::process::id()));
             let b = Command::new(&dyigo).arg("build").args(opt).arg("-o").arg(&exe).arg(&src).output().unwrap();
