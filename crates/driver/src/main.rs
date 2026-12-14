@@ -341,6 +341,34 @@ fn cache_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
+/// Keeps the cache below 2 GiB by removing the objects used least recently.
+/// Looks at it only once an hour.
+fn prune_cache(dir: &Path) {
+    const LIMIT: u64 = 2 << 30;
+    let stamp = dir.join("pruned");
+    let age = |m: &std::fs::Metadata| m.modified().ok().and_then(|t| t.elapsed().ok()).unwrap_or_default().as_secs();
+    if std::fs::metadata(&stamp).is_ok_and(|m| age(&m) < 3600) || std::fs::write(&stamp, "").is_err() {
+        return;
+    }
+    let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| Some((e.path(), e.metadata().ok()?))).collect();
+    files.retain(|(p, m)| {
+        // Left over from an interrupted compilation.
+        let stale = p.extension().is_some_and(|x| x == "tmp") && age(m) > 3600;
+        if stale {
+            let _ = std::fs::remove_file(p);
+        }
+        !stale && p.extension().is_some_and(|x| x == "o")
+    });
+    files.sort_by_key(|f| age(&f.1));
+    let mut total = 0;
+    for (p, m) in files {
+        total += m.len();
+        if total > LIMIT {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Compiles a module to an object file, or finds it in the cache.
 fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
     let compile = |out: &Path| {
@@ -362,6 +390,8 @@ fn object(o: &Options, m: &dyigo_emit::Module, cache: Option<&Path>, dir: &Path)
         let tmp = cache.join(format!("{hash:032x}.{}.tmp", std::process::id()));
         compile(&tmp)?;
         std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    } else if let Ok(f) = std::fs::File::open(&out) {
+        let _ = f.set_modified(std::time::SystemTime::now()); // for prune_cache
     }
     Ok(out)
 }
@@ -370,6 +400,9 @@ fn build(o: &Options, out: &Path) {
     let modules = front_end(o);
     let dir = TempDir::new();
     let cache = cache_dir();
+    if let Some(c) = &cache {
+        prune_cache(c);
+    }
     // Compile in parallel, the largest modules first.
     let mut order: Vec<_> = modules.iter().collect();
     order.sort_by_key(|m| std::cmp::Reverse(m.ir.len()));
