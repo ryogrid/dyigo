@@ -278,6 +278,10 @@ impl Lower<'_> {
                 self.instances.insert((o, targs), f);
                 return f;
             }
+            if let Some(f) = self.links.externals.get(&self.link_symbol(o)).copied() {
+                self.instances.insert((o, targs), f);
+                return f;
+            }
         }
         let sig = self.c.sig(self.c.obj_type(o)).clone();
         let mut symbol = self.link_symbol(o);
@@ -291,6 +295,9 @@ impl Lower<'_> {
             self.symbols.insert(symbol.clone());
         }
         let f = self.new_func(&symbol);
+        if self.decls.get(&o).is_some_and(|d| d.0.body.is_none()) {
+            self.links.externals.insert(symbol.clone(), f);
+        }
         let tparams: Vec<_> = sig.rparams.iter().chain(sig.tparams.iter()).copied().collect();
         assert_eq!(tparams.len(), targs.len(), "type arguments of {symbol}");
         let env = self.make_env(&tparams, &targs);

@@ -145,10 +145,10 @@ impl Emit {
         let (params, results) = (tys(&f.params), tys(&f.results));
         let key = f.symbol.clone();
         let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
-        let decl = format!("declare {{}}{} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
+        let decl = format!("{} {symbol}(ptr nest{}) nounwind\n", self.llty_results(&results), p.concat());
         // Some functions with a Go body are better done by an instruction.
         if f.external || self.intrinsics.contains_key(&key) {
-            self.externals.insert(key, decl.replace("{}", ""));
+            self.externals.insert(key, format!("declare {decl}"));
             return;
         }
 
@@ -200,7 +200,7 @@ impl Emit {
             "define hidden {} {symbol}(ptr nest %ctx{}) {ATTRS} section \".text.go.{id}\" !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), units::SCOPE, s.allocas, s.body
         );
-        self.define_func(&symbol, &f.package, text, decl.replace("{}", "hidden "), (escape(key.as_bytes()), at.file, at.line));
+        self.define_func(&symbol, &f.package, text, format!("declare hidden {decl}"), (escape(key.as_bytes()), at.file, at.line));
     }
 
     /// Returns the current contents of the result variables.
@@ -593,11 +593,11 @@ impl Emit {
     }
 }
 
-/// The text of an LLVM string constant.
+/// The text of an LLVM string constant. "@" is escaped for units::references.
 fn escape(b: &[u8]) -> String {
     let mut text = String::new();
     for c in b {
-        if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\') {
+        if (c.is_ascii_graphic() || *c == b' ') && !matches!(c, b'"' | b'\\' | b'@') {
             text.push(*c as char);
         } else {
             write!(text, "\\{c:02X}").unwrap();

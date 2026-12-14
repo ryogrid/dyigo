@@ -12,3 +12,7 @@ func StrHash(s string, h uintptr) uintptr {
 }
 
 func checkMasksAndShiftsAlignment() bool { return true }
+
+func memHashAES(p unsafe.Pointer, h, s uintptr) uintptr { return MemHash(p, h, s) }
+func memHash32AES(k uint32, h uintptr) uintptr           { return MemHash32(k, h) }
+func memHash64AES(k uint64, h uintptr) uintptr           { return MemHash64(k, h) }

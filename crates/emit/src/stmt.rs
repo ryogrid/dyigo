@@ -305,11 +305,12 @@ impl Emit {
                 let zero = self.zero(types::MAP_ITER);
                 self.store(types::MAP_ITER, &zero, &p);
                 let rt = self.rtype(map.ty);
-                self.emit(&format!("call void @\"runtime.mapIterStart\"(ptr nest null, ptr {rt}, ptr {}, ptr {p})", null(&m)));
+                self.emit(&format!("call void @\"runtime.rtMapIterInit\"(ptr nest null, ptr {rt}, ptr {}, ptr {p})", null(&m)));
             }
             Stmt::MapIterNext { it, more, key, value } => {
                 let p = self.var_addr(*it).0;
-                // The iterator is already at the next entry; a nil key is the end.
+                self.emit(&format!("call void @\"runtime.mapIterNext\"(ptr nest null, ptr {p})"));
+                // A nil key is the end.
                 let kp = self.val(&format!("load ptr, ptr {p}"));
                 let c = self.val(&format!("icmp ne ptr {kp}, null"));
                 let m = self.from_i1(&c);
@@ -324,7 +325,6 @@ impl Emit {
                     let x = self.load(self.p.vars[*v as usize].ty, &q);
                     self.set_dst(Some(*v), &x);
                 }
-                self.emit(&format!("call void @\"runtime.mapIterNext\"(ptr nest null, ptr {p})"));
                 self.label(&b);
             }
             Stmt::DecodeRune { s, pos, rune, width } => {

@@ -5,8 +5,8 @@ import (
 	"unsafe"
 )
 
-// The values that cmd/link sets in the oracle.
-var _ = buildVersion
+// buildVersion is set by cmd/link in the oracle.
+var buildVersion = "go1.27.4"
 
 // vgetrandom tells the library to use the system call.
 //

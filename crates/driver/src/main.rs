@@ -167,8 +167,10 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         let rt = l.load_paths(&["runtime"]);
         program.syntax_errors.extend(rt.syntax_errors);
         program.import_errors.extend(rt.import_errors);
-        let have: Vec<_> = program.packages.iter().map(|p| p.path.clone()).collect();
-        program.packages.splice(0..0, rt.packages.into_iter().filter(|p| !have.contains(&p.path)));
+        // In front, since the order is that of the imports.
+        let have: Vec<_> = rt.packages.iter().map(|p| p.path.clone()).collect();
+        let rest = std::mem::replace(&mut program.packages, rt.packages);
+        program.packages.extend(rest.into_iter().filter(|p| !have.contains(&p.path)));
     }
     let map = l.source_map.clone();
     let mut errs = std::mem::take(&mut program.syntax_errors);

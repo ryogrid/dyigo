@@ -23,7 +23,7 @@ type finalizer struct {
 	fn   func()         // the cleanup, or the func value of the finalizer
 	fint *_type         // type of the parameter of the finalizer
 	ot   *ptrtype       // type of the object
-	nret uintptr
+	ret  *functype      // type of the finalizer
 }
 
 var fingStarted atomic.Uint32
@@ -56,12 +56,60 @@ func runfinalizer(f *finalizer) {
 		f.fn()
 		return
 	}
-	if f.nret > 24 {
-		// Results that do not fit registers need a call wrapper of reflect.
-		throw("finalizers with large results are not implemented")
+	if resultsInMemory(f.ret) {
+		// The address of the results is a hidden first parameter.
+		size := uintptr(0)
+		for _, t := range f.ret.OutSlice() {
+			size = alignUp(size, uintptr(t.Align_)) + t.Size_
+		}
+		callFinalizer(f, mallocgc(size, nil, true))
+		return
 	}
+	callFinalizer(f, nil)
+}
+
+// resultsInMemory reports whether results need more registers than the calling
+// convention of generated code has for them.
+func resultsInMemory(ft *functype) bool {
+	ints, floats := 0, 0
+	var count func(t *_type)
+	count = func(t *_type) {
+		switch t.Kind() {
+		case abi.Float32, abi.Float64:
+			floats++
+		case abi.Complex64, abi.Complex128:
+			floats += 2
+		case abi.String, abi.Interface:
+			ints += 2
+		case abi.Slice:
+			ints += 3
+		case abi.Array:
+			a := (*arraytype)(unsafe.Pointer(t))
+			for i := uintptr(0); i < a.Len && ints <= 3 && floats <= 4; i++ {
+				count(a.Elem)
+			}
+		case abi.Struct:
+			for _, f := range (*structtype)(unsafe.Pointer(t)).Fields {
+				count(f.Typ)
+			}
+		default:
+			ints++
+		}
+	}
+	for _, t := range ft.OutSlice() {
+		count(t)
+	}
+	return ints > 3 || floats > 4
+}
+
+func callFinalizer(f *finalizer, ret unsafe.Pointer) {
+	fn := unsafe.Pointer(&f.fn)
 	if f.fint.Kind() == abi.Pointer {
-		(*(*func(unsafe.Pointer))(unsafe.Pointer(&f.fn)))(f.arg)
+		if ret != nil {
+			(*(*func(_, _ unsafe.Pointer))(fn))(ret, f.arg)
+		} else {
+			(*(*func(unsafe.Pointer))(fn))(f.arg)
+		}
 		return
 	}
 	e := eface{&f.ot.Type, f.arg}
@@ -70,7 +118,11 @@ func runfinalizer(f *finalizer) {
 		// The first word of a non-empty interface is the itab.
 		e._type = (*_type)(unsafe.Pointer(assertE2I(ityp, e._type)))
 	}
-	(*(*func(any))(unsafe.Pointer(&f.fn)))(*(*any)(unsafe.Pointer(&e)))
+	if ret != nil {
+		(*(*func(unsafe.Pointer, any))(fn))(ret, *(*any)(unsafe.Pointer(&e)))
+	} else {
+		(*(*func(any))(fn))(*(*any)(unsafe.Pointer(&e)))
+	}
 }
 
 // SetFinalizer sets the finalizer associated with obj to the provided
@@ -141,12 +193,8 @@ func SetFinalizer(obj any, finalizer_ any) {
 	}
 	throw("runtime.SetFinalizer: cannot pass " + toRType(etyp).string() + " to finalizer " + toRType(ftyp).string())
 okarg:
-	nret := uintptr(0)
-	for _, t := range ft.OutSlice() {
-		nret = alignUp(nret, uintptr(t.Align_)) + t.Size_
-	}
 	createfing()
-	p := &finalizer{fint: fint, ot: ot, nret: nret}
+	p := &finalizer{fint: fint, ot: ot, ret: ft}
 	*(*unsafe.Pointer)(unsafe.Pointer(&p.fn)) = f.data
 	if !rt_special_add(e.data, specialFinalizer, unsafe.Pointer(p)) {
 		throw("runtime.SetFinalizer: finalizer already set")

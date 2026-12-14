@@ -1,5 +1,7 @@
 package runtime
 
+import "unsafe"
+
 // Placeholders for the table of functions and lines, and for tracebacks.
 // Oracle: symtab.go, traceback.go, stubs of extern.go and mprof.go.
 
@@ -87,3 +89,16 @@ func GoroutineProfile(p []StackRecord) (n int, ok bool) {
 	clear(p[:n])
 	return n, true
 }
+
+//go:linkname runtime_FrameStartLine runtime/pprof.runtime_FrameStartLine
+func runtime_FrameStartLine(f *Frame) int { return f.startLine }
+
+//go:linkname runtime_FrameSymbolName runtime/pprof.runtime_FrameSymbolName
+func runtime_FrameSymbolName(f *Frame) string { return f.Function }
+
+//go:linkname runtime_expandFinalInlineFrame runtime/pprof.runtime_expandFinalInlineFrame
+func runtime_expandFinalInlineFrame(stk []uintptr) []uintptr { return stk }
+
+// SetCgoTraceback records three C functions to use to gather
+// traceback information from C code.
+func SetCgoTraceback(version int, traceback, context, symbolizer unsafe.Pointer) {}

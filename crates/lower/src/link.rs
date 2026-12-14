@@ -3,6 +3,7 @@
 
 use crate::{Lower, Package};
 use dyigo_syntax::ast::Decl;
+use dyigo_tir::FuncId;
 use dyigo_types2::ObjId;
 use std::collections::HashMap;
 
@@ -10,7 +11,7 @@ use std::collections::HashMap;
 const CALLED: &[&str] = &[
     "rt_panic_nil", "rt_panic_divide", "rt_panic_shift", "rt_panic_index", "rt_panic_slice", "rt_panic_to_array",
     "rt_panic_assert", "rt_panic_range_state", "rt_unsafe_slice_check", "runtime.mapaccess2", "runtime.mapassign",
-    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.mapIterStart", "runtime.mapIterNext",
+    "runtime.mapdelete", "runtime.mapclear", "runtime.makemap", "runtime.rtMapIterInit", "runtime.mapIterNext",
     "runtime.rtItab", "runtime.typehash", "runtime.strhash", "runtime.memhash32", "runtime.memhash64", "runtime.interhash",
     "runtime.nilinterhash",
 ];
@@ -26,6 +27,8 @@ pub(crate) struct Links {
     pub names: HashMap<ObjId, String>,
     /// Functions with a body, and variables that are not just references, by symbol.
     defs: HashMap<String, ObjId>,
+    /// Functions implemented outside of Go, which several packages may declare.
+    pub externals: HashMap<String, FuncId>,
 }
 
 impl Lower<'_> {
@@ -78,10 +81,7 @@ impl Lower<'_> {
     }
     /// The object that defines what `o` only declares, or `o` itself.
     pub(crate) fn definition(&self, o: ObjId) -> ObjId {
-        match self.links.names.get(&o) {
-            Some(s) => self.links.defs.get(s).copied().unwrap_or(o),
-            None => o,
-        }
+        self.links.defs.get(&self.link_symbol(o)).copied().unwrap_or(o)
     }
     /// The definition of a function declared without body.
     pub(crate) fn bodyless(&self, o: ObjId) -> Option<ObjId> {
