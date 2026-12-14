@@ -616,10 +616,9 @@ unsafe extern "C" fn gc() {
     // just been woken, since the oracle knows which variables are live. Here stacks are scanned
     // conservatively, and a goroutine that was made ready keeps the frames it blocked in until it
     // runs. So let them.
-    for _ in 0..100 {
-        if !proc::any_runnable() {
-            break;
-        }
+    // But not for long if there is always work.
+    let start = crate::os::rt_nanotime();
+    while proc::any_runnable() && crate::os::rt_nanotime() - start < 100_000 {
         proc::rt_gosched();
     }
     gc_start(|| true);

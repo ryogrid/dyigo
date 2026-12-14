@@ -52,42 +52,41 @@ one contiguous C struct. Codegen gives such functions a single zeroed frame
 `{params, padding to 8, results}` with C layout, and reads the results back from it
 (`Emit::c_frame`). Go pointers in it are kept alive because it is on the stack.
 
-### Calls in generation 1
+### Calls
 
-Every goroutine is a thread with 256 MB of stack, so C runs on the stack of its caller
-and nothing is switched (`crates/rt/src/cgo.rs`, `overlay/runtime/cgo_dyigo.go`):
+C functions run on g0, the stack of the thread (`crates/rt/src/cgo.rs`,
+`overlay/runtime/cgo_dyigo.go`):
 
-- **`runtime.cgocall(fn, arg)`** pushes the callee-saved registers, publishes the stack
-  pointer as a parked goroutine does, calls `fn(arg)` and returns its result, which is
-  `errno` for calls in the two-value form. The collector thus scans the Go part of
-  the stack and needs no signal: one would cut `nanosleep`, `poll` and the like short,
-  and C code may block signals. On return the thread waits for a running collection.
-- **`crosscall2(fn, frame, n, ctxt)`** has its C signature. On the thread of a goroutine it
-  undoes the above for the time of the callback. A thread created by C becomes a
-  goroutine until the callback returns: it gets a signal stack, and the stop signal
-  is unblocked. It waits until the packages are initialised (`runtime.rtInitDone`, which the
+- **`runtime.cgocall(fn, arg)`** enters a system call for the scheduler: `sysmon` may give the P to
+  another thread, and a collection scans the Go part of the stack without waiting. Then
+  `rt_asmcgocall` switches to g0 and calls `fn(arg)`. The result is `errno` for calls in the
+  two-value form.
+- **`crosscall2(fn, frame, n, ctxt)`** has its C signature. It switches back to the goroutine, below
+  the frames that called C, and leaves the system call. g0 continues below the frames of C, so that
+  the goroutine can block and call C again. It is locked to the thread meanwhile.
+- **Threads created by C** get an M with an extra goroutine in their first callback (`needm`), which
+  stays bound to them until they end (a destructor of thread-specific data calls `dropm`).
+  Callbacks wait until the packages are initialised (`runtime.rtInitDone`, which the
   program calls before `main.main`).
-- C code need not keep frame pointers, so `crosscall2` leaves a record on the stack, and
-  walks over it go on at the call from Go to C. Tracebacks do not show C functions.
-- Panics pass through C frames without running anything there, as in gc.
+- Tracebacks do not show C functions: the goroutine's own stack has the calls on both sides.
+- Panics pass through C frames without running anything there, as in gc. Before a deferred function of
+  an outer Go frame runs, the state of the M is restored (`unwindm`).
+- The main goroutine is on the first thread of the process until `main.main`, and beyond if an init
+  function calls `LockOSThread`. Threads needed by locked goroutines are created by a template thread.
 - `_cgo_wait_runtime_init_done`, `_cgo_topofstack` (a constant, since stacks never move),
   `_cgo_release_context`, `_cgo_panic` and the `_cgo_libc_set*` functions are provided. The C
-  files of `runtime/cgo` are not used yet; the rest of their contract belongs to
-  schedulers with several goroutines per thread.
+  files of `runtime/cgo` are not used yet.
 - Without goroutines that can run, programs with cgo are not reported as deadlocked,
   because C threads may call Go. The oracle behaves the same.
-- Faults and `abort` in C code end the program with the oracle's message and status 2. On
-  a thread of C code alone, the signal has its default action.
+- Faults and `abort` in C code end the program with the oracle's message, the traceback of the
+  goroutine and status 2. On a thread of C code alone, the signal has its default action.
 
 `cgoCheckPointer` and `cgoCheckResult` are the official code. The heap does not know the
 types of objects, so for pointers of unknown type (`unsafe.Pointer`) every word of the
 object counts that has the value of a Go pointer, even if it is a `uintptr`.
 
-### Later (M5 to M7)
+### Later (M7)
 
-- With the scheduler of generation 2: `entersyscall`, the switch to the system stack, and
-  an M for threads created by C through `needm`; the main goroutine on the first thread of
-  the process, which some C libraries insist on.
 - **Thread and start-up contract** (`libcgo.h`, `gcc_libinit_unix.c`):
   `crosscall2(NULL, g, 0, 0)` means `dropm`, `_cgo_bindm`, `_cgo_pthread_key_created`,
   `set_crosscall2`, `_cgo_getstackbound`, `SetCgoTraceback`. C writes the first two words of
@@ -119,6 +118,7 @@ requires Go 1.27. The same toolchain serves as the oracle in 07.
 - `dyigo test cmd/cgo/internal/test`. Three tests fail: `Test10303` needs variables on
   the stack (M4), `Test45451` a `reflect.New` that refuses incomplete C types, and
   `TestCallbackCallers` lists functions of the oracle's stack switch.
+- `crash_cgo_test.go` of package runtime, see 07.
 - The other suites next to it (`testerrors`, `testlife`, `teststdio`, `testso`) run the command
   `go`. They can be run with a script in its place that calls dyigo.
 - M7: compare generated headers, exported symbols, and struct layouts as seen by C.
