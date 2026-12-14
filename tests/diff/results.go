@@ -33,6 +33,14 @@ func ptrs(i, j *int) (P, *int, map[string]int, bool) {
 }
 
 //go:noinline
+func page(p *[2000]int, i, k int) {
+	if i < 0 {
+		page(p, i+1, k) // so that it checks the stack
+	}
+	p[(i+k)%2000] = i
+}
+
+//go:noinline
 func call(f func(int) (any, bool, error), i int) (any, bool, error) {
 	f(i)
 	return f(i)
@@ -54,11 +62,25 @@ func grow(depth, k int) (string, error) {
 		panic(fmt.Sprint("wrong: ", depth, a, b, c, e, f, g, h))
 	}
 	// LLVM has only one register for the address of results and that of the closure on this path.
-	if x, ok, err := call(func(i int) (any, bool, error) {
-		var page [2000]int
-		page[depth] = i
-		return page[k%700] + k, total > 0, err
-	}, depth); ok != (total > 0) || x.(int) < k || (err == nil) != (depth != 0) {
+	list := []func(int) (any, bool, error){
+		func(i int) (any, bool, error) { var p [2000]int; page(&p, i, k); return p[k%2000] + k, total > 0, err },
+		func(i int) (any, bool, error) {
+			var p [2000]int
+			page(&p, i, k)
+			return p[k%1999] + k + 1, total > 0, err
+		},
+		func(i int) (any, bool, error) {
+			var p [2000]int
+			page(&p, i, k)
+			return p[k%1998] + k + 2, total > 0, err
+		},
+		func(i int) (any, bool, error) {
+			var p [2000]int
+			page(&p, i, k)
+			return p[k%1997] + k + 3, total > 0, err
+		},
+	}
+	if x, ok, err := call(list[depth%4], depth); ok != (total > 0) || x.(int) < k || (err == nil) != (depth != 0) {
 		panic(fmt.Sprint("wrong: ", depth, x, ok, err))
 	}
 	if depth < 300 {
