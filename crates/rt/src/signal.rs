@@ -23,6 +23,62 @@ pub unsafe fn init() {
     }
     // Writes to broken pipes fail; package os asks for the signal if it matters.
     libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    for s in 1..65 {
+        set_default(s);
+    }
+}
+
+/// What sigtable (sigtab_linux_generic.go) says about signals that the program has not asked for.
+unsafe fn set_default(sig: i32) {
+    match sig {
+        libc::SIGQUIT | libc::SIGABRT | libc::SIGTRAP | libc::SIGSTKFLT | libc::SIGSYS | libc::SIGILL | libc::SIGFPE => handle(sig, fatal_signal, 0),
+        // They end or stop the process by default, unless its parent has them ignored.
+        libc::SIGHUP | libc::SIGINT if INITIALLY_IGNORED.load(Relaxed) & 1 << sig != 0 => drop(libc::signal(sig, libc::SIG_IGN)),
+        libc::SIGHUP | libc::SIGINT => {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(sig, std::ptr::null(), &mut old);
+            if old.sa_sigaction == libc::SIG_IGN {
+                INITIALLY_IGNORED.fetch_or(1 << sig, Relaxed);
+            } else {
+                libc::signal(sig, libc::SIG_DFL);
+            }
+        }
+        libc::SIGTERM | libc::SIGCONT | libc::SIGTSTP | libc::SIGTTIN | libc::SIGTTOU => drop(libc::signal(sig, libc::SIG_DFL)),
+        // Those without effect are not ignored, because child processes would inherit that.
+        _ if !reserved(sig) && sig != libc::SIGPIPE => handle(sig, nothing, libc::SA_RESTART),
+        _ => {}
+    }
+}
+static INITIALLY_IGNORED: AtomicU64 = AtomicU64::new(0);
+/// SIGHUP and SIGINT as bits, if they were ignored when the program started.
+#[no_mangle]
+pub extern "C" fn rt_signals_ignored() -> u64 {
+    INITIALLY_IGNORED.load(Relaxed)
+}
+
+extern "C" fn nothing(_: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {}
+
+extern "C" fn fatal_signal(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    let name = match sig {
+        libc::SIGQUIT => "SIGQUIT: quit",
+        libc::SIGABRT => "SIGABRT: abort",
+        libc::SIGTRAP => "SIGTRAP: trace trap",
+        libc::SIGSTKFLT => "SIGSTKFLT: stack fault",
+        libc::SIGSYS => "SIGSYS: bad system call",
+        libc::SIGILL => "SIGILL: illegal instruction",
+        _ => "SIGFPE: floating-point exception",
+    };
+    unsafe {
+        crate::rt_crashing();
+        let pc = (*uc.cast::<libc::ucontext_t>()).uc_mcontext.gregs[libc::REG_RIP as usize];
+        write_stderr(format!("{name}\nPC={pc:#x} m=0 sigcode={}\n\n", (*info).si_code).as_bytes());
+        libc::_exit(2)
+    }
+}
+
+/// Signals of the runtime and of libc, and those that cannot be handled.
+fn reserved(sig: i32) -> bool {
+    [0, libc::SIGKILL, libc::SIGSTOP, libc::SIGSEGV, libc::SIGBUS, sched::STOP_SIGNAL, 32, 33].contains(&sig)
 }
 
 // Continues on the stack of the faulting goroutine as if it had called
@@ -107,13 +163,12 @@ pub extern "C" fn rt_signal_idle() -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn rt_signal_set(sig: u32, action: i64) {
     let sig = sig as i32;
-    // Signals of the runtime and those that cannot be handled.
-    if [0, libc::SIGKILL, libc::SIGSTOP, libc::SIGSEGV, libc::SIGBUS, sched::STOP_SIGNAL, 32, 33].contains(&sig) {
+    if reserved(sig) {
         return;
     }
     match action {
         2 => handle(sig, notify, libc::SA_RESTART),
-        0 if sig != libc::SIGPIPE => drop(libc::signal(sig, libc::SIG_DFL)),
+        0 if sig != libc::SIGPIPE => set_default(sig),
         _ => drop(libc::signal(sig, libc::SIG_IGN)),
     }
 }

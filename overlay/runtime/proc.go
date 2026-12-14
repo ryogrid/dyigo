@@ -23,6 +23,7 @@ func rtMain(c int32, v **byte, start func()) {
 	if p := gogetenv("GOGC"); p != "" {
 		setGCPercent(readGOGC(p))
 	}
+	setMemoryLimit(readGOMEMLIMIT())
 	if n, ok := parseByteCount(gogetenv("GOMAXPROCS")); ok && n > 0 {
 		rt_gomaxprocs(int(n))
 	}
@@ -98,14 +99,12 @@ var modinfo string
 //go:linkname debug_modinfo runtime/debug.modinfo
 func debug_modinfo() string { return modinfo }
 
+// setMaxThreads only records the limit. Goroutines, which it is not about, are threads.
+//
 //go:linkname setMaxThreads runtime/debug.setMaxThreads
 func setMaxThreads(in int) (out int) {
 	out = maxThreads
 	maxThreads = in
-	if rt_threads() > in {
-		print("runtime: program exceeds ", in, "-thread limit\n")
-		throw("thread exhaustion")
-	}
 	return
 }
 

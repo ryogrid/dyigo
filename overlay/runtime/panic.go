@@ -137,6 +137,7 @@ func rtFatalPanic(p *_panic) {
 	gp := getg()
 	panicking.Add(1)
 	gp.m.dying = 1
+	rt_crashing()
 	printpanics(p)
 	dopanic(gp)
 }
@@ -254,10 +255,26 @@ func fatalthrow(s string, t throwType) {
 	gp.m.throwing = t
 	gp.m.dying = 1
 	panicking.Add(1)
+	rt_crashing()
 	print("fatal error: ")
 	printindented(s)
 	print("\n")
 	dopanic(gp)
+}
+
+// setCrashFD is simpler than the original, as crates/rt also writes to the descriptor.
+//
+//go:linkname setCrashFD
+func setCrashFD(fd uintptr) uintptr {
+	if panicking.Load() > 0 {
+		return ^uintptr(0)
+	}
+	old := rt_crash_fd(fd)
+	// As in the original: another goroutine may already use the old descriptor.
+	if panicking.Load() > 0 {
+		return ^uintptr(0)
+	}
+	return old
 }
 
 //go:linkname sync_throw sync.throw

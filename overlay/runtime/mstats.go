@@ -297,6 +297,7 @@ type rtMemStats struct {
 	alloc, totalAlloc, sys, inuse, objects, mallocs uint64
 	nextGC, lastGC, pauseTotal, stacks, numGC       uint64
 	percent                                         int64
+	released                                        uint64
 	pauseNs, pauseEnd                               [256]uint64 // unix time
 	bySize                                          [68][2]uint64
 }
@@ -321,6 +322,7 @@ func ReadMemStats(m *MemStats) {
 		HeapSys:      s.sys,
 		HeapIdle:     s.sys - s.inuse,
 		HeapInuse:    s.inuse,
+		HeapReleased: s.released,
 		HeapObjects:  s.objects,
 		StackInuse:   s.stacks,
 		StackSys:     s.stacks,
@@ -385,24 +387,39 @@ func readGOGC(p string) int32 {
 	return 100
 }
 
+func readGOMEMLIMIT() int64 {
+	p := gogetenv("GOMEMLIMIT")
+	if p == "" || p == "off" {
+		return 1<<63 - 1
+	}
+	n, ok := parseByteCount(p)
+	if !ok {
+		print("GOMEMLIMIT=", p, "\n")
+		throw("malformed GOMEMLIMIT; see `go doc runtime/debug.SetMemoryLimit`")
+	}
+	return n
+}
+
 //go:linkname setGCPercent runtime/debug.setGCPercent
 func setGCPercent(in int32) (out int32) { return rt_gc_percent(max(in, -1)) }
 
 var memoryLimit int64 = 1<<63 - 1
 
-// setMemoryLimit only records the limit; the collector has no pacer yet.
-//
 //go:linkname setMemoryLimit runtime/debug.setMemoryLimit
 func setMemoryLimit(in int64) (out int64) {
 	out = memoryLimit
 	if in >= 0 {
 		memoryLimit = in
+		rt_gc_limit(uintptr(in))
 	}
 	return out
 }
 
 //go:linkname runtime_debug_freeOSMemory runtime/debug.freeOSMemory
-func runtime_debug_freeOSMemory() { GC() }
+func runtime_debug_freeOSMemory() {
+	GC()
+	rt_gc_release()
+}
 
 var poolcleanup func()
 

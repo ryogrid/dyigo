@@ -89,3 +89,8 @@ pub extern "C" fn rt_typelinks() -> Pair {
     let p = crate::program();
     Pair(p.typelinks as usize, p.ntypelinks)
 }
+#[no_mangle]
+pub unsafe extern "C" fn rt_cpuid(eax: u32, ecx: u32, out: &mut [u32; 4]) {
+    let r = std::arch::x86_64::__cpuid_count(eax, ecx);
+    *out = [r.eax, r.ebx, r.ecx, r.edx];
+}

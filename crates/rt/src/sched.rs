@@ -5,7 +5,7 @@ use crate::types::Pair;
 use crate::Code;
 use std::cell::Cell;
 use std::ptr::{addr_of, addr_of_mut, null_mut};
-use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{compiler_fence, AtomicPtr, AtomicU32, AtomicUsize, Ordering::*};
 
 const STACK_SIZE: usize = 256 << 20;
 pub const STOP_SIGNAL: i32 = libc::SIGURG;
@@ -46,6 +46,10 @@ pub struct G {
     /// Handshake of `recover`, see panic.rs.
     pub armed: bool,
     pub callee: *const u8,
+    /// In `uninterrupted`, and whether it was to stop meanwhile. Shared with the signal handler.
+    busy: Cell<bool>,
+    stop: Cell<bool>,
+    pub cache: crate::gc::Cache,
 }
 
 thread_local!(static CURRENT: Cell<*mut G> = const { Cell::new(null_mut()) });
@@ -139,7 +143,7 @@ pub unsafe fn spawn_locked(start: *const Code, system: bool, parked: bool) -> *m
     let g = Box::into_raw(Box::new(G {
         id: NEXT_ID, next: ALL, prev: null_mut(), status: if parked { Status::Parked } else { Status::Starting }, sp: 0, stack_hi: 0,
         stack_lo: 0, context: null_mut(), thread: 0, start, wake: AtomicU32::new(!parked as u32), go: null_mut(), system, pin: 0, pins: 0,
-        printing: 0, deadline: 0, frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(),
+        printing: 0, deadline: 0, frame: null_mut(), panics: null_mut(), armed: false, callee: std::ptr::null(), busy: Cell::new(false), stop: Cell::new(false), cache: crate::gc::Cache::new(),
     }));
     NEXT_ID += 1;
     if !ALL.is_null() {
@@ -184,11 +188,13 @@ extern "C" fn thread_main(arg: *mut libc::c_void) -> *mut libc::c_void {
         let ss = libc::stack_t { ss_sp: alt, ss_flags: 0, ss_size: ALT };
         libc::sigaltstack(&ss, null_mut());
 
+        lock();
+        (*g).thread = libc::pthread_self();
+        unlock();
         while (*g).wake.load(Acquire) == 0 {
             futex_wait(&(*g).wake, 0);
         }
         lock();
-        (*g).thread = libc::pthread_self();
         (*g).stack_lo = lo as usize;
         (*g).stack_hi = lo as usize + size;
         (*g).status = Status::Running;
@@ -211,6 +217,7 @@ pub unsafe fn finish() -> ! {
     if !(*g).next.is_null() {
         (*(*g).next).prev = (*g).prev;
     }
+    (*g).cache.flush();
     RUNNING -= 1;
     THREADS -= 1;
     USER -= !(*g).system as usize;
@@ -260,6 +267,7 @@ extern "C" fn main_start() {
 }
 
 pub unsafe fn run_main() -> ! {
+    MAIN_THREAD.store(libc::pthread_self() as usize, Relaxed);
     static MAIN: extern "C" fn() = main_start;
     lock();
     spawn_locked(addr_of!(MAIN).cast(), false, false);
@@ -315,6 +323,10 @@ unsafe extern "C" fn park_at(sp: usize) {
     (*g).sp = sp;
     (*g).status = Status::Parked;
     (*g).wake.store(0, Relaxed);
+    // Too much memory if many have them.
+    if THREADS > 64 {
+        (*g).cache.flush();
+    }
     RUNNING -= 1;
     check_deadlock();
     unlock();
@@ -375,19 +387,55 @@ pub extern "C" fn stop_handler(_: i32, _: *mut libc::siginfo_t, uc: *mut libc::c
     unsafe {
         let errno = *libc::__errno_location();
         let g = getg();
-        if !g.is_null() {
+        let call = THREAD_SYSCALL.load(Acquire);
+        if !call.is_null() {
+            let r = raw_syscall(&*call);
+            if r != ((*call)[7], 0) {
+                // The state of the process is inconsistent.
+                crate::write_stderr(b"AllThreadsSyscall results differ between threads\n");
+                crate::fatal("AllThreadsSyscall6 results differ between threads; runtime corrupted");
+            }
+            STOPPED.fetch_add(1, AcqRel);
+        } else if !g.is_null() && (*g).busy.get() {
+            (*g).stop.set(true);
+        } else if !g.is_null() {
             let uc: *mut libc::ucontext_t = uc.cast();
             (*g).sp = (*uc).uc_mcontext.gregs[libc::REG_RSP as usize] as usize;
             (*g).context = uc;
-            let e = EPOCH.load(Acquire);
-            STOPPED.fetch_add(1, AcqRel);
-            while EPOCH.load(Acquire) == e {
-                futex_wait(&EPOCH, e);
-            }
-            STOPPED.fetch_sub(1, AcqRel);
+            stay_stopped();
         }
         *libc::__errno_location() = errno;
     }
+}
+
+/// With `sp` published, waits until the collection ends.
+unsafe fn stay_stopped() {
+    let e = EPOCH.load(Acquire);
+    STOPPED.fetch_add(1, AcqRel);
+    while EPOCH.load(Acquire) == e {
+        futex_wait(&EPOCH, e);
+    }
+    STOPPED.fetch_sub(1, AcqRel);
+}
+unsafe extern "C" fn stop_at(sp: usize) {
+    (*getg()).sp = sp;
+    stay_stopped();
+}
+/// Runs `f`, which must be short and take no locks, without being stopped meanwhile. `g` is the
+/// current goroutine.
+#[inline]
+pub unsafe fn uninterrupted<T>(g: *mut G, f: impl FnOnce() -> T) -> T {
+    (*g).busy.set(true);
+    compiler_fence(SeqCst);
+    let r = f();
+    compiler_fence(SeqCst);
+    (*g).busy.set(false);
+    compiler_fence(SeqCst);
+    if (*g).stop.get() {
+        (*g).stop.set(false);
+        crate::gc::rt_with_regs(stop_at);
+    }
+    r
 }
 
 pub unsafe fn stop_world() {
@@ -420,6 +468,64 @@ pub unsafe fn start_world() {
     }
     EPOCH.fetch_add(1, AcqRel);
     futex_wake(&EPOCH, i32::MAX);
+}
+
+// ---- system calls on every thread
+
+/// Arguments and result of a system call that each thread makes in the handler of STOP_SIGNAL.
+static THREAD_SYSCALL: AtomicPtr<[usize; 8]> = AtomicPtr::new(null_mut());
+static MAIN_THREAD: AtomicUsize = AtomicUsize::new(0);
+
+/// Result and errno.
+unsafe fn raw_syscall(a: &[usize; 8]) -> (usize, usize) {
+    match libc::syscall(a[0] as i64, a[1], a[2], a[3], a[4], a[5], a[6]) {
+        -1 => (usize::MAX, *libc::__errno_location() as usize),
+        r => (r as usize, 0),
+    }
+}
+
+/// Port of syscall_runtime_doAllThreadsSyscall (os_linux.go). Returns the errno of the first
+/// call, after which no other thread makes it.
+#[no_mangle]
+pub unsafe extern "C" fn rt_all_threads_syscall(a: *mut [usize; 8]) -> usize {
+    // New threads inherit the state of their creator at a time that cannot be known.
+    let starting = || {
+        let mut g = first_g();
+        while !g.is_null() && (*g).thread != 0 {
+            g = (*g).next;
+        }
+        !g.is_null()
+    };
+    lock();
+    while starting() {
+        unlock();
+        libc::sched_yield();
+        lock();
+    }
+    let (r, errno) = raw_syscall(&*a);
+    if errno == 0 {
+        (*a)[7] = r;
+        while STOPPED.load(Acquire) != 0 {
+            libc::sched_yield();
+        }
+        THREAD_SYSCALL.store(a, Release);
+        libc::pthread_kill(MAIN_THREAD.load(Relaxed) as _, STOP_SIGNAL);
+        let (mut n, mut g) = (1, first_g());
+        while !g.is_null() {
+            if g != getg() {
+                n += 1;
+                libc::pthread_kill((*g).thread, STOP_SIGNAL);
+            }
+            g = (*g).next;
+        }
+        while STOPPED.load(Acquire) != n {
+            libc::sched_yield();
+        }
+        THREAD_SYSCALL.store(null_mut(), Release);
+        STOPPED.store(0, Release);
+    }
+    unlock();
+    errno
 }
 
 // ---- processors: numbers that goroutines hold for short times, for sync.Pool
@@ -508,6 +614,9 @@ pub unsafe extern "C" fn rt_coro_exit(c: *mut Coro) {
     lock();
     let next = (*c).g;
     (*c).g = null_mut();
+    // The other goroutine must not find this one in the count any more.
+    (*getg()).system = true;
+    USER -= 1;
     ready(next);
     unlock();
 }

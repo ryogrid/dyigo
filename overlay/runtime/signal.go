@@ -11,7 +11,10 @@ const (
 	_SIGSEGV = 11
 )
 
-var sigIgnored [3]uint32
+var sigIgnored = [3]uint32{uint32(rt_signals_ignored())}
+
+//go:linkname rt_signals_ignored rt_signals_ignored
+func rt_signals_ignored() uint64
 
 // Actions for rt_signal_set.
 const (

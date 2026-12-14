@@ -149,7 +149,7 @@ fn unquoted(s: &str) -> Option<String> {
 }
 
 /// `parseGoEmbed`: patterns separated by spaces, of which any can be quoted.
-fn embed_patterns(args: &str) -> Result<Vec<String>, String> {
+pub fn embed_patterns(args: &str) -> Result<Vec<String>, String> {
     let mut list = vec![];
     let mut args = args.trim();
     while !args.is_empty() {

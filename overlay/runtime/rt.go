@@ -16,6 +16,15 @@ func rt_object(p unsafe.Pointer) (base, size uintptr)
 //go:linkname rt_is_static rt_is_static
 func rt_is_static(p unsafe.Pointer) bool
 
+// rt_crashing has the output of the current goroutine from now on also go to the descriptor
+// given to rt_crash_fd.
+//
+//go:linkname rt_crashing rt_crashing
+func rt_crashing()
+
+//go:linkname rt_crash_fd rt_crash_fd
+func rt_crash_fd(fd uintptr) (old uintptr)
+
 //go:linkname rt_exit rt_exit
 func rt_exit(code int32)
 
@@ -166,6 +175,12 @@ func rt_gc()
 
 //go:linkname rt_gc_percent rt_gc_percent
 func rt_gc_percent(percent int32) int32
+
+//go:linkname rt_gc_limit rt_gc_limit
+func rt_gc_limit(limit uintptr)
+
+//go:linkname rt_gc_release rt_gc_release
+func rt_gc_release()
 
 //go:linkname rt_memstats rt_memstats
 func rt_memstats(s *rtMemStats)

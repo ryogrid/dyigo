@@ -33,6 +33,7 @@ impl Emit {
                 let p = self.bytes(s);
                 format!("{{ptr {p}, i64 {}}}", s.len())
             }
+            Data::Bytes(b) => format!("c\"{}\"", crate::escape(b)),
             Data::Addr(g) if self.p.types.size_align(globals[*g as usize].ty).0 == 0 => "@rt_zerobase".into(),
             Data::Addr(g) => global_name(&globals[*g as usize].symbol),
             Data::Func(f) => self.static_closure(*f),

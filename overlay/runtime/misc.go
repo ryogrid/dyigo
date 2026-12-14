@@ -21,8 +21,38 @@ func fcntl(fd, cmd, arg int32) (ret int32, errno int32) {
 //go:linkname rt_fcntl rt_fcntl
 func rt_fcntl(fd, cmd, arg int32) (r, errno int)
 
-//go:linkname godebug_registerMetric internal/godebug.registerMetric
-func godebug_registerMetric(name string, read func() uint64) {}
+// Did we just unset GODEBUG? As in runtime_clearenv.go.
+//
+//go:linkname syscall_runtimeClearenv syscall.runtimeClearenv
+func syscall_runtimeClearenv(env map[string]int) {
+	if _, ok := env["GODEBUG"]; ok {
+		godebugEnv.Store(nil)
+		godebugNotify(true)
+	}
+}
+
+//go:linkname syscall_runtime_doAllThreadsSyscall syscall.runtime_doAllThreadsSyscall
+func syscall_runtime_doAllThreadsSyscall(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2, err uintptr) {
+	args := [...]uintptr{trap, a1, a2, a3, a4, a5, a6, 0}
+	if n := rt_all_threads_syscall(&args); n != 0 {
+		return ^uintptr(0), 0, n
+	}
+	return args[7], 0, 0
+}
+
+//go:linkname rt_all_threads_syscall rt_all_threads_syscall
+func rt_all_threads_syscall(args *[8]uintptr) (errno uintptr)
+
+//go:linkname syscall_cgocaller syscall.cgocaller
+func syscall_cgocaller(fn unsafe.Pointer, args ...uintptr) uintptr {
+	throw("cgo is not supported")
+	return 0
+}
+
+//go:linkname runtime_debug_WriteHeapDump runtime/debug.WriteHeapDump
+func runtime_debug_WriteHeapDump(fd uintptr) {
+	throw("runtime/debug.WriteHeapDump is not implemented")
+}
 
 func setenv_c(k, v string)            {}
 func unsetenv_c(k string)             {}

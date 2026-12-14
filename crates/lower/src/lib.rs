@@ -25,6 +25,9 @@ pub struct Package {
     pub id: t2::PkgId,
     pub files: Vec<&'static File>,
     pub init_order: Vec<t2::Initializer>,
+    /// Names and contents of the files for variables with `//go:embed`, by the position of
+    /// their declaration.
+    pub embeds: Vec<(Pos, Vec<(String, Vec<u8>)>)>,
 }
 
 pub type TE = dyigo_tir::Expr;
@@ -197,6 +200,9 @@ impl Lower<'_> {
         let f = self.new_func(&format!("{path}.init"));
         self.package_inits.insert(f);
         self.enter(f, false);
+        for (pos, files) in &p.embeds {
+            self.embed(p, *pos, files);
+        }
         for i in &p.init_order {
             let lhs: Vec<_> = i.lhs.iter().map(|o| (&*self.c.name(*o) != "_").then(|| self.global(*o))).collect();
             if let [g] = lhs[..] {

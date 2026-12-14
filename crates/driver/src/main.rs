@@ -1,5 +1,6 @@
 //! The `dyigo` command.
 
+mod embed;
 mod test;
 
 use dyigo_load::{Loader, Source};
@@ -255,17 +256,13 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
         let before = errs.len() + c.errors.len();
         let r = c.check_package(&path, p.files.clone());
         errs.extend(p.files.iter().flat_map(|f| f.check_errors.iter().cloned()));
-        // So that the variables do not silently stay empty.
-        let embeds = |f: &dyigo_syntax::ast::File| f.pragmas.iter().find(|d| d.text.starts_with("go:embed ")).map(|d| d.pos);
-        if let (true, Some(pos)) = (build, p.files.iter().find_map(|f| embeds(f))) {
-            errs.push(Error { pos, msg: "unsupported: go:embed".into() });
-        }
+        let embeds = if build { embed::embeds(&p.dir, &p.files, &mut errs) } else { vec![] };
         if !p.in_std && errs.len() + c.errors.len() == before && clean {
             // Only the package itself must be complete, not those it imports.
             let o = dyigo_gccheck::Options { lang: &p.go_version, complete: o.complete && out.len() + 1 == count };
             errs.extend(dyigo_gccheck::check(&mut c, &p.files, &o));
         }
-        out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order });
+        out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order, embeds });
     }
     for e in &c.errors {
         // Files may lose the use of an import to the overlay.

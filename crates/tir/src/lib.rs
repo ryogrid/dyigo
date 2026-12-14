@@ -102,6 +102,8 @@ pub enum Data {
     Float(f64),
     Complex(f64, f64),
     Str(Vec<u8>),
+    /// An array of bytes.
+    Bytes(Vec<u8>),
     /// Address of a global.
     Addr(GlobalId),
     /// A func value without captures.

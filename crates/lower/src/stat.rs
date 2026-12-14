@@ -2,6 +2,7 @@
 //! compile time. Oracle: cmd/compile/internal/staticinit.
 
 use crate::{Lower, TE};
+use dyigo_syntax::{ast::Decl, Error, Pos};
 use dyigo_tir::*;
 
 fn is_static(e: &TE) -> bool {
@@ -56,5 +57,56 @@ impl Lower<'_> {
             }
             k => unreachable!("static {k:?}"),
         }
+    }
+
+    /// WriteEmbed of cmd/compile/internal/staticdata/embed.go: the value of the variable
+    /// declared at `pos`.
+    pub(crate) fn embed(&mut self, p: &crate::Package, pos: Pos, files: &[(String, Vec<u8>)]) {
+        let specs = p.files.iter().flat_map(|f| &f.decls).filter_map(|d| if let Decl::Var(v) = d { Some(v) } else { None });
+        // Other declarations are errors that gccheck reports, also variables in functions.
+        let Some(name) = specs.filter(|v| v.pos == pos).find_map(|v| v.names.first()) else { return };
+        let g = self.global(self.c.info.defs[&name.pos]);
+        let ty = self.p.globals[g as usize].ty;
+        let is_fs = matches!(self.p.types.kind(ty), Kind::Named(n) if self.p.types.named[*n as usize].name == "embed.FS");
+        let kind = self.p.types.ukind(ty).clone();
+        let mut err = |msg| self.errors.push(Error { pos: name.pos, msg });
+        self.p.globals[g as usize].init = match kind {
+            Kind::Struct(fields) if is_fs => self.embed_files(fields[0].ty, files),
+            Kind::Basic(Basic::String) | Kind::Slice(_) if files.len() > 1 => {
+                return err(format!("invalid go:embed: multiple files for type {}", self.p.types.name(ty)));
+            }
+            Kind::Basic(Basic::String) => Data::Str(files[0].1.clone()),
+            Kind::Slice(e) if self.p.types.basic(e) == Some(Basic::Uint8) => {
+                let n = files[0].1.len() as i64;
+                let at = self.p.types.mk(Kind::Array(n, e));
+                Data::Slice(self.hidden(at, Data::Bytes(files[0].1.clone())), n)
+            }
+            _ => return err(format!("go:embed cannot apply to var of type {}", self.p.types.name(ty))),
+        };
+    }
+    /// The value of embed.FS, whose only field has the type `*[]file`. The hash of each file
+    /// stays zero; nothing reads it.
+    fn embed_files(&mut self, ptr: Ty, files: &[(String, Vec<u8>)]) -> Data {
+        // Sorted by directory, then by name; directories end in a slash.
+        let mut list = std::collections::BTreeMap::new();
+        for (name, data) in files {
+            let mut path = name.as_str();
+            let (mut entry, mut data) = (name.clone(), Data::Str(data.clone()));
+            loop {
+                let (dir, elem) = path.rsplit_once('/').unwrap_or((".", path));
+                list.insert((dir, elem), Data::Aggregate(vec![(0, Data::Str(entry.into_bytes())), (1, data)]));
+                if dir == "." {
+                    break;
+                }
+                (path, entry, data) = (dir, format!("{dir}/"), Data::Zero);
+            }
+        }
+        let n = list.len() as i64;
+        let slice = self.p.types.elem(ptr);
+        let file = self.p.types.elem(slice);
+        let at = self.p.types.mk(Kind::Array(n, file));
+        let array = self.hidden(at, Data::Aggregate((0..).zip(list.into_values()).collect()));
+        let slice = self.hidden(slice, Data::Slice(array, n));
+        Data::Aggregate(vec![(0, Data::Addr(slice))])
     }
 }

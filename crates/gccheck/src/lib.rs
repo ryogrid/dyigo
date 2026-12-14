@@ -14,7 +14,7 @@ mod sizes;
 mod types;
 mod walk;
 
-pub use directives::directives;
+pub use directives::{directives, embed_patterns};
 
 use dyigo_syntax::ast::File;
 use dyigo_syntax::Error;

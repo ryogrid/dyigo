@@ -2,7 +2,9 @@
 //!
 //! The heap is one reserved range of 8 KiB pages. A span is a run of pages
 //! holding objects of one size. Everything here runs under the runtime lock,
-//! and nothing here may call malloc: a stopped thread may hold its locks.
+//! except for small allocations: each goroutine owns a span per size class, from which it
+//! allocates without the lock (`Cache`). Nothing here may call malloc: a stopped thread
+//! may hold its locks.
 
 use crate::sched::{self, G};
 use crate::types::Pair;
@@ -34,6 +36,9 @@ struct Span {
     /// Allocation scans for a free slot from here.
     cursor: usize,
     noscan: bool,
+    /// The pages of a free span are zero: never used, or returned to the system.
+    zero: bool,
+    /// In a list of free or partially used spans, or of free descriptors.
     next_free: *mut Span,
     alloc: [u64; 16],
     mark: [u64; 16],
@@ -46,21 +51,26 @@ struct Heap {
     page_span: *mut u32,
     spans: *mut Span,
     nspans: usize,
-    /// Current span per class, scan and noscan.
-    current: [[*mut Span; 2]; 68],
-    /// Spans with free slots, per class, linked by `next_free`.
+    free_descriptors: *mut Span,
+    /// Spans with free slots that nobody owns, per class, linked by `next_free`.
     partial: [[*mut Span; 2]; 68],
+    /// In the order of addresses, except for those used since the last collection.
     free_spans: *mut Span,
+    /// Bytes in objects, including the free slots of spans owned by goroutines.
     live: usize,
     next_gc: usize,
+    /// GOMEMLIMIT.
+    limit: usize,
     stack: *mut usize,
     sp: usize,
     stress: bool,
     /// GOGC; negative if off.
     percent: i64,
-    /// Objects allocated and freed, by size class; 0 for large ones.
+    /// Objects allocated and freed, by size class; 0 for large ones. Without the counts in
+    /// caches.
     counts: [[u64; 2]; 68],
-    total_alloc: u64,
+    /// Bytes of large objects allocated.
+    large: u64,
     collections: usize,
     pause_total: u64,
     /// Duration and end of the last collections.
@@ -68,10 +78,59 @@ struct Heap {
 }
 
 static mut HEAP: Heap = Heap {
-    base: 0, used_pages: 0, page_span: null_mut(), spans: null_mut(), nspans: 0, current: [[null_mut(); 2]; 68],
-    partial: [[null_mut(); 2]; 68], free_spans: null_mut(), live: 0, next_gc: 4 << 20, stack: null_mut(), sp: 0, stress: false,
-    percent: 100, counts: [[0; 2]; 68], total_alloc: 0, collections: 0, pause_total: 0, pauses: [[0; 2]; 256],
+    base: 0, used_pages: 0, page_span: null_mut(), spans: null_mut(), nspans: 0, free_descriptors: null_mut(),
+    partial: [[null_mut(); 2]; 68], free_spans: null_mut(), live: 0, next_gc: 4 << 20, limit: usize::MAX, stack: null_mut(), sp: 0, stress: false,
+    percent: 100, counts: [[0; 2]; 68], large: 0, collections: 0, pause_total: 0, pauses: [[0; 2]; 256],
 };
+
+/// The spans a goroutine allocates small objects from. Only its thread touches them, within
+/// `sched::uninterrupted`; a collection takes them away.
+pub struct Cache {
+    spans: [[*mut Span; 2]; 68],
+    /// Objects allocated, by size class.
+    counts: [u64; 68],
+}
+impl Cache {
+    pub const fn new() -> Cache {
+        Cache { spans: [[null_mut(); 2]; 68], counts: [0; 68] }
+    }
+    unsafe fn alloc(&mut self, c: usize, k: usize) -> *mut u8 {
+        let s = self.spans[c][k];
+        if s.is_null() || (*s).free == 0 {
+            return null_mut();
+        }
+        let s = &mut *s;
+        let mut w = s.cursor / 64;
+        while s.alloc[w] == u64::MAX {
+            w += 1;
+        }
+        let i = w * 64 + s.alloc[w].trailing_ones() as usize;
+        s.alloc[w] |= 1 << (i % 64);
+        s.cursor = i;
+        s.free -= 1;
+        self.counts[c + 1] += 1;
+        let p = (s.start + i * s.elem) as *mut u8;
+        libc::memset(p.cast(), 0, s.elem);
+        p
+    }
+    /// Gives the spans back. With the lock held, by the thread itself or with the world stopped.
+    pub unsafe fn flush(&mut self) {
+        let h = &mut *addr_of_mut!(HEAP);
+        for c in 0..CLASSES.len() {
+            for k in 0..2 {
+                let s = std::mem::replace(&mut self.spans[c][k], null_mut());
+                if !s.is_null() && (*s).free > 0 {
+                    h.live -= (*s).free * (*s).elem;
+                    (*s).next_free = h.partial[c][k];
+                    h.partial[c][k] = s;
+                }
+            }
+        }
+        for (n, all) in self.counts.iter_mut().zip(&mut h.counts) {
+            all[0] += std::mem::take(n);
+        }
+    }
+}
 
 pub unsafe fn reserve(size: usize) -> *mut u8 {
     let p = libc::mmap(null_mut(), size, libc::PROT_READ | libc::PROT_WRITE,
@@ -124,36 +183,38 @@ pub fn round_up_size(size: usize, noscan: bool) -> usize {
 }
 
 impl Heap {
+    /// The pages are zero if `zero` is set.
     unsafe fn new_span(&mut self, npages: usize, elem: usize, noscan: bool) -> *mut Span {
         // First fit among free spans.
         let mut link: *mut *mut Span = &mut self.free_spans;
         while !(*link).is_null() && (**link).npages < npages {
             link = addr_of_mut!((**link).next_free);
         }
-        let s = if !(*link).is_null() {
-            let s = *link;
-            if (*s).npages > npages + npages / 4 {
-                // Split; the tail becomes a span of its own.
-                let tail = self.span_slot((*s).start + npages * PAGE, (*s).npages - npages);
-                (*tail).next_free = (*s).next_free;
-                *link = tail;
-                (*s).npages = npages;
-            } else {
-                *link = (*s).next_free;
-            }
-            libc::memset((*s).start as _, 0, (*s).npages * PAGE);
-            s
-        } else {
+        let f = *link;
+        let s = if f.is_null() {
             if self.used_pages + npages > NPAGES {
                 crate::fatal("runtime: out of memory");
             }
             let start = self.base + self.used_pages * PAGE;
             self.used_pages += npages;
-            self.span_slot(start, npages)
+            self.descriptor(start, npages, true)
+        } else if (*f).npages == npages {
+            *link = (*f).next_free;
+            f
+        } else {
+            // The front is taken, so that only two entries of the page table change.
+            let start = (*f).start;
+            (*f).start += npages * PAGE;
+            (*f).npages -= npages;
+            self.enter_page((*f).start, f);
+            self.descriptor(start, npages, (*f).zero)
         };
         let sp = &mut *s;
+        for i in 0..npages {
+            self.enter_page(sp.start + i * PAGE, s);
+        }
         sp.elem = elem;
-        sp.n = if elem > MAX_SMALL { 1 } else { (sp.npages * PAGE / elem).min(1024) };
+        sp.n = if elem > MAX_SMALL { 1 } else { (npages * PAGE / elem).min(1024) };
         sp.free = sp.n;
         sp.cursor = 0;
         sp.noscan = noscan;
@@ -163,59 +224,64 @@ impl Heap {
         s
     }
 
-    /// Claims a descriptor and points the pages at it.
-    unsafe fn span_slot(&mut self, start: usize, npages: usize) -> *mut Span {
-        let s = self.spans.add(self.nspans);
-        self.nspans += 1;
+    unsafe fn descriptor(&mut self, start: usize, npages: usize, zero: bool) -> *mut Span {
+        let mut s = self.free_descriptors;
+        if s.is_null() {
+            s = self.spans.add(self.nspans);
+            self.nspans += 1;
+        } else {
+            self.free_descriptors = (*s).next_free;
+        }
         (*s).start = start;
         (*s).npages = npages;
+        (*s).zero = zero;
         (*s).elem = 0;
-        let first = (start - self.base) / PAGE;
-        for p in first..first + npages {
-            *self.page_span.add(p) = self.nspans as u32;
-        }
+        s
+    }
+    /// Every page in use has an entry, and the first page of every free span. Entries of other
+    /// pages can be out of date.
+    unsafe fn enter_page(&mut self, page: usize, s: *mut Span) {
+        *self.page_span.add((page - self.base) / PAGE) = s.offset_from(self.spans) as u32 + 1;
+    }
+
+    unsafe fn alloc_large(&mut self, size: usize, noscan: bool) -> *mut Span {
+        let s = self.new_span(size.div_ceil(PAGE), size, noscan);
+        (*s).alloc[0] = 1;
+        (*s).free = 0;
+        self.live += (*s).npages * PAGE;
+        self.large += ((*s).npages * PAGE) as u64;
+        self.counts[0][0] += 1;
         s
     }
 
-    unsafe fn alloc(&mut self, size: usize, noscan: bool) -> *mut u8 {
-        if size > MAX_SMALL {
-            let s = self.new_span(size.div_ceil(PAGE), size, noscan);
-            (*s).alloc[0] = 1;
-            (*s).free = 0;
-            self.live += (*s).npages * PAGE;
-            self.total_alloc += ((*s).npages * PAGE) as u64;
-            self.counts[0][0] += 1;
-            return (*s).start as *mut u8;
-        }
-        let (c, k) = (class_of(size), noscan as usize);
+    /// Gives a cache a span with free slots.
+    unsafe fn refill(&mut self, cache: &mut Cache, c: usize, k: usize) {
         let elem = CLASSES[c] as usize;
-        loop {
-            let s = self.current[c][k];
-            if !s.is_null() && (*s).free > 0 {
-                let s = &mut *s;
-                let mut w = s.cursor / 64;
-                while s.alloc[w] == u64::MAX {
-                    w += 1;
+        let mut s = self.partial[c][k];
+        if s.is_null() {
+            let pages = if elem <= 1024 { 1 } else { (elem * 8).div_ceil(PAGE) };
+            s = self.new_span(pages, elem, k == 1);
+        } else {
+            self.partial[c][k] = (*s).next_free;
+        }
+        self.live += (*s).free * elem;
+        cache.spans[c][k] = s;
+    }
+
+    /// Returns free memory to the system until at most `keep` bytes of it are left.
+    unsafe fn release(&mut self, keep: usize) {
+        let (mut kept, mut s) = (0, self.free_spans);
+        while !s.is_null() {
+            let size = (*s).npages * PAGE;
+            if !(*s).zero {
+                if kept + size > keep {
+                    libc::madvise((*s).start as _, size, libc::MADV_DONTNEED);
+                    (*s).zero = true;
+                } else {
+                    kept += size;
                 }
-                let i = w * 64 + s.alloc[w].trailing_ones() as usize;
-                s.alloc[w] |= 1 << (i % 64);
-                s.cursor = i;
-                s.free -= 1;
-                self.live += elem;
-                self.total_alloc += elem as u64;
-                self.counts[c + 1][0] += 1;
-                let p = (s.start + i * elem) as *mut u8;
-                libc::memset(p.cast(), 0, elem);
-                return p;
             }
-            let next = self.partial[c][k];
-            self.current[c][k] = if next.is_null() {
-                let pages = if elem <= 1024 { 1 } else { (elem * 8).div_ceil(PAGE) };
-                self.new_span(pages, elem, noscan)
-            } else {
-                self.partial[c][k] = (*next).next_free;
-                next
-            };
+            s = (*s).next_free;
         }
     }
 
@@ -230,7 +296,7 @@ impl Heap {
         }
         let sp = self.spans.add(i as usize - 1);
         let s = &*sp;
-        if s.elem == 0 {
+        if s.elem == 0 || p.wrapping_sub(s.start) >= s.npages * PAGE {
             return None;
         }
         let o = if s.n == 1 { 0 } else { (p - s.start) / s.elem };
@@ -277,6 +343,11 @@ impl Heap {
         }
     }
 
+    unsafe fn collect_if_due(&mut self) {
+        if self.live >= self.next_gc || self.stress {
+            rt_with_regs(collect_here);
+        }
+    }
     unsafe fn collect(&mut self, own_sp: usize) {
         let start = crate::os::rt_nanotime();
         sched::stop_world();
@@ -327,19 +398,20 @@ impl Heap {
     }
 
     unsafe fn sweep(&mut self) {
+        let mut g = sched::first_g();
+        while !g.is_null() {
+            (*g).cache.flush();
+            g = (*g).next;
+        }
         self.partial = [[null_mut(); 2]; 68];
-        self.current = [[null_mut(); 2]; 68];
         self.free_spans = null_mut();
         self.live = 0;
-        let mut i = 0;
-        let mut last_free: *mut Span = null_mut();
-        while i < self.nspans {
-            let sp = self.spans.add(i);
+        let (mut page, mut last_free): (usize, *mut Span) = (0, null_mut());
+        let mut tail: *mut *mut Span = &mut self.free_spans;
+        while page < self.used_pages {
+            let sp = self.spans.add(*self.page_span.add(page) as usize - 1);
             let s = &mut *sp;
-            i += 1;
-            if s.npages == 0 {
-                continue;
-            }
+            page += s.npages;
             let used: usize = if s.elem == 0 { 0 } else { s.mark.iter().map(|w| w.count_ones() as usize).sum() };
             if s.elem != 0 {
                 let before: u32 = s.alloc.iter().map(|w| w.count_ones()).sum();
@@ -347,19 +419,21 @@ impl Heap {
                 self.counts[c][1] += before as u64 - used as u64;
             }
             if used == 0 {
-                s.elem = 0;
+                if s.elem != 0 {
+                    s.elem = 0;
+                    s.zero = false;
+                }
                 // Merge with the preceding free span if adjacent.
                 if !last_free.is_null() && (*last_free).start + (*last_free).npages * PAGE == s.start {
-                    let first = (s.start - self.base) / PAGE;
-                    let idx = last_free.offset_from(self.spans) as u32 + 1;
-                    for p in first..first + s.npages {
-                        *self.page_span.add(p) = idx;
-                    }
                     (*last_free).npages += s.npages;
+                    (*last_free).zero &= s.zero;
                     s.npages = 0;
+                    s.next_free = self.free_descriptors;
+                    self.free_descriptors = sp;
                 } else {
-                    s.next_free = self.free_spans;
-                    self.free_spans = sp;
+                    s.next_free = null_mut();
+                    *tail = sp;
+                    tail = addr_of_mut!(s.next_free);
                     last_free = sp;
                 }
                 continue;
@@ -380,10 +454,14 @@ impl Heap {
             }
         }
         self.set_goal();
+        // Keep what will be allocated before the next collection, and some more.
+        self.release((self.next_gc.saturating_sub(self.live) / 8).saturating_mul(9).min(self.limit.saturating_sub(self.live)).max(4 << 20));
     }
     fn set_goal(&mut self) {
         let p = self.percent as usize;
-        self.next_gc = if self.percent < 0 { usize::MAX } else { (self.live + self.live / 100 * p).max((4 << 20) / 100 * p) };
+        let goal = if self.percent < 0 { usize::MAX } else { (self.live + self.live / 100 * p).max((4 << 20) / 100 * p) };
+        // Near the limit, collect more often, but not all the time.
+        self.next_gc = goal.min(self.limit.max(self.live + self.live / 16 + (1 << 20)));
     }
 }
 
@@ -415,15 +493,37 @@ pub unsafe fn alloc_raw(size: usize, noscan: bool) -> *mut u8 {
     if size > 1 << 47 {
         crate::fatal("runtime: out of memory");
     }
-    sched::lock();
     let h = &mut *addr_of_mut!(HEAP);
-    if h.live >= h.next_gc || h.stress {
-        rt_with_regs(collect_here);
-    }
     // One spare byte keeps a one-past-the-end pointer inside the object (risk R1).
-    let p = h.alloc(size + 1, noscan);
-    sched::unlock();
-    p
+    let size = size + 1;
+    if size > MAX_SMALL {
+        sched::lock();
+        h.collect_if_due();
+        let s = &*h.alloc_large(size, noscan);
+        let (p, zero, len) = (s.start as *mut u8, s.zero, s.npages * PAGE);
+        sched::unlock();
+        // Not under the lock. Old contents can only keep other objects alive.
+        if !zero {
+            libc::memset(p.cast(), 0, len);
+        }
+        return p;
+    }
+    let (c, k, g) = (class_of(size), noscan as usize, sched::getg());
+    if h.stress {
+        sched::lock();
+        h.collect_if_due();
+        sched::unlock();
+    }
+    loop {
+        let p = sched::uninterrupted(g, || (*g).cache.alloc(c, k));
+        if !p.is_null() {
+            return p;
+        }
+        sched::lock();
+        h.collect_if_due();
+        h.refill(&mut (*g).cache, c, k);
+        sched::unlock();
+    }
 }
 
 #[no_mangle]
@@ -453,6 +553,22 @@ pub unsafe extern "C" fn rt_gc_percent(percent: i32) -> i32 {
     h.set_goal();
     sched::unlock();
     old
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rt_gc_limit(limit: usize) {
+    sched::lock();
+    let h = &mut *addr_of_mut!(HEAP);
+    h.limit = limit;
+    h.set_goal();
+    sched::unlock();
+}
+/// Returns all free memory to the system.
+#[no_mangle]
+pub unsafe extern "C" fn rt_gc_release() {
+    sched::lock();
+    (*addr_of_mut!(HEAP)).release(0);
+    sched::unlock();
 }
 
 /// Start and size of the heap object that contains `p`, or zeros.
@@ -489,6 +605,7 @@ pub struct MemStats {
     stacks: u64,
     num_gc: u64,
     percent: i64,
+    released: u64,
     pause_ns: [u64; 256],
     pause_end: [u64; 256],
     by_size: [[u64; 2]; 68],
@@ -497,11 +614,26 @@ pub struct MemStats {
 pub unsafe extern "C" fn rt_memstats(m: *mut MemStats) {
     sched::lock();
     let (h, m) = (&*addr_of!(HEAP), &mut *m);
+    m.by_size = h.counts;
     m.alloc = h.live as u64;
-    m.total_alloc = h.total_alloc;
+    let mut g = sched::first_g();
+    while !g.is_null() {
+        // Running goroutines change these numbers meanwhile.
+        let cache = &*addr_of!((*g).cache);
+        for s in cache.spans.iter().flatten().filter(|s| !s.is_null()) {
+            m.alloc -= ((**s).free * (**s).elem) as u64;
+        }
+        for (all, n) in m.by_size.iter_mut().zip(&cache.counts) {
+            all[0] += n;
+        }
+        g = (*g).next;
+    }
+    m.total_alloc = h.large + m.by_size[1..].iter().zip(CLASSES).map(|(n, size)| n[0] * size as u64).sum::<u64>();
     m.sys = (h.used_pages * PAGE) as u64;
-    m.inuse = (0..h.nspans).map(|i| &*h.spans.add(i)).filter(|s| s.elem != 0).map(|s| (s.npages * PAGE) as u64).sum();
-    m.mallocs = h.counts.iter().map(|c| c[0]).sum();
+    let spans = || (0..h.nspans).map(|i| &*h.spans.add(i));
+    m.inuse = spans().filter(|s| s.elem != 0).map(|s| (s.npages * PAGE) as u64).sum();
+    m.released = spans().filter(|s| s.elem == 0 && s.zero).map(|s| (s.npages * PAGE) as u64).sum();
+    m.mallocs = m.by_size.iter().map(|c| c[0]).sum();
     m.objects = m.mallocs - h.counts.iter().map(|c| c[1]).sum::<u64>();
     m.next_gc = h.next_gc as u64;
     m.last_gc = if h.collections == 0 { 0 } else { h.pauses[(h.collections - 1) % 256][1] };
@@ -512,7 +644,6 @@ pub unsafe extern "C" fn rt_memstats(m: *mut MemStats) {
     for i in 0..256 {
         [m.pause_ns[i], m.pause_end[i]] = h.pauses[i];
     }
-    m.by_size = h.counts;
     sched::unlock();
 }
 

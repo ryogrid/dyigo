@@ -353,6 +353,10 @@ impl Loader {
                     if !ours && !test && rule.only.as_ref().is_some_and(|o| !o.contains(&name)) {
                         continue;
                     }
+                    // An installed distribution has the generated file.
+                    if !ours && rule.string.as_ref().is_some_and(|(x, _)| name == format!("z{x}.go")) {
+                        continue;
+                    }
                     if !go {
                         p.asm_files.push(path);
                         continue;

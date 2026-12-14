@@ -570,6 +570,10 @@ define i32 @"math/bits.ReverseBytes32"(ptr nest %c, i32 %x) {
   ret i32 %r
 }
 
+define i8 @"crypto/internal/constanttime.boolToUint8"(ptr nest %c, i1 %b) {
+  %r = zext i1 %b to i8
+  ret i8 %r
+}
 define i64 @"internal/runtime/sys.GetCallerPC"(ptr nest %c) {
   %r = call ptr @llvm.returnaddress(i32 0)
   %i = ptrtoint ptr %r to i64

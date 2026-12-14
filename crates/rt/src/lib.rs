@@ -19,6 +19,7 @@ pub mod strings;
 pub mod timer;
 pub mod types;
 
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::*};
 use types::{Str, Type};
 
 /// The code of a Go function. They all take the closure context in r10, which
@@ -73,9 +74,30 @@ pub unsafe extern "C" fn rt_start(p: *const Program, argc: i32, argv: *const *co
     sched::run_main()
 }
 
-pub unsafe fn write_stderr(mut b: &[u8]) {
+/// See debug.SetCrashOutput; all ones for none.
+static CRASH_FD: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// The goroutine that reports a crash.
+static CRASHING: AtomicPtr<sched::G> = AtomicPtr::new(std::ptr::null_mut());
+
+#[no_mangle]
+pub extern "C" fn rt_crash_fd(fd: usize) -> usize {
+    CRASH_FD.swap(fd, SeqCst)
+}
+#[no_mangle]
+pub extern "C" fn rt_crashing() {
+    CRASHING.store(sched::getg(), SeqCst);
+}
+
+pub unsafe fn write_stderr(b: &[u8]) {
+    write_all(2, b);
+    let g = CRASHING.load(Relaxed);
+    if !g.is_null() && g == sched::getg() && CRASH_FD.load(SeqCst) != usize::MAX {
+        write_all(CRASH_FD.load(SeqCst) as i32, b);
+    }
+}
+unsafe fn write_all(fd: i32, mut b: &[u8]) {
     while !b.is_empty() {
-        let n = libc::write(2, b.as_ptr().cast(), b.len());
+        let n = libc::write(fd, b.as_ptr().cast(), b.len());
         if n < 0 {
             if *libc::__errno_location() == libc::EINTR {
                 continue;
@@ -88,6 +110,7 @@ pub unsafe fn write_stderr(mut b: &[u8]) {
 
 /// Reports an unrecoverable error and exits, like the Go function of this name.
 pub unsafe fn fatal(msg: &str) -> ! {
+    rt_crashing();
     write_stderr(format!("fatal error: {msg}\n").as_bytes());
     libc::_exit(2)
 }
