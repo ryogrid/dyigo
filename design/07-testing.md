@@ -39,6 +39,8 @@ gc.
 `tests/expected-pass.txt` lists tests that must pass. A test in the list that
 stops passing fails the run; newly passing ones are added by the commit that
 makes them pass. The number in `TODO.md` always comes from this file.
+`--typesdata` has no list: every test must pass, except those in
+`TYPESDATA_FAILURES` of `crates/testdir/src/main.rs`.
 
 ## Other levels
 

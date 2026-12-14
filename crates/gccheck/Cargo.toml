@@ -1,0 +1,9 @@
+[package]
+name = "dyigo-gccheck"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[dependencies]
+dyigo-syntax = { path = "../syntax" }
+dyigo-types2 = { path = "../types2" }

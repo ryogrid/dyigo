@@ -1,7 +1,7 @@
 //! The `dyigo` command.
 
 use dyigo_load::{Loader, Source};
-use dyigo_syntax::{ast::Decl, Error, SourceMap};
+use dyigo_syntax::{Error, SourceMap};
 use dyigo_types2::{Checker, Config};
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
@@ -113,17 +113,15 @@ fn run() {
 
 fn report(map: &SourceMap, mut errs: Vec<Error>) -> ! {
     // As cmd/compile/internal/base does: sorted, without repetitions, and
-    // only one syntax error per line.
-    errs.sort_by(|a, b| (a.pos, &a.msg).cmp(&(b.pos, &b.msg)));
+    // only the first syntax error per line.
     let (mut seen, mut lines) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    errs.retain(|e| {
+        let p = map.position(e.pos);
+        let line = (p.file, p.line);
+        e.pos == 0 || (!e.msg.starts_with("syntax error") || lines.insert(line.clone())) && seen.insert((line, e.msg.clone()))
+    });
+    errs.sort_by_key(|e| e.pos);
     for e in errs {
-        if e.pos != 0 {
-            let p = map.position(e.pos);
-            let line = (p.file, p.line);
-            if e.msg.starts_with("syntax error") && !lines.insert(line.clone()) || !seen.insert((line, e.msg.clone())) {
-                continue;
-            }
-        }
         if e.pos == 0 { eprintln!("dyigo: {}", e.msg) } else { eprintln!("{}: {}", map.position(e.pos), e.msg) }
     }
     exit(1)
@@ -174,6 +172,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     let mut errs = std::mem::take(&mut program.syntax_errors);
     for f in program.packages.iter().filter(|p| !p.in_std).flat_map(|p| &p.files) {
         errs.extend(dyigo_syntax::branches::check_branches(f, &map.borrow()));
+        errs.extend(dyigo_gccheck::directives(f, &map.borrow()));
     }
     // Other errors found by the parser do not keep the oracle from type checking.
     if errs.iter().any(|e| e.msg.starts_with("syntax error")) {
@@ -182,12 +181,32 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
     let mut c = Checker::new(Config { ignore_branch_errors: true, ..Config::default() }, map.clone());
     let mut out = vec![];
     let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
+    // Errors found by the parser end the compilation after the type checker.
+    let (clean, count) = (errs.is_empty(), program.packages.len());
     for p in program.packages {
         c.conf.go_version = p.go_version.clone();
         c.import_map = p.imports.clone().into_iter().collect();
         let path = if p.name == "main" || p.path == "command-line-arguments" { p.name.clone() } else { p.path.clone() };
+        c.import_errors.clear();
+        for (i, pos) in p.files.iter().flat_map(|f| f.imports.iter().zip(&f.import_paths)).filter(|_| !p.in_std) {
+            let not_loaded = || program.import_errors.iter().find(|e| e.pos == *pos).map(|e| e.msg.clone());
+            if let Some(msg) = dyigo_gccheck::import_error(&i.path, &p.path).or_else(not_loaded) {
+                c.import_errors.insert(i.path.clone(), msg);
+            }
+        }
+        let before = errs.len() + c.errors.len();
         let r = c.check_package(&path, p.files.clone());
         errs.extend(p.files.iter().flat_map(|f| f.check_errors.iter().cloned()));
+        // So that the variables do not silently stay empty.
+        let embeds = |f: &dyigo_syntax::ast::File| f.pragmas.iter().find(|d| d.text.starts_with("go:embed ")).map(|d| d.pos);
+        if let (true, Some(pos)) = (build, p.files.iter().find_map(|f| embeds(f))) {
+            errs.push(Error { pos, msg: "unsupported: go:embed".into() });
+        }
+        if !p.in_std && errs.len() + c.errors.len() == before && clean {
+            // Only the package itself must be complete, not those it imports.
+            let o = dyigo_gccheck::Options { lang: &p.go_version, complete: o.complete && out.len() + 1 == count };
+            errs.extend(dyigo_gccheck::check(&mut c, &p.files, &o));
+        }
         out.push(dyigo_lower::Package { id: r.pkg, files: p.files, init_order: r.init_order });
     }
     for e in &c.errors {
@@ -205,18 +224,6 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>) {
             };
         }
         errs.push(Error { pos: e.pos, msg });
-    }
-    if o.complete {
-        // Only the package itself, not those it imports.
-        for f in &out.last().unwrap().files {
-            for d in &f.decls {
-                let Decl::Func(d) = d else { continue };
-                let linked = || f.directives.iter().any(|x| x.text.split_whitespace().nth(1) == Some(&d.name.name) && x.text.starts_with("//go:linkname"));
-                if d.body.is_none() && !linked() {
-                    errs.push(Error { pos: d.pos, msg: "missing function body".into() });
-                }
-            }
-        }
     }
     if !errs.is_empty() {
         report(&map.borrow(), errs);

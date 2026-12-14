@@ -508,6 +508,8 @@ pub struct Checker {
     /// For the package to be checked next: import paths that denote a package of
     /// another path (vendored or relative imports).
     pub import_map: HashMap<String, String>,
+    /// For the package to be checked next: why import paths cannot be imported.
+    pub import_errors: HashMap<String, String>,
 
     pub universe: ScopeId,
     pub unsafe_pkg: PkgId,

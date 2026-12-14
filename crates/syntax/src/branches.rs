@@ -44,15 +44,20 @@ pub fn check_branches(f: &File, map: &SourceMap) -> Vec<Error> {
     let mut errors = vec![];
     for d in &f.decls {
         match d {
-            Decl::Func(f) => f.body.iter().for_each(|b| body(b, map, &mut errors)),
-            Decl::Var(v) => v.values.iter().for_each(|e| literals(e, map, &mut errors)),
+            Decl::Func(d) => d.body.iter().for_each(|b| body(b, map, &f.broken_bodies, &mut errors)),
+            Decl::Var(v) => v.values.iter().for_each(|e| literals(e, map, &f.broken_bodies, &mut errors)),
             _ => {}
         }
     }
     errors
 }
 
-fn body(b: &Block_, map: &SourceMap, errors: &mut Vec<Error>) {
+fn body(b: &Block_, map: &SourceMap, broken: &[Pos], errors: &mut Vec<Error>) {
+    // Function literals are checked on their own.
+    walk_stmts(&b.stmts, &mut |e| literals(e, map, broken, errors));
+    if broken.contains(&b.pos) {
+        return;
+    }
     let mut c = Checker { map, errors: vec![], labels: HashMap::new(), blocks: vec![] };
     let none = Targets { breaks: Breaks::None, continues: false, case: None };
     for (name, pos) in c.block(None, none, None, b.pos, &b.stmts) {
@@ -70,17 +75,15 @@ fn body(b: &Block_, map: &SourceMap, errors: &mut Vec<Error>) {
         c.err(pos, format!("label {n} defined and not used"));
     }
     errors.append(&mut c.errors);
-    // Function literals are checked on their own.
-    walk_stmts(&b.stmts, &mut |e| literals(e, map, errors));
 }
 type Block_ = crate::ast::Block;
 
-fn literals(e: &Expr, map: &SourceMap, errors: &mut Vec<Error>) {
+fn literals(e: &Expr, map: &SourceMap, broken: &[Pos], errors: &mut Vec<Error>) {
     if let ExprKind::FuncLit { body: b, .. } = &e.kind {
-        body(b, map, errors);
+        body(b, map, broken, errors);
         return;
     }
-    e.children(&mut |x| literals(x, map, errors));
+    e.children(&mut |x| literals(x, map, broken, errors));
 }
 
 fn walk_stmts(v: &[Stmt], f: &mut dyn FnMut(&Expr)) {

@@ -629,7 +629,11 @@ impl Checker {
         let name = sel.name.as_str();
         let scope = self.package(pkg).scope;
         let exp = self.scope_lookup(scope, name);
-        if exp.is_nil() {
+        // The oracle's export data has an unexported object only if an exported
+        // declaration or inlinable function refers to it; others are undefined.
+        // That hardly ever applies to the internals of the runtime.
+        let hidden = exp.is_some() && !self.is_exported_obj(exp);
+        if exp.is_nil() || (hidden && self.package(pkg).path == "runtime") {
             if !self.package(pkg).fake && is_valid_name(name) {
                 // Suggest a name that differs only in case.
                 let but = match self.scope_lookup_ignoring_case(scope, name, true).first() {
@@ -640,7 +644,7 @@ impl Checker {
             }
             return false;
         }
-        if !self.is_exported_obj(exp) {
+        if hidden {
             self.error(sel.pos, format!("name {name} not exported by package {}", self.package(pkg).name));
             // ok to continue
         }

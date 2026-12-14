@@ -65,9 +65,13 @@ decl.go
 declbad.go
 defernil.go
 deferprint.go
+directive.go
+directive2.go
 divmod.go
 dwarf/dwarf.go
 dwarf/linedirectives.go
+embedfunc.go
+embedvers.go
 empty.go
 eof.go
 eof1.go
@@ -390,6 +394,7 @@ fixedbugs/bug381.go
 fixedbugs/bug382.go
 fixedbugs/bug383.go
 fixedbugs/bug384.go
+fixedbugs/bug385_64.go
 fixedbugs/bug386.go
 fixedbugs/bug388.go
 fixedbugs/bug388a.go
@@ -401,6 +406,7 @@ fixedbugs/bug393.go
 fixedbugs/bug394.go
 fixedbugs/bug396.go
 fixedbugs/bug397.go
+fixedbugs/bug398.go
 fixedbugs/bug399.go
 fixedbugs/bug401.go
 fixedbugs/bug403.go
@@ -528,6 +534,7 @@ fixedbugs/issue11326b.go
 fixedbugs/issue11354.go
 fixedbugs/issue11359.go
 fixedbugs/issue11361.go
+fixedbugs/issue11362.go
 fixedbugs/issue11369.go
 fixedbugs/issue11370.go
 fixedbugs/issue11371.go
@@ -618,6 +625,7 @@ fixedbugs/issue16133.go
 fixedbugs/issue16193.go
 fixedbugs/issue16306.go
 fixedbugs/issue16317.go
+fixedbugs/issue16369.go
 fixedbugs/issue16428.go
 fixedbugs/issue16439.go
 fixedbugs/issue16733.go
@@ -646,11 +654,13 @@ fixedbugs/issue18231.go
 fixedbugs/issue18392.go
 fixedbugs/issue18393.go
 fixedbugs/issue18410.go
+fixedbugs/issue18459.go
 fixedbugs/issue18595.go
 fixedbugs/issue18640.go
 fixedbugs/issue18655.go
 fixedbugs/issue18747.go
 fixedbugs/issue18808.go
+fixedbugs/issue18882.go
 fixedbugs/issue18906.go
 fixedbugs/issue18915.go
 fixedbugs/issue18994.go
@@ -681,6 +691,7 @@ fixedbugs/issue19783.go
 fixedbugs/issue19880.go
 fixedbugs/issue19947.go
 fixedbugs/issue19977.go
+fixedbugs/issue20027.go
 fixedbugs/issue20097.go
 fixedbugs/issue20145.go
 fixedbugs/issue20162.go
@@ -690,11 +701,13 @@ fixedbugs/issue20227.go
 fixedbugs/issue20232.go
 fixedbugs/issue20335.go
 fixedbugs/issue20415.go
+fixedbugs/issue20529.go
 fixedbugs/issue20530.go
 fixedbugs/issue20602.go
 fixedbugs/issue20682.go
 fixedbugs/issue20739.go
 fixedbugs/issue20749.go
+fixedbugs/issue20780.go
 fixedbugs/issue20789.go
 fixedbugs/issue20811.go
 fixedbugs/issue20812.go
@@ -716,6 +729,8 @@ fixedbugs/issue22063.go
 fixedbugs/issue22076.go
 fixedbugs/issue22164.go
 fixedbugs/issue22198.go
+fixedbugs/issue22200.go
+fixedbugs/issue22200b.go
 fixedbugs/issue22305.go
 fixedbugs/issue22326.go
 fixedbugs/issue22327.go
@@ -776,6 +791,7 @@ fixedbugs/issue24939.go
 fixedbugs/issue25006.go
 fixedbugs/issue25055.go
 fixedbugs/issue25101.go
+fixedbugs/issue25507.go
 fixedbugs/issue25516.go
 fixedbugs/issue25727.go
 fixedbugs/issue25741.go
@@ -940,6 +956,8 @@ fixedbugs/issue41680.go
 fixedbugs/issue41736.go
 fixedbugs/issue41780.go
 fixedbugs/issue41872.go
+fixedbugs/issue42058a.go
+fixedbugs/issue42058b.go
 fixedbugs/issue42075.go
 fixedbugs/issue4215.go
 fixedbugs/issue4232.go
@@ -1055,7 +1073,9 @@ fixedbugs/issue47771.go
 fixedbugs/issue4785.go
 fixedbugs/issue48026.go
 fixedbugs/issue48088.go
+fixedbugs/issue48097.go
 fixedbugs/issue4813.go
+fixedbugs/issue48230.go
 fixedbugs/issue48301.go
 fixedbugs/issue48459.go
 fixedbugs/issue4847.go
@@ -1091,9 +1111,12 @@ fixedbugs/issue49592.go
 fixedbugs/issue49611.go
 fixedbugs/issue49619.go
 fixedbugs/issue4964.go
+fixedbugs/issue49767.go
+fixedbugs/issue49814.go
 fixedbugs/issue5002.go
 fixedbugs/issue50169.go
 fixedbugs/issue50190.go
+fixedbugs/issue50372.go
 fixedbugs/issue50439.go
 fixedbugs/issue5056.go
 fixedbugs/issue50671.go
@@ -1124,6 +1147,7 @@ fixedbugs/issue5259.go
 fixedbugs/issue52590.go
 fixedbugs/issue5260.go
 fixedbugs/issue52673.go
+fixedbugs/issue52697.go
 fixedbugs/issue52701.go
 fixedbugs/issue52748.go
 fixedbugs/issue52841.go
@@ -1164,6 +1188,7 @@ fixedbugs/issue5581.go
 fixedbugs/issue55889.go
 fixedbugs/issue5607.go
 fixedbugs/issue5609.go
+fixedbugs/issue56103.go
 fixedbugs/issue5614.go
 fixedbugs/issue56220.go
 fixedbugs/issue56727.go
@@ -1380,6 +1405,7 @@ fixedbugs/issue78303_1.go
 fixedbugs/issue78303_2.go
 fixedbugs/issue78313.go
 fixedbugs/issue78314.go
+fixedbugs/issue78355.go
 fixedbugs/issue78404.go
 fixedbugs/issue78408.go
 fixedbugs/issue78410.go
@@ -1483,6 +1509,7 @@ import1.go
 import2.go
 import4.go
 import5.go
+import6.go
 indirect.go
 indirect1.go
 init.go
@@ -1544,6 +1571,7 @@ ken/string.go
 ken/strvar.go
 label.go
 label1.go
+linkname3.go
 literal.go
 live1.go
 mainsig.go
@@ -1578,6 +1606,7 @@ rename1.go
 reorder2.go
 return.go
 rune.go
+runtime.go
 shift2.go
 sieve.go
 simassign.go
@@ -1587,6 +1616,7 @@ slicecap.go
 solitaire.go
 stack.go
 struct0.go
+switch2.go
 switch3.go
 switch4.go
 switch5.go
@@ -1761,6 +1791,7 @@ typeparam/issue54225.go
 typeparam/issue54302.go
 typeparam/issue54535.go
 typeparam/issue54537.go
+typeparam/issue54765.go
 typeparam/issue55101.go
 typeparam/mdempsky/1.go
 typeparam/mdempsky/10.go

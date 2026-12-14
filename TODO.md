@@ -8,12 +8,13 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 1803 | 37 | 594 (584 import the standard library, M3) | 300 |
+| `test/**` all recipes (2734) | 1834 | 6 | 594 (584 import the standard library, M3) | 300 |
 | of these `run` (1053) | 556 | 1 | 476 | 20 |
-| of these `errorcheck` (668) | 518 | 31 | 0 | 119 |
+| of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 | of these `compile` (532) | 503 | 0 | 17 | 12 |
-| `types2` testdata (372) | 370 | 1 | 0 | 1 |
+| `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
+The `run` and `compile` rows date from before the runtime is being replaced (M3).
 All passing `run` tests also pass with a collection at every allocation, except
 two that take too long. `net/http` and everything it imports type checks without errors.
 
@@ -60,19 +61,21 @@ two that take too long. `net/http` and everything it imports type checks without
 - [x] Package `unsafe`
 - [x] Static initialisation of package variables
 
-Left over, each visible as a failing `errorcheck` test:
+- [x] Checks gc makes outside types2: directives, `go:embed`, linknames, incomplete
+      types, import paths
+- [x] Size limits: types, stack frames and constants too large for the target
 
-- [ ] Checks gc makes outside types2: misplaced and malformed directives
-      (`directive*.go`, `linkname3.go`), `go:embed`, `go:notinheap` types
-- [ ] Size limits: types, stack frames and constants too large for the target
-- [ ] Non-canonical and absolute import paths
-- [ ] A third range variable reported only without other errors (`issue50372.go`)
+Left over, without a failing test:
+
+- [ ] Size limits in instances of generic functions
+- [ ] `go:embed`: `dyigo build` reports it as unsupported
 
 ## M3 Standard library
 
 - [ ] Type descriptors with the layouts of `internal/abi`
-- [ ] Linkname manifest generator; use of the loader's overlay; generated files
-      `internal/buildcfg/zbootstrap.go` and `runtime/internal/sys/zversion.go`
+- [ ] Linkname manifest generator; use of the loader's overlay
+- [x] Generated files `internal/buildcfg/zbootstrap.go` and
+      `internal/runtime/sys/zversion.go`, in the overlay
 - [ ] Split the module so that packages are compiled in parallel
 - [ ] Intrinsics: atomics, `math/bits`
 - [ ] `internal/runtime/maps` replaces the prototype map

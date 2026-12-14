@@ -121,6 +121,26 @@ fn main() {
     let mut results = results.into_inner().unwrap();
     results.sort_by(|a, b| a.name.cmp(&b.name));
     report(&o, &results);
+    if o.typesdata {
+        check_known_failures(&results);
+    }
+}
+
+/// Tests of the type checker that fail for a known reason. There is no ratchet file for
+/// them, since all others must pass.
+const TYPESDATA_FAILURES: [&str; 0] = [];
+
+/// Exits with status 1 if another test fails, or if one of these passes now.
+fn check_known_failures(results: &[TestResult]) {
+    let known = |r: &TestResult| TYPESDATA_FAILURES.contains(&r.name.as_str());
+    let unexpected: Vec<_> = results.iter().filter(|r| (r.verdict == Verdict::Fail) != known(r)).collect();
+    for r in &unexpected {
+        println!("{}: {}", if known(r) { "passes now; remove it from the known failures" } else { "unexpected failure" }, r.name);
+    }
+    if !unexpected.is_empty() {
+        std::process::exit(1);
+    }
+    println!("no unexpected failures");
 }
 
 /// `None` if the kind of the test is not selected.

@@ -14,7 +14,7 @@ use crate::{constraint, Error, Pos};
 pub fn parse(src: &[u8], base: Pos, next_id: &mut ExprId) -> (File, Vec<Error>) {
     let mut p = Parser {
         s: Scanner::new(src, base, Comments::Directives), src, base, next_id, errors: vec![], check_errors: vec![],
-        top: true, go_version: String::new(), directives: vec![], pragmas: vec![], pending: vec![], fnest: 0, xnest: 0,
+        top: true, go_version: String::new(), directives: vec![], pragmas: vec![], pending: vec![], broken: vec![], fnest: 0, xnest: 0,
         depth: 0, prev: base,
     };
     p.next();
@@ -26,6 +26,7 @@ pub fn parse(src: &[u8], base: Pos, next_id: &mut ExprId) -> (File, Vec<Error>) 
     f.directives = p.directives;
     f.pragmas = p.pragmas;
     f.check_errors = p.check_errors;
+    f.broken_bodies = p.broken;
     (f, p.errors)
 }
 
@@ -76,6 +77,8 @@ struct Parser<'a> {
     pragmas: Vec<Pragma>,
     /// Indices of pragmas that no declaration has accepted yet.
     pending: Vec<usize>,
+    /// Function bodies with errors, see `File::broken_bodies`.
+    broken: Vec<Pos>,
     /// Function nesting.
     fnest: u32,
     /// Negative inside control clause headers, where `T {` opens the block.
@@ -608,7 +611,11 @@ impl Parser<'_> {
 
     fn func_body(&mut self) -> Block {
         self.fnest += 1;
+        let errors = self.errors.len();
         let b = self.block("");
+        if self.errors.len() > errors {
+            self.broken.push(b.pos);
+        }
         self.fnest -= 1;
         b
     }
@@ -1673,12 +1680,8 @@ impl Parser<'_> {
         let body = self.block("for clause");
         match h.init {
             Some(Simple::Range { lhs, define, x }) => {
-                if let Some(e) = lhs.get(2) {
-                    let msg = "range clause permits at most two iteration variables".into();
-                    self.check_errors.push(Error { pos: e.start(), msg });
-                }
                 let mut it = lhs.into_iter();
-                StmtKind::Range { key: it.next(), value: it.next(), define, x, body }
+                StmtKind::Range { key: it.next(), value: it.next(), extra: it.next(), define, x, body }
             }
             init => {
                 let init = init.map(|s| Box::new(self.to_stmt(s)));

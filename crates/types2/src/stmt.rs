@@ -355,10 +355,10 @@ impl Checker {
                 self.close_scope();
             }
             StmtKind::Select(cases) => self.select_stmt(inner | BREAK_OK, cases),
-            StmtKind::Range { key, value, define, x, .. } => {
+            StmtKind::Range { key, value, extra, define, x, .. } => {
                 let inner = inner | BREAK_OK | CONTINUE_OK;
                 // The parser rejects more than two variables.
-                self.range_stmt(inner, s, s.pos, key.as_ref(), value.as_ref(), None, x, *define);
+                self.range_stmt(inner, s, s.pos, key.as_ref(), value.as_ref(), extra.as_ref(), x, *define);
             }
             StmtKind::For { init, cond, post, body } => {
                 self.open_scope(s.pos);

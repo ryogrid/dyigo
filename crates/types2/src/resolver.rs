@@ -73,8 +73,9 @@ impl Checker {
     /// The package imported as `path`, which is a fake one after an error. NIL
     /// for an incomplete package.
     fn import_package(&mut self, pos: Pos, path: &str) -> PkgId {
+        let reason = self.import_errors.get(path).cloned();
         let path1 = self.import_map.get(path).map_or(path, |p| p);
-        if let Some(&imp) = self.pkg_map.get(path1) {
+        if let (Some(&imp), None) = (self.pkg_map.get(path1), &reason) {
             let p = self.package(imp);
             return if p.complete || p.fake { imp } else { PkgId::NIL };
         }
@@ -86,7 +87,7 @@ impl Checker {
         let name = if path == "C" && self.conf.fake_import_c {
             "C"
         } else {
-            self.error(pos, format!("could not import {path} (package not found)"));
+            self.error(pos, format!("could not import {path} ({})", reason.as_deref().unwrap_or("package not found")));
             // Guess a sensible package name.
             let p = path.strip_suffix('/').unwrap_or(path);
             p.rsplit('/').next().unwrap_or(p)
