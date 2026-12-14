@@ -74,6 +74,10 @@ func resultsInMemory(ft *functype) bool {
 	ints, floats := 0, 0
 	var count func(t *_type)
 	count = func(t *_type) {
+		if t.Size_ > 1024 {
+			ints++ // the address, see by_address in crates/emit
+			return
+		}
 		switch t.Kind() {
 		case abi.Float32, abi.Float64:
 			floats++

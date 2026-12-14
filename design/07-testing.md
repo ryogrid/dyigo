@@ -41,7 +41,8 @@ tests like `go test`: `crates/load/src/test.rs` puts the test program together, 
 one variant of the tested package for all that import it, and generates the same
 main package as `cmd/go`. Every package is compiled by a process of its own.
 `--update FILE` and `--ratchet FILE` keep a list of passing top-level tests with
-lines `package TestName`. `-c-check` stops after type checking. Tests
+lines `package TestName`; that of this repository is `tests/expected-std.txt`.
+`-c-check` stops after type checking. Tests
 that run the command `go` need that of the oracle: it is taken from `bin` in
 `DYIGO_GOROOT` if that exists, else from `PATH`.
 

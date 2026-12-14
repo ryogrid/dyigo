@@ -463,6 +463,9 @@ impl Heap {
     fn set_goal(&mut self) {
         let p = self.percent as usize;
         let goal = if self.percent < 0 { usize::MAX } else { (self.live + self.live / 100 * p).max((4 << 20) / 100 * p) };
+        // Goroutines need new spans after each collection, and their free slots count as used:
+        // with a small goal there would be time for nothing else.
+        let goal = goal.saturating_add(unsafe { sched::count() }.min(64) * (64 << 10));
         // Near the limit, collect more often, but not all the time.
         self.next_gc = goal.min(self.limit.max(self.live + self.live / 16 + (1 << 20)));
     }

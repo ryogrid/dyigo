@@ -11,7 +11,8 @@ in Go. `rt` calls Go through a few hooks in the program descriptor
 
 - **Goroutines**: one kernel thread each, on a large lazily committed `mmap`
   stack with a guard page. Overflow is detected by SIGSEGV on an alternate
-  signal stack and reported as Go does.
+  signal stack and reported as Go does. A thread whose goroutine has ended waits
+  for another one, unless that was still wired to it by `LockOSThread`.
 - **Channels, select**: one global lock, a wait queue per channel and a
   parking primitive per goroutine. Structure follows `chan.go`, so the port
   replaces locking rather than semantics.
@@ -24,6 +25,16 @@ in Go. `rt` calls Go through a few hooks in the program descriptor
     collection is running. They are never interrupted.
   - Other threads are stopped by a signal (`SA_RESTART | SA_ONSTACK`) whose
     handler publishes its context and waits.
+  - Small objects are allocated without the lock: each goroutine owns a span per size
+    class. The stop signal is put off while it takes a slot (`sched::uninterrupted`). A
+    collection takes the spans away, and so does parking if there are many threads.
+  - Free memory beyond what is used until the next collection is returned to the
+    system. `GOMEMLIMIT` lowers the goal, but there is no pacer.
+  - Conservative scanning sees variables that are dead. Programs that call `runtime.GC`
+    often depend on the contrary, so functions from which it is reached by static calls
+    keep their variables in memory and clear the dead ones before the call
+    (`crates/emit/src/liveness.rs`). Temporaries that LLVM spills can still keep objects
+    alive.
   - A thread-list lock is held across thread creation, exit and stopping.
   - While the world is stopped the collector uses only `mmap` memory and its own
     locks. It never calls `malloc`, stdio or the dynamic loader, since a stopped
@@ -37,7 +48,12 @@ in Go. `rt` calls Go through a few hooks in the program descriptor
 - **Finalizers, cleanups, weak pointers**: a table of objects with such specials,
   examined after marking. One system goroutine runs finalizers and cleanups.
 - **Coroutines** (`iter.Pull`) are goroutines that hand over to each other.
-- **Poller**: none; `pollOpen` fails, so files use blocking system calls.
+- **Poller**: the oracle's `netpoll.go` and `netpoll_epoll.go`. One thread of the runtime
+  waits in `epoll_wait` and wakes goroutines through semaphores.
+- **Bubbles** of `testing/synctest`: a port of the counters of `synctest.go`, in
+  `crates/rt/src/bubble.rs`. Each bubble has a timer heap of its own.
+- **Signals** have the default actions of the oracle's table. `AllThreadsSyscall` uses the
+  signal that stops threads.
 
 ### Roots
 

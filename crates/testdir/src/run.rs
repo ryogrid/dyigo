@@ -333,7 +333,15 @@ pub fn output(cmd: &mut Command, tmp: &Path, secs: u64) -> (Option<ExitStatus>, 
     let f = fs::File::create(&log).unwrap();
     // Its own process group, so that a timeout also ends child processes.
     cmd.stdin(Stdio::null()).stdout(f.try_clone().unwrap()).stderr(f).process_group(0);
-    let mut child = cmd.spawn().unwrap_or_else(|e| panic!("cannot run {cmd:?}: {e}; build the whole workspace first"));
+    let start = Instant::now();
+    let mut child = loop {
+        match cmd.spawn() {
+            Ok(c) => break c,
+            // Other tests may use all permitted threads for a while.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < Duration::from_secs(60) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => panic!("cannot run {cmd:?}: {e}; build the whole workspace first"),
+        }
+    };
     let status = wait(&mut child, Duration::from_secs(secs));
     (status, fs::read(&log).unwrap())
 }

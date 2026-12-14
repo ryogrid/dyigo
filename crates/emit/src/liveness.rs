@@ -37,8 +37,9 @@ struct Uses {
     declared: HashMap<VarId, Vec<usize>>,
     /// Positions of loops, including those made by jumps back to a label.
     loops: Vec<(usize, usize)>,
-    /// Calls that collect.
-    calls: Vec<(*const Stmt, usize)>,
+    /// Calls that collect, and whether they pass a uintptr: that can stand for a pointer, which
+    /// must live as long (`//go:uintptrescapes`).
+    calls: Vec<(*const Stmt, usize, bool)>,
     labels: HashMap<LabelId, usize>,
     gotos: Vec<(LabelId, usize)>,
 }
@@ -57,14 +58,15 @@ pub fn dead_variables(p: &Program, f: &Func, collecting: &HashSet<FuncId>) -> Op
     let keep = |v: &VarId| f.results.contains(v) || f.captures.contains(v) || f.frame == Some(*v) || f.token == Some(*v);
     let none = vec![];
     let mut out = HashMap::new();
-    for (call, at) in &u.calls {
+    for (call, at, uintptr) in &u.calls {
         let dead = |v: &VarId| {
             let uses = u.uses.get(v).unwrap_or(&none);
             let declared = u.declared.get(v).unwrap_or(&none);
             let within = |l: &(usize, usize), x: &usize| (l.0..=l.1).contains(x);
             // The next iteration uses it, unless it gets a new instance.
             let repeats = |l: &(usize, usize)| within(l, at) && uses.iter().any(|x| within(l, x)) && !declared.iter().any(|x| within(l, x));
-            !uses.iter().any(|x| x >= at) && !u.loops.iter().any(repeats)
+            let kept = *uintptr && p.types.basic(p.vars[*v as usize].ty) == Some(Basic::UnsafePointer);
+            !kept && !uses.iter().any(|x| x >= at) && !u.loops.iter().any(repeats)
         };
         let mut list: Vec<_> = vars.iter().filter(|v| !keep(v) && dead(v)).copied().collect();
         list.sort();
@@ -98,10 +100,12 @@ impl Uses {
                 }
             });
             each_var(s, &mut |v| self.uses.entry(v).or_default().push(self.at));
-            if let Stmt::Call { callee: Callee::Static(c), .. } = s {
+            if let Stmt::Call { callee: Callee::Static(c), args, .. } = s {
                 if collecting.contains(c) {
+                    let uintptr = |t: Ty| p.types.basic(t) == Some(Basic::Uintptr);
+                    let passed = args.iter().any(|a| uintptr(a.ty) || matches!(p.types.ukind(a.ty), Kind::Slice(e) if uintptr(*e)));
                     // Its arguments are loaded before the variables are cleared.
-                    self.calls.push((s, self.at + 1));
+                    self.calls.push((s, self.at + 1, passed));
                     self.at += 1;
                 }
             }

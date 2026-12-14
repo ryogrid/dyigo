@@ -1043,6 +1043,7 @@ fixedbugs/issue27289.go
 fixedbugs/issue27356.go
 fixedbugs/issue27518a.go
 fixedbugs/issue27595.go
+fixedbugs/issue27695.go
 fixedbugs/issue27695b.go
 fixedbugs/issue27695c.go
 fixedbugs/issue27718.go

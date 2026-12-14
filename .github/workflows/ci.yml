@@ -19,3 +19,10 @@ jobs:
       - run: cargo test --workspace
       - run: target/debug/dyigo-testdir --ratchet tests/expected-pass.txt
       - run: target/debug/dyigo-testdir --typesdata
+      # A part of the packages in the list, for a few minutes.
+      - run: |
+          DYIGO_GOROOT=$PWD/target/oracle target/debug/dyigo test -short -j 2 --ratchet tests/expected-std.txt \
+            errors bufio bytes cmp compress/flate container/... context embed/internal/embedtest encoding/csv encoding/pem \
+            flag fmt go/parser go/types html/template internal/runtime/maps io io/fs iter log/slog maps math math/big \
+            math/bits math/rand/v2 net os os/exec os/signal path/filepath regexp runtime/debug slices sort strconv \
+            strings sync sync/atomic syscall testing testing/synctest time unicode/utf8 unique weak
