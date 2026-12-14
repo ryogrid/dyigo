@@ -64,9 +64,13 @@ each round of `sysmon`.
 
 Loops are polled by LLVM's pass `place-safepoints`, run **after** the optimiser. It leaves out
 loops with an unconditional call of a function that checks and those for which scalar evolution
-finds at most 2^32 iterations. Vectorised loops are polled once per vector. The poll is a load
-and a compare of the stack guard; `rt_poll` preserves all registers, so that loops keep
+finds at most 2^32 iterations. Vectorised and unrolled loops are polled once per round. The poll compares the
+stack pointer with the guard, like the prologue, one operation for the processor; `rt_poll` preserves all
+registers, including wide vectors if the program uses them, so that loops keep
 their values there. `matmul` does not get slower.
+
+Functions without calls of others that check have no check themselves (03, `Emit::drop_checks`). What they can need
+fits below the guard.
 
 Consequences:
 

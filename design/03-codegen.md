@@ -21,8 +21,20 @@ everything else is boxed. `reflect` depends on this.
 
 ## Calls and closures
 
-Go functions use LLVM's C convention with aggregates passed in pieces. This is
-free to differ from gc because nothing outside dyigo observes it. A func value is
+Go functions use LLVM's convention `swiftcc`: that of C, except that up to four integers are
+returned in registers, enough for a value of two words and an error. C functions can call them if
+they return less. This is free to differ from gc because nothing outside dyigo observes it.
+
+| Parameter or result | Passed as |
+|---|---|
+| scalar, string, slice, interface | its parts |
+| struct or array of at most four registers | its parts; with several small fields in a word, one integer for each word |
+| larger ones | address of memory that nothing modifies during the call; results: memory of the caller, which the function writes |
+
+"Big" values are addresses everywhere in `crates/emit`. LLVM removes the copies of those that nobody
+changes, which it cannot do for first-class aggregates.
+
+A func value is
 a pointer to a closure object whose first word is the code pointer; the object's
 address is passed as a hidden context parameter using `nest`. Every function whose
 address is taken declares the parameter, so caller and callee always agree.
@@ -58,17 +70,63 @@ between programs and the object cache would be useless.
 | Shift count >= width is defined; negative count panics | Compare and select; check signed counts |
 | Division by zero panics; `MinInt / -1` wraps | Explicit check; `-1` handled separately |
 | Float to integer out of range is implementation-defined, not UB | Saturating intrinsics are *not* identical to amd64 gc; emit the target conversion to match it |
-| `x*y + z` may fuse, explicit conversion prevents it | `contract` flag omitted at first; never any other fast-math flag |
-| Nil dereference panics, even if the result is unused | Explicit compare and branch, always. LLVM's ImplicitNullChecks pass (`!make.implicit`) may fold them into faulting instructions later |
+| `x*y + z` may fuse, also across assignments; an explicit conversion prevents it | From level 3 on the flag `contract`, as gc does (it fuses additions only), and `llvm.arithmetic.fence` for conversions between floats of one type; never any other fast-math flag |
+| Nil dereference panics, even if the result is unused | Explicit compare and branch, always. LLVM's ImplicitNullChecks pass (`!make.implicit`) folds most of them into the access that follows, after register allocation. It leaves a table from which the signal handler finds the branch target (`nil_handler` in `crates/rt/src/signal.rs`) |
 | Index and slice bounds panic with exact text | Cold `noreturn` calls carrying index and length |
 | Infinite loops are legal | No `mustprogress` |
 | Zero-initialised variables | Explicit stores; LLVM removes dead ones |
 | Evaluation order of calls, receives, operators | Fixed by the lowering before LLVM sees it |
 | Comparing interfaces may panic | Runtime call through the type's `Equal` |
 
+## Processor
+
+The default level is called `zen3`: x86-64-v3 with AES, PCLMULQDQ, VAES, VPCLMULQDQ, SHA and ADX, scheduled for
+Zen 3 (00-overview). `GOAMD64` or `-march=v1..v4` choose another one with gc's build tags, `-march=native`
+all that the machine has. `@go.program` contains the level, which `rt_start` checks before anything
+else (`crates/rt/src/level.rs`). `crates/rt` is compiled for v1; routines that need more look at the
+processor themselves (`crc32.rs`). Definitions in `intrinsics_v3.ll` exist from level 3 on.
+
+## Facts for LLVM
+
+What the emitter says beyond the plain translation, and why it is true:
+
+- `noalias readonly` for big parameters and for the closure object; `noalias writeonly` for memory of results.
+- Memory attributes of functions of `crates/rt`: a collection changes nothing that the program can see. Those that
+  can panic read all memory, since deferred functions may look at it.
+- `inbounds` for fields and for elements whose index has been checked.
+- `!invariant.load` for the type and the methods in itabs.
+- Lifetimes of temporaries, which end with the statement.
+- `cold` for calls that make errors (`fmt.Errorf`, `errors.New`) or end the program.
+- No second check for nil of variables that never change and hold an address.
+
+**Small fields.** Processors cannot forward two stores to one wider load; it waits until they are in the
+cache, longer than a copy takes. gc's code and that of LLVM suffer from this when a struct is stored by fields and copied
+with vectors. So literals of structs are stored by words, with the small fields of a word put together
+(`Emit::flush`); fields of local variables are read and written as parts of their words (`word_of_field`); and copies of
+up to 64 bytes out of the frame are made word by word after the optimiser (`crates/llvm/src/late.rs`).
+
+**Not used: type-based aliasing.** Go permits a conversion between pointers of types with the same layout by
+`unsafe.Pointer`, and the pointer may then go anywhere. Whole-program knowledge of such conversions would merge nearly all
+scalar types, because the runtime, `reflect`, `sync/atomic` and `math` contain them. String data
+is not marked as invariant either: `unsafe.String` makes strings of memory that was written before, and the
+allocator reuses the memory of strings.
+
 ## Inlining and escape analysis
 
-Two passes over TIR run between the lowering and code generation.
+Three passes over TIR run between the lowering and code generation.
+
+**`crates/inline/src/devirt.rs`** puts direct calls in place of calls of interface methods. The
+types that can be in an interface are those with a method table whose methods are compiled, the set that also decides which
+methods are compiled at all (`Lower::live_type`): everything converted to an interface, and what reflection reaches
+from there. If one type implements the interface, the call is direct after the check for nil; with two or
+three, of which one is small enough for inlining, it is a chain of comparisons of types. Nothing
+is left of the indirect call. Only `reflect.StructOf` can make types with methods at run time; if a package other
+than `reflect` refers to it, all calls stay. Func values whose type is that of at most two
+functions are compared with these, and the indirect call remains, since C code and `reflect.MakeFunc` make others.
+Itabs contain methods with pointer receivers themselves. Wrappers, for other methods, make tail calls.
+With `DYIGO_DEVIRT=1` the pass prints the calls by the number of their targets.
+
+Assertions to interface types have a cache of one itab for each place in the code (`rtItab`).
 
 **`crates/inline`** expands calls of small functions, since many allocations are only
 found to be local after that: those of constructors, iterators and functions that return
@@ -82,6 +140,8 @@ afterwards are not compiled. There is no inlining with `-O0`. LLVM inlines furth
 
 **`crates/escape`** is a port of `cmd/compile/internal/escape`: a graph of locations with
 dereference counts, loop depths, and summaries of what functions do with their parameters.
+Calls of interface methods have the union of the summaries of all possible targets, if these are known
+and have been analysed before; components are ordered with that aim.
 The whole program is there, so there is no export of summaries, but they are computed
 bottom-up over the strongly connected components of calls and references, and depend on
 nothing else. So the code of a library function is the same in all programs that contain
@@ -113,12 +173,40 @@ group. Not ported: moving the array of an appended slice to the heap when it esc
 differences: dyigo knows more where generic code is monomorphic and where the overlay replaces
 assembly or the runtime; it ignores the contents of maps, which are always on the heap.
 
+### Literals
+
+Literals made of constants are read-only data from which the variable is copied. A slice literal that nothing
+modifies, as the analysis tells, *is* that data.
+
 ### Temporary strings
 
 `string(b)` uses the memory of `b` (`Storage::Shared`) in comparisons, map lookups,
 concatenations with a constant part, and switches with constant cases; `[]byte(s)` that of `s`
 if nothing modifies the result. Constants, zero values and integers below 256 in interfaces
 point to static data.
+
+## LLVM across modules
+
+A module contains, as `available_externally`, the functions of other modules that it calls if their text is
+shorter than 8 KB, and those that these call, with a limit that shrinks by 0.7 each time (`Modules::imports`). This
+is what ThinLTO does, at the cost of parsing them again. The pipeline is `O3`, which compared to `O2` gives
+locally hot calls a higher limit for inlining.
+
+Functions that only call such as do not check the stack, and have small frames, do not check it either
+(`Emit::drop_checks`), so they count as `gc-leaf-function` for the placement of polls.
+
+## Profiles
+
+`-pgo=file`, or `default.pgo` in the directory of the main package, is a CPU profile in pprof's format as gc
+uses it (`crates/pgo`). Positions are lines counted from the start of the function, so it can come from a build by
+gc. It is used for:
+
+- inlining of calls on TIR with a cost up to 2000 where they are hot: in the 99 % of the weight of all calls;
+- direct calls, guarded by a comparison, of the most frequent target of interface methods and func values;
+- weights of branches: the samples of the heaviest line on each side;
+- the order of functions in the program (`--call-graph-ordering-file` of lld).
+
+Function counts and a profile summary, with which LLVM would also optimise cold functions for size, are not given.
 
 ## Panics, defer and recover
 
