@@ -273,13 +273,25 @@ helps there. Of 6161 calls of func values, 2746 have one possible target, 601 tw
 `evalFuncCall`. Now only those without loops are left out, which are tables. With that alone `Parse` became
 slower: LLVM split its variables of 1584 bytes into some 200 values, which moved between stack slots in each round of the loop. Variables
 of more than 256 bytes are kept whole now (`keep_whole`). Parsing the query of `pgbench -S`: 22.1 us split, 5.8 us
-whole, gc 5.9. `pgbench -S`: 305 us per transaction, gc 316, the state before 328 (4 rounds, in part with other work on
-the machine). Building goopg takes 104 s instead of 173 s. The time of TPC-H is still to be measured for this state.
+whole, gc 5.9. Building goopg takes 101 s instead of 173 s.
+
+**State of 353439e** (quiet machine, gc = 1.00, "before" is 6ed07b2 measured in the same run):
+
+| | gc | before | 353439e |
+|---|---|---|---|
+| TPC-H, `GOGC=off`, 22 queries, 3 rounds, elapsed, geometric mean | 1.00 | 0.86 | **0.84** |
+| Sum of the queries | 19.30 s | 16.88 s | 16.32 s |
+| CPU time of the server per round | 264 s | 197 s | 192 s |
+| `pgbench -S`, 100 clients, 4 rounds, CPU time per transaction | 299.8 us | 314.5 us | **282.5 us** |
+| Transactions per second | 47,200 | 45,500 | 50,100 |
+| Instructions, 8 queries, no parallel workers | 1.00 | 0.71 | 0.71 |
+
+With a profile, goopg now takes 691 s (1639 s of processor time, 8.1 GB) to build and has 137 MB: that has to be bounded before
+profiles are of use. It was not measured further.
 
 **Not measured:**
 
-- TPC-H with variables kept whole, on a quiet machine
-- Profiles together with M6, for gc and dyigo
+- Profiles together with M6: left out at the user's request
 - `GOAMD64=v1` to `v4` against `zen3` on goopg
 - The tables under "Speed" above, which are from M4
 
