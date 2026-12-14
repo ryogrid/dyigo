@@ -388,6 +388,23 @@ func (h *defers) take() (o *obj) {
 	panic(o)
 }
 
+// Deferred calls in a loop have records on the heap, which alone refer to the closures.
+type loopDefers struct{ p *obj }
+
+func (h *loopDefers) put(o *obj) {
+	for i := range 100 {
+		x := newObj(i)
+		defer func() {
+			check(x)
+			if i == 50 {
+				h.p = o
+			}
+		}()
+		garbage(i)
+	}
+}
+func (h *loopDefers) take() *obj { o := h.p; h.p = nil; return o }
+
 type goroutines struct{ p *obj }
 
 func (h *goroutines) put(o *obj) {
@@ -478,7 +495,7 @@ var kinds = []func() (string, holder){
 	kind[ifaces]("ifaces"), kind[boxed]("boxed"), kind[closures]("closures"), kind[captured]("captured"), kind[intMap]("intMap"),
 	kind[strMap]("strMap"), kind[ptrMap]("ptrMap"), kind[anyMap]("anyMap"), kind[chans]("chans"), kind[selects]("selects"),
 	kind[atomics]("atomics"), kind[atomicFuncs]("atomicFuncs"), kind[values]("values"), kind[reflects]("reflects"), kind[calls]("calls"),
-	kind[pools]("pools"), kind[global]("global"), kind[defers]("defers"), kind[goroutines]("goroutines"), kind[swaps]("swaps"),
+	kind[pools]("pools"), kind[global]("global"), kind[defers]("defers"), kind[loopDefers]("loopDefers"), kind[goroutines]("goroutines"), kind[swaps]("swaps"),
 	kind[pulls]("pulls"), kind[weaks]("weaks"), kind[timers]("timers"), kind[generics]("generics"),
 }
 

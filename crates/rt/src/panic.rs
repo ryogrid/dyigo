@@ -68,6 +68,8 @@ pub unsafe extern "C" fn rt_frame_push(f: *mut DeferFrame) {
 /// `d` is a record in the frame of the function, or a new one on the heap.
 #[no_mangle]
 pub unsafe extern "C" fn rt_defer_in(d: *mut Defer, f: *mut DeferFrame, thunk: Closure, direct: bool) {
+    crate::gc::shade(thunk.cast());
+    crate::gc::shade((*f).defers.cast());
     *d = Defer { next: (*f).defers, thunk, direct };
     (*f).defers = d;
 }
