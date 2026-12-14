@@ -3,7 +3,6 @@ package runtime
 import (
 	"internal/abi"
 	"internal/bytealg"
-	"internal/runtime/atomic"
 	"unsafe"
 )
 
@@ -297,8 +296,6 @@ func cgroup_throw(s string) { throw(s) }
 // the program continues execution of other goroutines.
 // If all other goroutines exit, the program crashes.
 func Goexit() { rt_goexit() }
-
-var _ atomic.Uint32
 
 // panicCheck1 turns errors inside of the runtime into fatal ones in the oracle,
 // where it can tell them by the caller.

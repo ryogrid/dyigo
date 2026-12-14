@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"internal/runtime/atomic"
 	"internal/runtime/exithook"
 	"internal/runtime/maps"
 	"unsafe"
@@ -202,5 +201,3 @@ func coroswitch(c *coro) {
 		throw("coroswitch on exited coro")
 	}
 }
-
-var _ atomic.Uint32

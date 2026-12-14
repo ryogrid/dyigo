@@ -112,6 +112,7 @@ fn module() {
 #[test]
 fn overlay_and_extra_packages() {
     let d = Dir::new("overlay", &[
+        ("std/MANIFEST", "# Rules\nerrors: only join.go wrap.go\n"),
         ("std/errors/errors.go", "package errors\n\nimport _ \"dyigo/new\"\n"),
         ("std/errors/join.go", "//go:build ignore\n\npackage errors\n"),
         ("std/errors/wrap.go", "package errors\n"),
@@ -120,7 +121,7 @@ fn overlay_and_extra_packages() {
         ("b.go", "package main\n\nimport (\n\t\"./a\"\n\t\"errors\"\n)\n"),
     ]);
     let mut l = loader();
-    l.overlay = Some(d.0.join("std"));
+    l.set_overlay(&d.0.join("std")).unwrap();
     l.local_prefix = Some("test".into());
     l.extra.insert("test/a".into(), Source::Files(vec![d.0.join("a.go")]));
     let p = l.load_files(&[d.0.join("b.go")]);

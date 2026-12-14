@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"internal/runtime/atomic"
 	"unsafe"
 )
 
@@ -25,8 +24,8 @@ func rt_fcntl(fd, cmd, arg int32) (r, errno int)
 //go:linkname godebug_registerMetric internal/godebug.registerMetric
 func godebug_registerMetric(name string, read func() uint64) {}
 
-func setenv_c(k, v string)  {}
-func unsetenv_c(k string)   {}
+func setenv_c(k, v string)            {}
+func unsetenv_c(k string)             {}
 func inUserArenaChunk(p uintptr) bool { return false }
 
 //go:linkname secret_count runtime/secret.count
@@ -108,5 +107,3 @@ var pinned struct {
 	lock mutex
 	n    map[unsafe.Pointer]int
 }
-
-var _ atomic.Uint32

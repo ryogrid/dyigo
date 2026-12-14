@@ -14,4 +14,6 @@ func call(stackArgsType *abi.Type, f, stackArgs unsafe.Pointer, stackArgsSize, s
 
 func makeFuncStub() { panic("reflect: calling a function made by MakeFunc is not implemented") }
 
-func methodValueCall() { panic("reflect: calling a method value made by reflection is not implemented") }
+func methodValueCall() {
+	panic("reflect: calling a method value made by reflection is not implemented")
+}

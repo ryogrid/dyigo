@@ -8,14 +8,14 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 1803 | 37 | 594 (584 import the standard library, M3) | 300 |
-| of these `run` (1053) | 556 | 1 | 476 | 20 |
+| `test/**` all recipes (2734) | 2327 | 97 | 10 | 300 |
+| of these `run` (1053) | 973 | 59 | 1 | 20 |
 | of these `errorcheck` (668) | 518 | 31 | 0 | 119 |
 | of these `compile` (532) | 503 | 0 | 17 | 12 |
 | `types2` testdata (372) | 370 | 1 | 0 | 1 |
 
 All passing `run` tests also pass with a collection at every allocation, except
-two that take too long. `net/http` and everything it imports type checks without errors.
+16 that take too long. `net/http` and everything it imports type checks without errors.
 
 ## M0 Foundation
 
@@ -70,18 +70,18 @@ Left over, each visible as a failing `errorcheck` test:
 
 ## M3 Standard library
 
-- [ ] Type descriptors with the layouts of `internal/abi`
+- [x] Type descriptors with the layouts of `internal/abi`
 - [ ] Linkname manifest generator; use of the loader's overlay; generated files
       `internal/buildcfg/zbootstrap.go` and `runtime/internal/sys/zversion.go`
-- [ ] Split the module so that packages are compiled in parallel
-- [ ] Intrinsics: atomics, `math/bits`
-- [ ] `internal/runtime/maps` replaces the prototype map
-- [ ] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
+- [x] Split the module so that packages are compiled in parallel
+- [x] Intrinsics: atomics, `math/bits`
+- [x] `internal/runtime/maps` replaces the prototype map
+- [x] `runtime` overlay package; `errors`, `sync`, `strconv`, `unicode`
 - [ ] PC-line table, `runtime.Callers`, tracebacks
 - [ ] `reflect` with call wrappers and make-func stubs
-- [ ] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
-- [ ] Coroutines for `iter.Pull`
-- [ ] `syscall`, `time`, `os`, `fmt`
+- [x] Timers, semaphores, simple poller, finalizers, cleanups, weak pointers
+- [x] Coroutines for `iter.Pull`
+- [x] `syscall`, `time`, `os`, `fmt`
 - [ ] `testing` with a reduced `testdeps`; run the library's own tests
 - [ ] Export data and object cache
 - [ ] Minimal cgo: call a C function, reusing `cmd/cgo` and `runtime/cgo/*.c`

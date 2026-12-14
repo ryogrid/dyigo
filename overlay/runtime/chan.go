@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"internal/abi"
 	"unsafe"
 )
 
@@ -87,5 +86,3 @@ func reflect_rselect(cases []runtimeSelect) (chosen int, recvOK bool) {
 	}
 	return index[i], recvOK && sel[i].send == 0
 }
-
-var _ abi.Type

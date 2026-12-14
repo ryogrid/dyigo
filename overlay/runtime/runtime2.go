@@ -46,19 +46,19 @@ type stack struct {
 // g is the part of a goroutine's state that Go code uses. Like its m, it is
 // created by the first call of getg; crates/rt has a structure of its own.
 type g struct {
-	stack         stack
-	m             *m
-	goid          uint64
-	labels        unsafe.Pointer
-	writebuf      []byte
-	fipsIndicator uint8
+	stack          stack
+	m              *m
+	goid           uint64
+	labels         unsafe.Pointer
+	writebuf       []byte
+	fipsIndicator  uint8
 	fipsOnlyBypass bool
-	ditWanted     bool
-	paniconfault  bool
-	preempt       bool
-	stackguard0   uintptr
-	bubble        *synctestBubble
-	self          m
+	ditWanted      bool
+	paniconfault   bool
+	preempt        bool
+	stackguard0    uintptr
+	bubble         *synctestBubble
+	self           m
 }
 
 // m belongs to one goroutine: each has a thread of its own.

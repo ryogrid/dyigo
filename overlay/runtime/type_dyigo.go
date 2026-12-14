@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"internal/abi"
-	"internal/goarch"
 	"unsafe"
 )
 
@@ -106,5 +105,3 @@ func rtAssertFailed(static, have, want *_type) {
 }
 
 func reflect_adjustAIXGCDataForRuntime(addr *byte) *byte { return addr }
-
-const _ = goarch.PtrSize

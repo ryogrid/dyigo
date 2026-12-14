@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"internal/abi"
 	"internal/runtime/math"
 	"unsafe"
 )
@@ -77,5 +76,3 @@ func KeepAlive(x any) {
 		println(x)
 	}
 }
-
-var _ abi.Type

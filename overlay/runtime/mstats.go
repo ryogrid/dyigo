@@ -3,7 +3,7 @@ package runtime
 import (
 	"internal/runtime/gc"
 	"internal/strconv"
-	"unsafe"
+	_ "unsafe" // for go:linkname
 )
 
 // Memory statistics and controls of the collector in crates/rt/src/gc.rs.
@@ -416,5 +416,3 @@ func rtClearPools() {
 		poolcleanup()
 	}
 }
-
-var _ unsafe.Pointer
