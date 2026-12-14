@@ -142,6 +142,7 @@ eof.go
 eof1.go
 escape.go
 escape3.go
+finprofiled.go
 fixedbugs/arm64bitfieldoverlap.go
 fixedbugs/bug000.go
 fixedbugs/bug002.go
@@ -1910,6 +1911,7 @@ genmeth1.go
 genmeth2.go
 goprint.go
 goto.go
+heapsampling.go
 helloworld.go
 if.go
 import.go

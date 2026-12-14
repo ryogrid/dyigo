@@ -27,6 +27,9 @@ func rtSchedinit(c int32, v **byte) int32 {
 	randinit()
 	mrandinit(getg().m)
 	mallocinit()
+	// mheap.grow marks a random part of the first chunk of the heap as used, which can leave a single page. So
+	// the first span must be a small one, like that of mcommoninit in the oracle.
+	firstObject = new(*m)
 	maps.AlgInit()
 	modulesinit()
 	itabsinit()
@@ -51,6 +54,8 @@ func rtSchedinit(c int32, v **byte) int32 {
 	}
 	return defaultGOMAXPROCS(numCPUStartup)
 }
+
+var firstObject **m
 
 //go:linkname rt_set_custom_gomaxprocs rt_set_custom_gomaxprocs
 func rt_set_custom_gomaxprocs(custom bool)
