@@ -29,6 +29,8 @@ flags:
                        AES, SHA and CLMUL
   -o file              output file (build)
   -lang=go1.N          language version
+  -pgo=file            use a CPU profile of the program (pprof); auto, the default: default.pgo in
+                       the directory of the main package, if it exists; off: none
   -tags=a,b            additional build tags
   -I path=dir|a.go,..  where to find the package of an import path
 
@@ -47,6 +49,8 @@ struct Options {
     /// Level of x86-64, 1 to 4 or ZEN3, and whether to use all features of this processor.
     level: u8,
     native: bool,
+    /// A profile, "auto" or "off".
+    pgo: String,
     lang: String,
     tags: Vec<String>,
     extra: Vec<(String, Source)>,
@@ -65,7 +69,7 @@ struct Options {
 impl Default for Options {
     fn default() -> Options {
         Options {
-            files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, level: default_level(), native: false, lang: "go1.27".into(), tags: vec![], extra: vec![],
+            files: vec![], dir: None, out: None, opt: dyigo_llvm::OptLevel::Default, level: default_level(), native: false, pgo: "auto".into(), lang: "go1.27".into(), tags: vec![], extra: vec![],
             complete: false, test: None, log_escape: false, log_inline: false, library: None,
         }
     }
@@ -93,6 +97,10 @@ fn flag(o: &mut Options, f: &str) -> bool {
         };
         return true;
     }
+    if let Some(v) = f.strip_prefix("-pgo=") {
+        o.pgo = v.into();
+        return true;
+    }
     match f.strip_prefix("-tags=") {
         Some(t) => o.tags.extend(t.split(',').map(Into::into)),
         None if f == "-O0" => o.opt = dyigo_llvm::OptLevel::None,
@@ -102,6 +110,16 @@ fn flag(o: &mut Options, f: &str) -> bool {
 }
 
 impl Options {
+    fn profile(&self) -> Option<dyigo_pgo::Profile> {
+        let file = match (&*self.pgo, &self.dir) {
+            ("off" | "", _) | ("auto", None) => return None,
+            ("auto", Some(d)) => Some(d.join("default.pgo")).filter(|f| self.test.is_none() && f.exists())?,
+            (f, _) => f.into(),
+        };
+        let data = std::fs::read(&file).unwrap_or_else(|e| fail(format!("{}: {e}", file.display())));
+        let p = dyigo_pgo::Profile::read(&data).unwrap_or_else(|e| fail(format!("{}: error parsing profile: {e}", file.display())));
+        Some(p).filter(|p| p.total > 0)
+    }
     /// The value of GOAMD64, without the v.
     fn go_level(&self) -> u8 {
         self.level.min(if self.level == dyigo_llvm::ZEN3 { 3 } else { 4 })
@@ -434,13 +452,16 @@ fn front_end(o: &Options) -> (dyigo_emit::Modules, Vec<cgo::Build>) {
     time("check");
     let known = dyigo_emit::intrinsic_names(o.level);
     let source = c.source.clone();
+    let profile = o.profile().filter(|_| o.opt != dyigo_llvm::OptLevel::None);
     match dyigo_lower::lower(&mut c, &pkgs, &known, o.library.is_some()) {
         Ok(mut p) => {
             free_front_end(c, pkgs);
             pool::release();
             time("lower");
             if o.opt != dyigo_llvm::OptLevel::None && !o.log_escape {
-                let list = dyigo_inline::inline(&mut p, &known);
+                let line = |pos| source.borrow().position(pos).line as i64;
+                let hints = profile.as_ref().map(|profile| dyigo_inline::Hints { profile, line: &line });
+                let list = dyigo_inline::inline(&mut p, &known, hints);
                 if o.log_inline {
                     for (f, cost) in list {
                         let f = &p.funcs[f as usize];
@@ -469,7 +490,7 @@ fn front_end(o: &Options) -> (dyigo_emit::Modules, Vec<cgo::Build>) {
             }
             dyigo_escape::analyze(&mut p, None);
             time("escape");
-            let modules = dyigo_emit::emit(p, source, o.level);
+            let modules = dyigo_emit::emit(p, source, o.level, profile);
             pool::release();
             time("emit");
             (modules, builds)
@@ -648,11 +669,17 @@ fn link(o: &Options, modules: &dyigo_emit::Modules, builds: &[cgo::Build], out: 
     if !rt.exists() {
         return Err(format!("runtime library {} not found; build the whole workspace first", rt.display()));
     }
+    let order = dir.join("calls");
+    if !modules.call_graph.is_empty() {
+        let text: String = modules.call_graph.iter().map(|(a, b, n)| format!("{a} {b} {n}\n")).collect();
+        std::fs::write(&order, text).map_err(|e| e.to_string())?;
+    }
     let linker = if builds.is_empty() { vec!["cc".into()] } else { cgo::linker(builds.iter().any(|b| b.cxx()))? };
     let r = Command::new(&linker[0])
         .args(&linker[1..])
         .args(["-fuse-ld=lld", "-no-pie", "-Wl,-z,now", "-Wl,--gc-sections", "-Wl,-z,nostart-stop-gc", "-o"])
         .arg(out)
+        .args(order.exists().then(|| format!("-Wl,--call-graph-ordering-file={},--no-warn-symbol-ordering", order.display())))
         .args(&objs)
         .arg(&rt)
         // For libraries loaded at run time.

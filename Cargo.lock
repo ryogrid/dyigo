@@ -28,6 +28,7 @@ dependencies = [
  "dyigo-llvm",
  "dyigo-load",
  "dyigo-lower",
+ "dyigo-pgo",
  "dyigo-syntax",
  "dyigo-tir",
  "dyigo-types2",
@@ -37,6 +38,7 @@ dependencies = [
 name = "dyigo-emit"
 version = "0.1.0"
 dependencies = [
+ "dyigo-pgo",
  "dyigo-syntax",
  "dyigo-tir",
 ]
@@ -60,6 +62,7 @@ dependencies = [
 name = "dyigo-inline"
 version = "0.1.0"
 dependencies = [
+ "dyigo-pgo",
  "dyigo-tir",
 ]
 
@@ -84,6 +87,13 @@ dependencies = [
  "dyigo-types2",
  "num-bigint",
  "num-traits",
+]
+
+[[package]]
+name = "dyigo-pgo"
+version = "0.1.0"
+dependencies = [
+ "dyigo-syntax",
 ]
 
 [[package]]

@@ -230,7 +230,8 @@ impl Emit {
             Stmt::If(c, a, b) => {
                 let c = self.cond(c);
                 let (t, f, end) = (self.new_label("then"), self.new_label("else"), self.new_label("endif"));
-                self.cond_br(&c, &t, if b.is_empty() { &end } else { &f });
+                let weights = self.branch_weights(a, b);
+                self.cond_br_weighted(&c, &t, if b.is_empty() { &end } else { &f }, weights);
                 self.label(&t);
                 self.stmts(a);
                 if !b.is_empty() {
@@ -462,6 +463,20 @@ impl Emit {
                 self.term("unreachable");
             }
         }
+    }
+
+    /// How often the two sides of an `if` run, in samples. Without an else part that is only known if
+    /// the first never does while the function is busy.
+    fn branch_weights(&mut self, a: &[Stmt], b: &[Stmt]) -> (i64, i64) {
+        if self.profile.is_none() {
+            return (0, 0);
+        }
+        let (x, y) = (self.weight(a), self.weight(b));
+        if b.is_empty() && x == 0 {
+            let name = if self.f.inline > 0 { &self.f.inlines[self.f.inline - 1].name } else { &self.f.name };
+            return (0, self.profile.as_ref().map_or(0, |p| p.weight(name)));
+        }
+        if b.is_empty() { (0, 0) } else { (x, y) }
     }
 
     /// An integer expression extended to 64 bits. Values that do not fit int

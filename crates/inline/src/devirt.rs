@@ -21,7 +21,10 @@ struct Pass<'a> {
     values: HashMap<Ty, Vec<FuncId>>,
     sizes: Vec<i32>,
     nil_panic: Option<FuncId>,
+    hints: Option<Hints<'a>>,
     f: FuncId,
+    /// The current position.
+    at: u32,
     /// Calls by the number of possible targets, of methods and of func values.
     count: [BTreeMap<usize, u32>; 2],
     /// The same by interface and method.
@@ -29,7 +32,7 @@ struct Pass<'a> {
 }
 
 /// Puts direct calls in place of others.
-pub fn direct_calls(p: &mut Program) {
+pub fn direct_calls(p: &mut Program, hints: Option<Hints>) {
     // Package reflect itself uses it for the groups of maps, without embedded fields.
     let struct_of = p.funcs.iter().position(|f| f.symbol == "reflect.StructOf").map(|f| f as FuncId);
     let closed = struct_of.is_none_or(|g| !p.funcs.iter().any(|f| f.package != "reflect" && refers(&f.body, g)));
@@ -77,7 +80,7 @@ pub fn direct_calls(p: &mut Program) {
     };
     let sizes = p.funcs.iter().map(size).collect();
     let nil_panic = p.funcs.iter().position(|f| f.symbol == "rt_panic_nil").map(|f| f as FuncId);
-    let mut x = Pass { p, closed, by_method, implementers: HashMap::default(), values, sizes, nil_panic, f: 0, count: Default::default(), names: Default::default() };
+    let mut x = Pass { p, closed, by_method, implementers: HashMap::default(), values, sizes, nil_panic, hints, f: 0, at: 0, count: Default::default(), names: Default::default() };
     for f in 0..x.p.funcs.len() {
         // Deferred wrappers name the function that they call, for `recover`.
         let g = &mut x.p.funcs[f];
@@ -86,7 +89,9 @@ pub fn direct_calls(p: &mut Program) {
         if !skip {
             let body = std::mem::take(&mut g.body);
             x.f = f as FuncId;
-            x.p.funcs[f].body = x.stmts(body);
+            x.at = 0;
+            let body = x.stmts(body);
+            x.p.funcs[f].body = body;
         }
     }
     if std::env::var_os("DYIGO_DEVIRT").is_some() {
@@ -100,6 +105,13 @@ pub fn direct_calls(p: &mut Program) {
             eprintln!("{calls:6} calls of {name}, {targets} targets");
         }
     }
+}
+
+/// The call of `f` for an interface value `x` that holds a `t`, with a receiver of the type or the data word.
+fn direct_call(x: &Expr, args: &[Expr], dsts: &[Option<VarId>], link: Link, (t, f, own): &(Ty, FuncId, bool)) -> Stmt {
+    let recv = if *own { Expr::new(*t, ExprKind::Unpack(Box::new(x.clone()))) } else { Expr::new(Basic::UnsafePointer.ty(), ExprKind::DataPtr(Box::new(x.clone()))) };
+    let args = std::iter::once(recv).chain(args.iter().cloned()).collect();
+    Stmt::Call { dsts: dsts.to_vec(), callee: Callee::Static(*f), args, link }
 }
 
 impl Pass<'_> {
@@ -125,8 +137,17 @@ impl Pass<'_> {
     fn stmts(&mut self, list: Vec<Stmt>) -> Vec<Stmt> {
         let mut out = Vec::with_capacity(list.len());
         for mut s in list {
-            s.blocks_mut(&mut |b| *b = self.stmts(std::mem::take(b)));
+            let at = self.at;
+            s.blocks_mut(&mut |b| {
+                self.at = at;
+                *b = self.stmts(std::mem::take(b));
+            });
+            self.at = at;
             match s {
+                Stmt::At(pos) => {
+                    self.at = pos;
+                    out.push(s);
+                }
                 Stmt::Call { dsts, callee: Callee::Method(x, i), args, link } => self.method(dsts, x, i, args, link, &mut out),
                 Stmt::Call { dsts, callee: Callee::Value(e), args, link } => self.value(dsts, e, args, link, &mut out),
                 _ => out.push(s),
@@ -175,7 +196,17 @@ impl Pass<'_> {
             }
         }
         let (Some(panic), true) = (self.nil_panic, self.closed && targets.len() == types.len() && (targets.len() == 1 || (2..=MAX).contains(&targets.len()) && small)) else {
-            return out.push(Stmt::Call { dsts, callee: Callee::Method(x, i), args, link });
+            // The profile may know better.
+            let hot = self.hot(&targets.iter().map(|t| t.1).collect::<Vec<_>>());
+            let Some((t, f, own)) = hot.map(|i| targets[i]) else {
+                return out.push(Stmt::Call { dsts, callee: Callee::Method(x, i), args, link });
+            };
+            let args: Vec<_> = args.into_iter().map(|a| self.temp(a, out)).collect();
+            let x = self.temp(x, out);
+            self.several(&dsts);
+            let is = Expr::new(Basic::Bool.ty(), ExprKind::TypeIs(Box::new(x.clone()), t));
+            let direct = direct_call(&x, &args, &dsts, link, &(t, f, own));
+            return out.push(Stmt::If(is, vec![direct], vec![Stmt::Call { dsts, callee: Callee::Method(x, i), args, link }]));
         };
         let args: Vec<_> = args.into_iter().map(|a| self.temp(a, out)).collect();
         let x = self.temp(x, out);
@@ -184,11 +215,7 @@ impl Pass<'_> {
         if targets.len() > 1 {
             self.several(&dsts);
         }
-        let call = |(t, f, own): &(Ty, FuncId, bool)| {
-            let recv = if *own { Expr::new(*t, ExprKind::Unpack(Box::new(x.clone()))) } else { Expr::new(Basic::UnsafePointer.ty(), ExprKind::DataPtr(Box::new(x.clone()))) };
-            let args = std::iter::once(recv).chain(args.iter().cloned()).collect();
-            Stmt::Call { dsts: dsts.clone(), callee: Callee::Static(*f), args, link }
-        };
+        let call = |t: &(Ty, FuncId, bool)| direct_call(&x, &args, &dsts, link, t);
         let mut rest = targets.iter().rev();
         let mut code = vec![call(rest.next().unwrap())];
         for t in rest {
@@ -198,12 +225,23 @@ impl Pass<'_> {
         out.extend(code);
     }
 
+    /// The one of `targets` that a call at the current position calls most, if that is hot.
+    fn hot(&self, targets: &[FuncId]) -> Option<usize> {
+        let h = self.hints?;
+        let called = h.called(&self.p.funcs[self.f as usize], self.at);
+        called.iter().take_while(|c| c.1 >= h.profile.hot).find_map(|c| targets.iter().position(|f| self.p.funcs[*f as usize].name == c.0))
+    }
+
     /// Others may be made by reflection or come from C, so the original call stays.
     fn value(&mut self, dsts: Vec<Option<VarId>>, e: Expr, args: Vec<Expr>, link: Link, out: &mut Vec<Stmt>) {
-        let targets = self.values.get(&self.p.types.under(e.ty)).cloned().unwrap_or_default();
+        let mut targets = self.values.get(&self.p.types.under(e.ty)).cloned().unwrap_or_default();
         *self.count[1].entry(targets.len()).or_default() += 1;
         let direct = matches!(e.kind, ExprKind::Func(_) | ExprKind::Closure(_));
-        if direct || targets.is_empty() || targets.len() > 2 || !targets.iter().any(|f| self.sizes[*f as usize] <= SMALL) {
+        let hot = self.hot(&targets);
+        if let Some(i) = hot {
+            targets = vec![targets[i]];
+        }
+        if direct || targets.is_empty() || targets.len() > 2 || hot.is_none() && !targets.iter().any(|f| self.sizes[*f as usize] <= SMALL) {
             return out.push(Stmt::Call { dsts, callee: Callee::Value(e), args, link });
         }
         let args: Vec<_> = args.into_iter().map(|a| self.temp(a, out)).collect();

@@ -18,10 +18,29 @@ const MAX_COST_IN_BIG: i32 = 20;
 /// A bulky function (see `is_bulky`) that another one calls from more places is not inlined there.
 const MAX_COPIES: u32 = 16;
 
+/// Hot calls may cost more. Oracle: inlineHotMaxBudget.
+const MAX_COST_HOT: i32 = 2000;
+
+/// A profile of the program, and what finds the line of a position.
+#[derive(Clone, Copy)]
+pub struct Hints<'a> {
+    pub profile: &'a dyigo_pgo::Profile,
+    pub line: &'a dyn Fn(u32) -> i64,
+}
+impl<'a> Hints<'a> {
+    /// The functions called at a position of `f`, which nothing has been inlined at, and the weights.
+    fn called(&self, f: &Func, at: u32) -> &'a [(String, i64)] {
+        if f.pos == 0 || !self.profile.calls.contains_key(&f.name) {
+            return &[];
+        }
+        self.profile.called(&f.name, (self.line)(at) - (self.line)(f.pos))
+    }
+}
+
 /// Inlines calls in all functions. Code generation implements the functions `known` itself.
 /// Returns the functions that could be inlined, and their costs.
-pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
-    devirt::direct_calls(p);
+pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) -> Vec<(FuncId, i32)> {
+    devirt::direct_calls(p, hints);
     let mut funcs = std::mem::take(&mut p.funcs);
     let cheap = |f: &Func| {
         let name = f.symbol.rsplit_once('.').map_or("", |n| n.1);
@@ -32,7 +51,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
             || ((byte_order || f.package == "internal/byteorder") && name.contains("Uint"))
     };
     let calls = funcs.iter().map(|f| if cheap(f) { 0 } else if f.symbol == "runtime.throw" { MAX_COST } else { CALL }).collect();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], calls, bulky: vec![false; funcs.len()], calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
     let mut all = vec![];
     let order = components(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
@@ -57,6 +76,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>) -> Vec<(FuncId, i32)> {
                 let cost = i.inlinable(f);
                 all.extend(cost.map(|n| (f, n)));
                 i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST);
+                i.full_costs[f as usize] = cost;
                 i.bulky[f as usize] = cost.is_some() && i.is_bulky(f);
             }
         }
@@ -127,6 +147,9 @@ struct Inliner<'a> {
     funcs: Vec<Func>,
     /// The cost of inlining, if that is possible.
     costs: Vec<Option<i32>>,
+    /// Also of functions that are only inlined where that is hot.
+    full_costs: Vec<Option<i32>>,
+    hints: Option<Hints<'a>>,
     /// What a call costs that is not inlined.
     calls: Vec<i32>,
     /// See `is_bulky`.
@@ -222,7 +245,7 @@ impl Inliner<'_> {
             match s {
                 Stmt::At(pos) => self.at = pos,
                 Stmt::Call { dsts, callee: Callee::Static(f), args, link: Link::Known }
-                    if self.costs[f as usize].is_some_and(|c| c <= max)
+                    if (self.costs[f as usize].is_some_and(|c| c <= max) || max == MAX_COST && self.is_hot(caller, f))
                         && self.at != 0
                         && f != caller
                         && self.calls_here.get(&f).is_none_or(|n| *n <= MAX_COPIES) =>
@@ -241,6 +264,13 @@ impl Inliner<'_> {
             out.push(s);
         }
         out
+    }
+
+    /// Is the call of `f` at the current position of `caller` hot, and `f` not too large?
+    fn is_hot(&self, caller: FuncId, f: FuncId) -> bool {
+        let Some(h) = self.hints.filter(|_| self.full_costs[f as usize].is_some_and(|c| c <= MAX_COST_HOT)) else { return false };
+        let name = &self.funcs[f as usize].name;
+        h.called(&self.funcs[caller as usize], self.at).iter().any(|c| c.1 >= h.profile.hot && c.0 == *name)
     }
 
     /// Calls methods of interface values directly if the dynamic type is known. Returns whether
@@ -391,6 +421,7 @@ impl Inliner<'_> {
         };
         self.funcs.push(copy);
         self.costs.push(None);
+        self.full_costs.push(None);
         self.bulky.push(false);
         self.calls.push(CALL);
         let g = self.funcs.len() as FuncId - 1;

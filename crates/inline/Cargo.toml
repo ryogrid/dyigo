@@ -5,4 +5,5 @@ edition.workspace = true
 license-file.workspace = true
 
 [dependencies]
+dyigo-pgo = { path = "../pgo" }
 dyigo-tir = { path = "../tir" }

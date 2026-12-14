@@ -159,7 +159,7 @@ impl Emit {
         self.defs.insert(key(sym), Def { unit, text: Mutex::new(text), importable, decl, scope: Some(scope) });
     }
 
-    pub(crate) fn modules(self) -> Modules {
+    pub(crate) fn modules(self, call_graph: Vec<(String, String, i64)>) -> Modules {
         let mut units: BTreeMap<String, Vec<(&String, &Def)>> = BTreeMap::new();
         let mut file_sizes: HashMap<&str, usize> = HashMap::default();
         for Scope { files, .. } in self.defs.values().filter_map(|d| d.scope.as_ref()) {
@@ -185,7 +185,7 @@ impl Emit {
         let size = |keys: &[String]| keys.iter().map(|k| self.defs[k].text.lock().unwrap().len()).sum();
         let units = units.into_iter().map(|(name, defs)| (name, defs.into_iter().map(|d| d.0.clone()).collect::<Vec<_>>()));
         let units = units.map(|(name, keys)| Unit { size: size(&keys), name, keys }).collect();
-        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime }
+        Modules { units, defs: self.defs, intrinsics: self.intrinsics, externals: self.externals, runtime, call_graph }
     }
 }
 
@@ -204,6 +204,8 @@ pub struct Modules {
     intrinsics: HashMap<String, String>,
     externals: HashMap<String, String>,
     runtime: HashMap<String, &'static str>,
+    /// Calls by symbols, with weights from a profile.
+    pub call_graph: Vec<(String, String, i64)>,
 }
 
 impl Modules {
