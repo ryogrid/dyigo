@@ -19,7 +19,8 @@ static mut SCHED: Schedt = Schedt {
     goidgen: AtomicU64::new(0), lastpoll: AtomicI64::new(0), poll_until: AtomicI64::new(0), polling_net: AtomicI32::new(0),
     lock: Mutex::new(), midle: null_mut(), nmidle: 0, nmidlelocked: 0, mnext: 0, maxmcount: 10000, nmsys: 0, nmfreed: 0,
     ngsys: AtomicI32::new(0), pidle: AtomicPtr::new(null_mut()), npidle: AtomicI32::new(0), nmspinning: AtomicI32::new(0),
-    needspinning: AtomicU32::new(0), runq: GQueue::new(), gfree_lock: Mutex::new(), gfree: GList::new(), freem: null_mut(),
+    needspinning: AtomicU32::new(0), runq: GQueue::new(), gfree_lock: Mutex::new(), gfree: GList::new(),
+    gfree_clean: GList::new(), gfree_busy: 0, freem: null_mut(),
     gcwaiting: AtomicBool::new(false), stopwait: 0, stopnote: Note::new(), sysmonwait: AtomicBool::new(false), sysmonnote: Note::new(),
     custom_gomaxprocs: false,
 };
@@ -1386,9 +1387,61 @@ pub unsafe extern "C" fn rt_all_threads_syscall(a: *mut [usize; 8]) -> usize {
     errno
 }
 
-/// Is there any goroutine waiting for a processor?
-pub unsafe fn any_runnable() -> bool {
-    std::ptr::read_volatile(&sched().runq.size) != 0 || active_ps().any(|pp| !runqempty(pp))
+/// Waits until each of the goroutines that are running or ready to run has blocked, ended or
+/// computed for a while since the call.
+///
+/// Programs expect runtime.GC to find what goroutines no longer use, even those that have only just
+/// been woken or are about to end, since the oracle knows which variables are live. Here stacks are
+/// scanned conservatively, and a goroutine that was made ready keeps the frames it blocked in until
+/// it runs. On a loaded machine that takes long, so what counts is the processor time of its
+/// thread. If there is too much work for that, the limit is the time that passes.
+pub unsafe fn settle() {
+    const ENOUGH: i64 = 100_000;
+    const LIMIT: i64 = 50_000_000;
+    let used = |tid: i32| {
+        // Fails if the thread has ended, whose structure may be in use for another one.
+        let mut t: libc::timespec = std::mem::zeroed();
+        let clock = (!(tid as libc::clockid_t)) << 3 | 6; // CPUCLOCK_SCHED of a thread
+        (libc::clock_gettime(clock, &mut t) == 0).then_some(t.tv_sec * 1_000_000_000 + t.tv_nsec)
+    };
+    struct Waiting {
+        gp: *mut G,
+        goid: u64,
+        /// The thread it was first seen running on, and the time that had used.
+        running: Option<(i32, i64)>,
+    }
+    let busy = |gp: *mut G| matches!(readgstatus(gp) & !Gscan, Grunnable | Grunning);
+    let (start, mut list) = (nanotime(), vec![]);
+    for_each_g(|gp| {
+        if busy(gp) && !(*gp).system && gp != getg() {
+            list.push(Waiting { gp, goid: (*gp).goid, running: None });
+        }
+    });
+    while nanotime() - start < LIMIT {
+        list.retain_mut(|w| {
+            if !busy(w.gp) || (*w.gp).goid != w.goid {
+                return false;
+            }
+            let mp = std::ptr::read_volatile(&(*w.gp).m);
+            if mp.is_null() {
+                // Preempted after it had a whole time slice, or waiting for its first.
+                return w.running.is_none();
+            }
+            let tid = (*mp).procid;
+            match (w.running, used(tid)) {
+                (None, Some(now)) => w.running = Some((tid, now)),
+                (Some((t, before)), Some(now)) if t == tid => return now - before < ENOUGH,
+                _ => return false,
+            }
+            true
+        });
+        if list.is_empty() {
+            return;
+        }
+        // Leaves the processor to the others, which may need this one.
+        rt_gosched();
+        rt_usleep(10);
+    }
 }
 
 // ---- system calls
@@ -1605,6 +1658,9 @@ unsafe fn newproc1(f: *const Code, callergp: *mut G, pc: usize, status: u32, rea
     let mut gp = gfget(pp);
     if gp.is_null() {
         gp = malg();
+    } else {
+        // Frames have slots that are never set. Old pointers there would keep objects alive.
+        std::ptr::write_bytes(((*gp).stack.hi - 4096) as *mut u8, 0, 4096);
     }
     // It begins in rt_gostart. Two more words than needed, for reads slightly beyond the frame.
     let sp = (*gp).stack.hi - 32 - size_of::<Saved>();
@@ -1674,34 +1730,49 @@ unsafe fn gfput(pp: *mut P, gp: *mut G) {
 }
 unsafe fn gfget(pp: *mut P) -> *mut G {
     let free = &mut (*pp).gfree;
-    if free.size == 0 && std::ptr::read_volatile(&sched().gfree.size) != 0 {
-        let s = sched();
+    let s = sched();
+    if free.size == 0 && std::ptr::read_volatile(&s.gfree.size) + std::ptr::read_volatile(&s.gfree_clean.size) != 0 {
         lock(&s.gfree_lock);
-        while free.size < 32 && s.gfree.size > 0 {
-            free.push(s.gfree.pop());
+        // Preferably those whose stacks have memory.
+        for from in [&mut s.gfree, &mut s.gfree_clean] {
+            while free.size < 32 && from.size > 0 {
+                free.push(from.pop());
+            }
         }
         unlock(&s.gfree_lock);
     }
     free.pop()
 }
-/// During a collection: gives back the stacks of dead goroutines, if there are many.
+/// After a collection: gives back stacks of dead goroutines, if there are many. Not all at once, as
+/// each takes a system call.
 pub unsafe fn free_stacks() {
     const KEEP: i32 = 1000;
-    let free = &sched().gfree;
-    let (mut gp, mut n) = (free.head, free.size - KEEP);
-    static mut CLEAN: i32 = 0;
-    // Those at the end of the list are clean already, unless they have been used since.
-    while n > 0 && !gp.is_null() && n > CLEAN.min(free.size) {
+    const MAX: i32 = 4096;
+    let s = sched();
+    let mut list = GList::new();
+    lock(&s.gfree_lock);
+    while s.gfree.size > KEEP && list.size < MAX {
+        list.push(s.gfree.pop());
+    }
+    s.gfree_busy = list.size;
+    unlock(&s.gfree_lock);
+    let mut gp = list.head;
+    while !gp.is_null() {
         stack::free(gp);
         gp = (*gp).schedlink;
-        n -= 1;
     }
-    CLEAN = (free.size - KEEP).max(0);
+    lock(&s.gfree_lock);
+    while list.size > 0 {
+        s.gfree_clean.push(list.pop());
+    }
+    s.gfree_busy = 0;
+    unlock(&s.gfree_lock);
 }
 
 /// Goroutines of the program, or all of them.
 pub unsafe fn gcount(system: bool) -> i32 {
-    let mut n = allglen() as i32 - sched().gfree.size;
+    let s = sched();
+    let mut n = allglen() as i32 - s.gfree.size - s.gfree_clean.size - s.gfree_busy;
     if !system {
         n -= sched().ngsys.load(SeqCst);
     }

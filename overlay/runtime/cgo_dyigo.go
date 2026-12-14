@@ -11,6 +11,9 @@ import (
 
 var ncgocall atomic.Int64
 
+// extraMInUse is the number of threads created by C that are bound to an M; kept by crates/rt.
+var extraMInUse atomic.Uint32
+
 // cgocall calls the C function fn, and returns what it returns.
 //
 //go:linkname cgocall

@@ -427,6 +427,8 @@ impl Emit {
                 _ => {}
             }
         }
+        // The frames of the callees have slots that are never set, in which earlier calls left pointers.
+        self.emit("call preserve_allcc void @rt_clear_stack()");
         let regs = ["ebx", "r12d", "r13d", "r14d", "r15d"].map(|r| format!("xorl %{r}, %{r}")).join("; ");
         self.emit(&format!("call void asm sideeffect \"{regs}\", \"~{{rbx}},~{{r12}},~{{r13}},~{{r14}},~{{r15}},~{{dirflag}},~{{fpsr}},~{{flags}}\"()"));
     }

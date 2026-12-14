@@ -303,7 +303,11 @@ pub struct Schedt {
     pub needspinning: AtomicU32,
     pub runq: GQueue,
     pub gfree_lock: Mutex,
+    /// Goroutines that have ended, and those of them whose stack has no memory.
     pub gfree: GList,
+    pub gfree_clean: GList,
+    /// The number of those on the way from one to the other.
+    pub gfree_busy: i32,
     /// Ms whose thread has ended or is about to.
     pub freem: *mut M,
     pub gcwaiting: AtomicBool,

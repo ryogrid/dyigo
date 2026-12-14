@@ -21,7 +21,8 @@ pub fn enabled() -> bool {
 }
 /// Called before the initialisation of packages.
 #[no_mangle]
-pub unsafe extern "C" fn rt_cgo_init() {
+pub unsafe extern "C" fn rt_cgo_init(extra_m_in_use: *const AtomicU32) {
+    EXTRA_IN_USE = extra_m_in_use;
     crate::signal::init_cgo();
     libc::pthread_key_create(addr_of_mut!(KEY), Some(thread_exit));
     READY.store(1, Release);
@@ -119,6 +120,8 @@ pub unsafe extern "C" fn callbackg(f: CFunc, frame: *mut libc::c_void, foreign: 
 /// Ms that are not in use, with their goroutines, linked by `schedlink`.
 static mut EXTRA: *mut M = null_mut();
 static EXTRA_LOCK: Mutex = Mutex::new();
+/// extraMInUse of overlay/runtime.
+static mut EXTRA_IN_USE: *const AtomicU32 = std::ptr::null();
 /// Its value is the M that is bound to a thread.
 static mut KEY: libc::pthread_key_t = 0;
 
@@ -147,6 +150,7 @@ unsafe fn needm() {
     proc::minit(mp);
     proc::casgstatus((*mp).curg, Gdeadextra, Gsyscall);
     proc::sched().ngsys.fetch_sub(1, SeqCst);
+    (*EXTRA_IN_USE).fetch_add(1, SeqCst);
 }
 /// Keeps the M for the next callback, until the thread ends. Oracle: cgoBindM.
 unsafe fn bindm() {
@@ -159,6 +163,7 @@ unsafe extern "C" fn thread_exit(mp: *mut libc::c_void) {
     let mp: *mut M = mp.cast();
     proc::casgstatus((*mp).curg, Gsyscall, Gdeadextra);
     proc::sched().ngsys.fetch_add(1, SeqCst);
+    (*EXTRA_IN_USE).fetch_sub(1, SeqCst);
     let mut mask = std::mem::zeroed();
     let mut all = std::mem::zeroed();
     libc::sigfillset(&mut all);

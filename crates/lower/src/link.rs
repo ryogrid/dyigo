@@ -48,7 +48,8 @@ pub(crate) struct Links {
     pub c_frames: HashSet<Pos>,
     /// Positions of functions with `//go:nosplit` in the runtime.
     pub nosplit: HashSet<Pos>,
-    /// Positions of functions with `//go:noinline`.
+    /// The same for `//go:noinline`. Elsewhere that would only have more results go through memory,
+    /// where the collector takes them for live.
     pub noinline: HashSet<Pos>,
 }
 
@@ -57,7 +58,7 @@ impl Lower<'_> {
         for p in packages {
             let scope = self.c.package(p.id).scope;
             let path = self.c.package(p.id).path.clone();
-            let nosplit = path == "runtime" || path == "syscall" || path.starts_with("internal/runtime/");
+            let runtime = path == "runtime" || path == "syscall" || path.starts_with("internal/runtime/");
             for f in &p.files {
                 for d in &f.pragmas {
                     match (d.text.split_whitespace().collect::<Vec<_>>()[..].as_ref(), d.owner) {
@@ -66,8 +67,8 @@ impl Lower<'_> {
                         (["go:cgo_export_static", "main"], _) => {}
                         (["go:cgo_export_static", name, ..], _) => self.links.exported.push(name.to_string()),
                         (["go:uintptrescapes" | "go:uintptrkeepalive"], Some(f)) => drop(self.links.keep_alive.insert(f)),
-                        (["go:nosplit"], Some(f)) if nosplit => drop(self.links.nosplit.insert(f)),
-                        (["go:noinline"], Some(f)) => drop(self.links.noinline.insert(f)),
+                        (["go:nosplit"], Some(f)) if runtime => drop(self.links.nosplit.insert(f)),
+                        (["go:noinline"], Some(f)) if runtime => drop(self.links.noinline.insert(f)),
                         (["go:cgo_unsafe_args"], Some(f)) => drop(self.links.c_frames.insert(f)),
                         _ => {}
                     }

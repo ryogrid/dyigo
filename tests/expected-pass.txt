@@ -1340,6 +1340,7 @@ fixedbugs/issue4663.go
 fixedbugs/issue46653.go
 fixedbugs/issue4667.go
 fixedbugs/issue46720.go
+fixedbugs/issue46725.go
 fixedbugs/issue46749.go
 fixedbugs/issue46903.go
 fixedbugs/issue46907.go
@@ -1513,6 +1514,7 @@ fixedbugs/issue57309.go
 fixedbugs/issue5753.go
 fixedbugs/issue5755.go
 fixedbugs/issue57778.go
+fixedbugs/issue57823.go
 fixedbugs/issue57846.go
 fixedbugs/issue5793.go
 fixedbugs/issue57955.go

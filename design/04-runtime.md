@@ -139,8 +139,8 @@ conservatively except for objects allocated as pointer-free.
 - Conservative scanning sees variables that are dead. Programs that call `runtime.GC`
   often depend on the contrary, so functions from which it is reached by static calls
   keep their variables in memory and clear the dead ones before the call
-  (`crates/emit/src/liveness.rs`). `runtime.GC` also lets goroutines run that have been made ready,
-  for at most one time slice. Temporaries that LLVM spills can still keep objects alive.
+  (`crates/emit/src/liveness.rs`). `runtime.GC` also waits until other goroutines that run or
+  could run have blocked, ended or computed for 100 us, but not for more than 50 ms. Temporaries that LLVM spills can still keep objects alive.
 
 ### Roots
 

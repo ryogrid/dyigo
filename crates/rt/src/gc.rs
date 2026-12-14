@@ -404,7 +404,6 @@ impl Heap {
         self.pause_total += (end - start) as u64;
         self.collections += 1;
         LAST_END = end;
-        proc::free_stacks();
     }
 
     unsafe fn sweep(&mut self) {
@@ -515,6 +514,7 @@ unsafe fn gc_start(due: unsafe fn() -> bool) {
         if !fing.is_null() {
             proc::ready(fing, true);
         }
+        proc::free_stacks();
     }
     (hooks.semrelease)(addr_of_mut!(GCSEMA));
     (*gp).collecting = false;
@@ -553,6 +553,16 @@ std::arch::global_asm!(
     "lea rdi, [rsp - 16384]", "mov ecx, 2048", "xor eax, eax", "rep stosq",
     "call {gc}", "pop rbp", "ret",
     gc = sym gc,
+);
+
+// Before calls that reach runtime.GC, see Emit::clear_dead. Preserves all registers.
+std::arch::global_asm!(
+    ".globl rt_clear_stack", ".type rt_clear_stack,@function",
+    "rt_clear_stack:",
+    "push rax", "push rcx", "push rdi",
+    "lea rdi, [rsp - 4096]", "mov ecx, 512", "xor eax, eax", "rep stosq",
+    "pop rdi", "pop rcx", "pop rax",
+    "mov qword ptr [rsp - 8], 0", "mov qword ptr [rsp - 16], 0", "mov qword ptr [rsp - 24], 0", "ret",
 );
 
 /// The address of all zero-size objects.
@@ -612,15 +622,7 @@ pub unsafe extern "C" fn rt_alloc(size: u64, noscan: bool) -> *mut u8 {
 }
 
 unsafe extern "C" fn gc() {
-    // Programs expect runtime.GC to find what goroutines no longer use, even those that have only
-    // just been woken, since the oracle knows which variables are live. Here stacks are scanned
-    // conservatively, and a goroutine that was made ready keeps the frames it blocked in until it
-    // runs. So let them.
-    // But not for long if there is always work.
-    let start = crate::os::rt_nanotime();
-    while proc::any_runnable() && crate::os::rt_nanotime() - start < 100_000 {
-        proc::rt_gosched();
-    }
+    proc::settle();
     gc_start(|| true);
 }
 #[no_mangle]

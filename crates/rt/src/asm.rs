@@ -103,7 +103,12 @@ std::arch::global_asm!(
 
     ".globl rt_gogo", ".type rt_gogo,@function",
     "rt_gogo:",
-    "SETG rdi", "mov rsp, [rdi + {sp}]", "RESTORE", "ret",
+    "SETG rdi", "mov rsp, [rdi + {sp}]", "RESTORE",
+    // Pointers that another goroutine has left in these registers would be taken for those of this one
+    // if it is preempted, see rt_poll.
+    "pxor xmm0, xmm0", "pxor xmm1, xmm1", "pxor xmm2, xmm2", "pxor xmm3, xmm3", "pxor xmm4, xmm4", "pxor xmm5, xmm5", "pxor xmm6, xmm6", "pxor xmm7, xmm7",
+    "pxor xmm8, xmm8", "pxor xmm9, xmm9", "pxor xmm10, xmm10", "pxor xmm11, xmm11", "pxor xmm12, xmm12", "pxor xmm13, xmm13", "pxor xmm14, xmm14", "pxor xmm15, xmm15",
+    "xor eax, eax", "xor ecx, ecx", "xor edx, edx", "xor esi, esi", "xor r9d, r9d", "xor r10d, r10d", "xor r11d, r11d", "ret",
 
     ".globl rt_mcall_fn", ".type rt_mcall_fn,@function",
     "rt_mcall_fn:",

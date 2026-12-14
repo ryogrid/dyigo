@@ -8,8 +8,8 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2416 | 8 | 10 | 300 |
-| of these `run` (1053) | 1024 | 8 | 1 | 20 |
+| `test/**` all recipes (2734) | 2417 | 7 | 10 | 300 |
+| of these `run` (1053) | 1025 | 7 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
@@ -32,8 +32,9 @@ are not counted; `tests/expected-std.txt` lists those that pass.
 | `fmt`, `flag`, `log/...`, `expvar`, `testing/...` | 14 | 329 | 9 |
 | `encoding/...`, `hash/...`, `compress/...`, `archive/...`, `image/...`, `mime/...`, `database/sql` | 30 | 651 | 4 |
 | `go/...` | 16 | 375 | 0 |
-| `internal/...` without `coverage` and `fuzz` | 37 | 257 | 1 |
-| Total | 147 | 4298 | 48 |
+| `internal/...` without `coverage` and `fuzz` | 37 | 258 | 1 |
+| `runtime`, the test files listed in `overlay/MANIFEST` | 1 | 151 | 21 |
+| Total | 148 | 4450 | 69 |
 
 `text/template`, `encoding/{json,gob,xml,binary}`, `reflect` and `internal/reflectlite` are not in
 the table. Causes of the failures:
@@ -42,6 +43,8 @@ the table. Causes of the failures:
 - `unique.TestHandle` and `TestNestedHandle`: temporaries on the stack keep objects alive, since
   stacks are scanned conservatively.
 - `os/signal.TestSignalTrace`: there is no execution tracer.
+- `runtime`: 11 need profiles or the tracer, 5 the rest of the cgo contract (M7), one escape analysis, and
+  `TestCgoCallbackX15`, `TestFakeTime`, `TestRuntimePanic` and `TestBadTraceback` are about gc's own means.
 
 The three tests of heap dumps in `runtime/debug` are skipped in the overlay.
 

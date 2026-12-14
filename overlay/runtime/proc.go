@@ -51,7 +51,7 @@ func rtMain(c int32, v **byte, start func()) {
 		mainInitDoneChan = make(chan bool)
 		// For threads created by locked goroutines.
 		rt_start_template_thread()
-		rt_cgo_init()
+		rt_cgo_init(&extraMInUse)
 	}
 	defer func() {
 		if !initDone {

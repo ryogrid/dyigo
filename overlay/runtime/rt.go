@@ -255,7 +255,7 @@ func rt_signals_block(how int)
 func rt_cgocall(fn, arg unsafe.Pointer) int32
 
 //go:linkname rt_cgo_init rt_cgo_init
-func rt_cgo_init()
+func rt_cgo_init(extraMInUse *atomic.Uint32)
 
 //go:linkname rt_setenv rt_setenv
 func rt_setenv(k, v unsafe.Pointer)
