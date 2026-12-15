@@ -304,6 +304,12 @@ cycles about 1 % (gc 875 thousand instructions, before 721, now 709). What gives
 explanation: returned 32 %, stored through a pointer 20 %, in the library 16 %, growth of slices and maps 10 %. Following the stores alone saved
 0.4 %: most end in objects that live longer anyway.
 
+**Checks of indices in loops** (design/03, "Loops without checks of indices"). How much there is at most, in instructions of goopg:
+without any checks of indices and slices, and without polls in loops, TPC-H needs 4.5 % fewer (polls 1.5), `pgbench -S` 5 %. goopg works on one row at a
+time, with few long simple loops. The second version of small loops leaves TPC-H as it was (same instructions, cycles 0.69 against 0.70 of gc) and
+`pgbench -S` too (same instructions, cycles about 1 % more, with other work on the machine). Sums over slices are 7 times as fast.
+Not done: loops whose bounds are fields of pointers, and polls once per many rounds instead of each round.
+
 **Not measured:**
 
 - Profiles together with M6: left out at the user's request

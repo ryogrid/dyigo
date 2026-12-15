@@ -3,7 +3,10 @@
 //! methods become static where the dynamic type is known.
 //! Oracle: cmd/compile/internal/inline/inl.go and devirtualize/devirtualize.go.
 
+mod bounds;
 mod devirt;
+
+pub use bounds::split_loops;
 
 use dyigo_tir::*;
 use dyigo_tir::hash::{HashMap, HashSet};

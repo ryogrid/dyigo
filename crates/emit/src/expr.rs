@@ -467,7 +467,7 @@ impl Emit {
                 let it = i.ty;
                 let i = self.expr(i);
                 let i = self.extend(&i, it);
-                let c = self.val(&format!("icmp uge i64 {i}, {n}"));
+                let c = if e.mem == Storage::Stack { "false".into() } else { self.val(&format!("icmp uge i64 {i}, {n}")) };
                 self.check(&c, &format!("@rt_panic_index(ptr nest null, i64 {i}, i64 {n}, i8 zeroext {})", signed as u8));
                 let ll = self.llty(e.ty);
                 let inbounds = if p.starts_with('@') { "" } else { "inbounds " };

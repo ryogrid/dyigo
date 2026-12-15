@@ -199,7 +199,8 @@ pub struct Expr {
     pub ty: Ty,
     /// Where a panic happens; 0 for that of the expression or statement around it.
     pub pos: u32,
-    /// For expressions that allocate: Closure, Concat, Convert, ToIface, New, SliceLit.
+    /// For expressions that allocate: Closure, Concat, Convert, ToIface, New, SliceLit. Index with `Stack` is known to be
+    /// in range.
     pub mem: Storage,
     pub kind: ExprKind,
 }

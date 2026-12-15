@@ -1,0 +1,532 @@
+exit 0
+0 0 up 0 0
+0 0 upTo 1 0
+0 0 step 0 0
+0 0 behind 0 0
+0 1 up 1 1
+0 1 upTo 3 0
+0 1 step 2 1
+0 1 behind panic: runtime error: index out of range [-2] 0
+0 7 up 28 28
+0 7 upTo 36 0
+0 7 step 6 3
+0 7 behind panic: runtime error: index out of range [-2] 0
+0 8 up 36 36
+0 8 upTo 45 0
+0 8 step 6 3
+0 8 behind panic: runtime error: index out of range [-2] 0
+0 9 up 45 45
+0 9 upTo 55 0
+0 9 step 6 3
+0 9 behind panic: runtime error: index out of range [-2] 0
+0 10 up 55 55
+0 10 upTo panic: runtime error: index out of range [10] with length 10 0
+0 10 step panic: runtime error: index out of range [11] with length 10 3
+0 10 behind panic: runtime error: index out of range [-2] 0
+0 11 up panic: runtime error: index out of range [10] with length 10 55
+0 11 upTo panic: runtime error: index out of range [10] with length 10 0
+0 11 step panic: runtime error: index out of range [11] with length 10 3
+0 11 behind panic: runtime error: index out of range [-2] 0
+0 12 up panic: runtime error: index out of range [10] with length 10 55
+0 12 upTo panic: runtime error: index out of range [10] with length 10 0
+0 12 step panic: runtime error: index out of range [11] with length 10 3
+0 12 behind panic: runtime error: index out of range [-2] 0
+0 -1 up 0 0
+0 -1 upTo 0 0
+0 -1 step 0 0
+0 -1 behind 0 0
+0 9223372036854775807 up panic: runtime error: index out of range [10] with length 10 55
+0 9223372036854775807 upTo panic: runtime error: index out of range [10] with length 10 0
+0 9223372036854775807 step panic: runtime error: index out of range [11] with length 10 3
+0 9223372036854775807 behind panic: runtime error: index out of range [-2] 0
+0 -9223372036854775808 up 0 0
+0 -9223372036854775808 upTo 0 0
+0 -9223372036854775808 step 0 0
+0 -9223372036854775808 behind 0 0
+0 -9223372036854775807 up 0 0
+0 -9223372036854775807 upTo 0 0
+0 -9223372036854775807 step 0 0
+0 -9223372036854775807 behind 0 0
+1 0 up 0 0
+1 0 upTo 0 0
+1 0 step 0 0
+1 0 behind 0 0
+1 1 up 0 0
+1 1 upTo 2 0
+1 1 step 0 0
+1 1 behind 0 0
+1 7 up 27 27
+1 7 upTo 35 0
+1 7 step 4 2
+1 7 behind panic: runtime error: index out of range [-1] 0
+1 8 up 35 35
+1 8 upTo 44 0
+1 8 step 6 3
+1 8 behind panic: runtime error: index out of range [-1] 0
+1 9 up 44 44
+1 9 upTo 54 0
+1 9 step 6 3
+1 9 behind panic: runtime error: index out of range [-1] 0
+1 10 up 54 54
+1 10 upTo panic: runtime error: index out of range [10] with length 10 0
+1 10 step 6 3
+1 10 behind panic: runtime error: index out of range [-1] 0
+1 11 up panic: runtime error: index out of range [10] with length 10 54
+1 11 upTo panic: runtime error: index out of range [10] with length 10 0
+1 11 step panic: runtime error: index out of range [12] with length 10 3
+1 11 behind panic: runtime error: index out of range [-1] 0
+1 12 up panic: runtime error: index out of range [10] with length 10 54
+1 12 upTo panic: runtime error: index out of range [10] with length 10 0
+1 12 step panic: runtime error: index out of range [12] with length 10 3
+1 12 behind panic: runtime error: index out of range [-1] 0
+1 -1 up 0 0
+1 -1 upTo 0 0
+1 -1 step 0 0
+1 -1 behind 0 0
+1 9223372036854775807 up panic: runtime error: index out of range [10] with length 10 54
+1 9223372036854775807 upTo panic: runtime error: index out of range [10] with length 10 0
+1 9223372036854775807 step panic: runtime error: index out of range [12] with length 10 3
+1 9223372036854775807 behind panic: runtime error: index out of range [-1] 0
+1 -9223372036854775808 up 0 0
+1 -9223372036854775808 upTo 0 0
+1 -9223372036854775808 step 0 0
+1 -9223372036854775808 behind 0 0
+1 -9223372036854775807 up 0 0
+1 -9223372036854775807 upTo 0 0
+1 -9223372036854775807 step 0 0
+1 -9223372036854775807 behind 0 0
+2 0 up 0 0
+2 0 upTo 0 0
+2 0 step 0 0
+2 0 behind 0 0
+2 1 up 0 0
+2 1 upTo 0 0
+2 1 step 0 0
+2 1 behind 0 0
+2 7 up 25 25
+2 7 upTo 33 0
+2 7 step 4 2
+2 7 behind 100 5
+2 8 up 33 33
+2 8 upTo 42 0
+2 8 step 4 2
+2 8 behind 154 6
+2 9 up 42 42
+2 9 upTo 52 0
+2 9 step panic: runtime error: index out of range [10] with length 10 2
+2 9 behind 224 7
+2 10 up 52 52
+2 10 upTo panic: runtime error: index out of range [10] with length 10 0
+2 10 step panic: runtime error: index out of range [10] with length 10 2
+2 10 behind panic: runtime error: index out of range [10] with length 10 7
+2 11 up panic: runtime error: index out of range [10] with length 10 52
+2 11 upTo panic: runtime error: index out of range [10] with length 10 0
+2 11 step panic: runtime error: index out of range [10] with length 10 2
+2 11 behind panic: runtime error: index out of range [10] with length 10 7
+2 12 up panic: runtime error: index out of range [10] with length 10 52
+2 12 upTo panic: runtime error: index out of range [10] with length 10 0
+2 12 step panic: runtime error: index out of range [10] with length 10 2
+2 12 behind panic: runtime error: index out of range [10] with length 10 7
+2 -1 up 0 0
+2 -1 upTo 0 0
+2 -1 step 0 0
+2 -1 behind 0 0
+2 9223372036854775807 up panic: runtime error: index out of range [10] with length 10 52
+2 9223372036854775807 upTo panic: runtime error: index out of range [10] with length 10 0
+2 9223372036854775807 step panic: runtime error: index out of range [10] with length 10 2
+2 9223372036854775807 behind panic: runtime error: index out of range [10] with length 10 7
+2 -9223372036854775808 up 0 0
+2 -9223372036854775808 upTo 0 0
+2 -9223372036854775808 step 0 0
+2 -9223372036854775808 behind 0 0
+2 -9223372036854775807 up 0 0
+2 -9223372036854775807 upTo 0 0
+2 -9223372036854775807 step 0 0
+2 -9223372036854775807 behind 0 0
+3 0 up 0 0
+3 0 upTo 0 0
+3 0 step 0 0
+3 0 behind 0 0
+3 1 up 0 0
+3 1 upTo 0 0
+3 1 step 0 0
+3 1 behind 0 0
+3 7 up 22 22
+3 7 upTo 30 0
+3 7 step 4 2
+3 7 behind 96 4
+3 8 up 30 30
+3 8 upTo 39 0
+3 8 step 4 2
+3 8 behind 150 5
+3 9 up 39 39
+3 9 upTo 49 0
+3 9 step 4 2
+3 9 behind 220 6
+3 10 up 49 49
+3 10 upTo panic: runtime error: index out of range [10] with length 10 0
+3 10 step panic: runtime error: index out of range [11] with length 10 2
+3 10 behind panic: runtime error: index out of range [10] with length 10 6
+3 11 up panic: runtime error: index out of range [10] with length 10 49
+3 11 upTo panic: runtime error: index out of range [10] with length 10 0
+3 11 step panic: runtime error: index out of range [11] with length 10 2
+3 11 behind panic: runtime error: index out of range [10] with length 10 6
+3 12 up panic: runtime error: index out of range [10] with length 10 49
+3 12 upTo panic: runtime error: index out of range [10] with length 10 0
+3 12 step panic: runtime error: index out of range [11] with length 10 2
+3 12 behind panic: runtime error: index out of range [10] with length 10 6
+3 -1 up 0 0
+3 -1 upTo 0 0
+3 -1 step 0 0
+3 -1 behind 0 0
+3 9223372036854775807 up panic: runtime error: index out of range [10] with length 10 49
+3 9223372036854775807 upTo panic: runtime error: index out of range [10] with length 10 0
+3 9223372036854775807 step panic: runtime error: index out of range [11] with length 10 2
+3 9223372036854775807 behind panic: runtime error: index out of range [10] with length 10 6
+3 -9223372036854775808 up 0 0
+3 -9223372036854775808 upTo 0 0
+3 -9223372036854775808 step 0 0
+3 -9223372036854775808 behind 0 0
+3 -9223372036854775807 up 0 0
+3 -9223372036854775807 upTo 0 0
+3 -9223372036854775807 step 0 0
+3 -9223372036854775807 behind 0 0
+9 0 up 0 0
+9 0 upTo 0 0
+9 0 step 0 0
+9 0 behind 0 0
+9 1 up 0 0
+9 1 upTo 0 0
+9 1 step 0 0
+9 1 behind 0 0
+9 7 up 0 0
+9 7 upTo 0 0
+9 7 step 0 0
+9 7 behind 0 0
+9 8 up 0 0
+9 8 upTo 0 0
+9 8 step 0 0
+9 8 behind 0 0
+9 9 up 0 0
+9 9 upTo 10 0
+9 9 step 0 0
+9 9 behind 0 0
+9 10 up 10 10
+9 10 upTo panic: runtime error: index out of range [10] with length 10 0
+9 10 step panic: runtime error: index out of range [11] with length 10 0
+9 10 behind panic: runtime error: index out of range [10] with length 10 0
+9 11 up panic: runtime error: index out of range [10] with length 10 10
+9 11 upTo panic: runtime error: index out of range [10] with length 10 0
+9 11 step panic: runtime error: index out of range [11] with length 10 0
+9 11 behind panic: runtime error: index out of range [10] with length 10 0
+9 12 up panic: runtime error: index out of range [10] with length 10 10
+9 12 upTo panic: runtime error: index out of range [10] with length 10 0
+9 12 step panic: runtime error: index out of range [11] with length 10 0
+9 12 behind panic: runtime error: index out of range [10] with length 10 0
+9 -1 up 0 0
+9 -1 upTo 0 0
+9 -1 step 0 0
+9 -1 behind 0 0
+9 9223372036854775807 up panic: runtime error: index out of range [10] with length 10 10
+9 9223372036854775807 upTo panic: runtime error: index out of range [10] with length 10 0
+9 9223372036854775807 step panic: runtime error: index out of range [11] with length 10 0
+9 9223372036854775807 behind panic: runtime error: index out of range [10] with length 10 0
+9 -9223372036854775808 up 0 0
+9 -9223372036854775808 upTo 0 0
+9 -9223372036854775808 step 0 0
+9 -9223372036854775808 behind 0 0
+9 -9223372036854775807 up 0 0
+9 -9223372036854775807 upTo 0 0
+9 -9223372036854775807 step 0 0
+9 -9223372036854775807 behind 0 0
+10 0 up 0 0
+10 0 upTo 0 0
+10 0 step 0 0
+10 0 behind 0 0
+10 1 up 0 0
+10 1 upTo 0 0
+10 1 step 0 0
+10 1 behind 0 0
+10 7 up 0 0
+10 7 upTo 0 0
+10 7 step 0 0
+10 7 behind 0 0
+10 8 up 0 0
+10 8 upTo 0 0
+10 8 step 0 0
+10 8 behind 0 0
+10 9 up 0 0
+10 9 upTo 0 0
+10 9 step 0 0
+10 9 behind 0 0
+10 10 up 0 0
+10 10 upTo panic: runtime error: index out of range [10] with length 10 0
+10 10 step 0 0
+10 10 behind 0 0
+10 11 up panic: runtime error: index out of range [10] with length 10 0
+10 11 upTo panic: runtime error: index out of range [10] with length 10 0
+10 11 step panic: runtime error: index out of range [12] with length 10 0
+10 11 behind panic: runtime error: index out of range [11] with length 10 0
+10 12 up panic: runtime error: index out of range [10] with length 10 0
+10 12 upTo panic: runtime error: index out of range [10] with length 10 0
+10 12 step panic: runtime error: index out of range [12] with length 10 0
+10 12 behind panic: runtime error: index out of range [11] with length 10 0
+10 -1 up 0 0
+10 -1 upTo 0 0
+10 -1 step 0 0
+10 -1 behind 0 0
+10 9223372036854775807 up panic: runtime error: index out of range [10] with length 10 0
+10 9223372036854775807 upTo panic: runtime error: index out of range [10] with length 10 0
+10 9223372036854775807 step panic: runtime error: index out of range [12] with length 10 0
+10 9223372036854775807 behind panic: runtime error: index out of range [11] with length 10 0
+10 -9223372036854775808 up 0 0
+10 -9223372036854775808 upTo 0 0
+10 -9223372036854775808 step 0 0
+10 -9223372036854775808 behind 0 0
+10 -9223372036854775807 up 0 0
+10 -9223372036854775807 upTo 0 0
+10 -9223372036854775807 step 0 0
+10 -9223372036854775807 behind 0 0
+11 0 up 0 0
+11 0 upTo 0 0
+11 0 step 0 0
+11 0 behind 0 0
+11 1 up 0 0
+11 1 upTo 0 0
+11 1 step 0 0
+11 1 behind 0 0
+11 7 up 0 0
+11 7 upTo 0 0
+11 7 step 0 0
+11 7 behind 0 0
+11 8 up 0 0
+11 8 upTo 0 0
+11 8 step 0 0
+11 8 behind 0 0
+11 9 up 0 0
+11 9 upTo 0 0
+11 9 step 0 0
+11 9 behind 0 0
+11 10 up 0 0
+11 10 upTo 0 0
+11 10 step 0 0
+11 10 behind 0 0
+11 11 up 0 0
+11 11 upTo panic: runtime error: index out of range [11] with length 10 0
+11 11 step 0 0
+11 11 behind 0 0
+11 12 up panic: runtime error: index out of range [11] with length 10 0
+11 12 upTo panic: runtime error: index out of range [11] with length 10 0
+11 12 step panic: runtime error: index out of range [13] with length 10 0
+11 12 behind panic: runtime error: index out of range [12] with length 10 0
+11 -1 up 0 0
+11 -1 upTo 0 0
+11 -1 step 0 0
+11 -1 behind 0 0
+11 9223372036854775807 up panic: runtime error: index out of range [11] with length 10 0
+11 9223372036854775807 upTo panic: runtime error: index out of range [11] with length 10 0
+11 9223372036854775807 step panic: runtime error: index out of range [13] with length 10 0
+11 9223372036854775807 behind panic: runtime error: index out of range [12] with length 10 0
+11 -9223372036854775808 up 0 0
+11 -9223372036854775808 upTo 0 0
+11 -9223372036854775808 step 0 0
+11 -9223372036854775808 behind 0 0
+11 -9223372036854775807 up 0 0
+11 -9223372036854775807 upTo 0 0
+11 -9223372036854775807 step 0 0
+11 -9223372036854775807 behind 0 0
+-1 0 up panic: runtime error: index out of range [-1] 0
+-1 0 upTo panic: runtime error: index out of range [-1] 0
+-1 0 step panic: runtime error: index out of range [-1] 0
+-1 0 behind panic: runtime error: index out of range [-3] 0
+-1 1 up panic: runtime error: index out of range [-1] 0
+-1 1 upTo panic: runtime error: index out of range [-1] 0
+-1 1 step panic: runtime error: index out of range [-1] 0
+-1 1 behind panic: runtime error: index out of range [-3] 0
+-1 7 up panic: runtime error: index out of range [-1] 0
+-1 7 upTo panic: runtime error: index out of range [-1] 0
+-1 7 step panic: runtime error: index out of range [-1] 0
+-1 7 behind panic: runtime error: index out of range [-3] 0
+-1 8 up panic: runtime error: index out of range [-1] 0
+-1 8 upTo panic: runtime error: index out of range [-1] 0
+-1 8 step panic: runtime error: index out of range [-1] 0
+-1 8 behind panic: runtime error: index out of range [-3] 0
+-1 9 up panic: runtime error: index out of range [-1] 0
+-1 9 upTo panic: runtime error: index out of range [-1] 0
+-1 9 step panic: runtime error: index out of range [-1] 0
+-1 9 behind panic: runtime error: index out of range [-3] 0
+-1 10 up panic: runtime error: index out of range [-1] 0
+-1 10 upTo panic: runtime error: index out of range [-1] 0
+-1 10 step panic: runtime error: index out of range [-1] 0
+-1 10 behind panic: runtime error: index out of range [-3] 0
+-1 11 up panic: runtime error: index out of range [-1] 0
+-1 11 upTo panic: runtime error: index out of range [-1] 0
+-1 11 step panic: runtime error: index out of range [-1] 0
+-1 11 behind panic: runtime error: index out of range [-3] 0
+-1 12 up panic: runtime error: index out of range [-1] 0
+-1 12 upTo panic: runtime error: index out of range [-1] 0
+-1 12 step panic: runtime error: index out of range [-1] 0
+-1 12 behind panic: runtime error: index out of range [-3] 0
+-1 -1 up 0 0
+-1 -1 upTo panic: runtime error: index out of range [-1] 0
+-1 -1 step 0 0
+-1 -1 behind 0 0
+-1 9223372036854775807 up panic: runtime error: index out of range [-1] 0
+-1 9223372036854775807 upTo panic: runtime error: index out of range [-1] 0
+-1 9223372036854775807 step panic: runtime error: index out of range [-1] 0
+-1 9223372036854775807 behind panic: runtime error: index out of range [-3] 0
+-1 -9223372036854775808 up 0 0
+-1 -9223372036854775808 upTo 0 0
+-1 -9223372036854775808 step 0 0
+-1 -9223372036854775808 behind 0 0
+-1 -9223372036854775807 up 0 0
+-1 -9223372036854775807 upTo 0 0
+-1 -9223372036854775807 step 0 0
+-1 -9223372036854775807 behind 0 0
+-2 0 up panic: runtime error: index out of range [-2] 0
+-2 0 upTo panic: runtime error: index out of range [-2] 0
+-2 0 step panic: runtime error: index out of range [-2] 0
+-2 0 behind panic: runtime error: index out of range [-4] 0
+-2 1 up panic: runtime error: index out of range [-2] 0
+-2 1 upTo panic: runtime error: index out of range [-2] 0
+-2 1 step panic: runtime error: index out of range [-2] 0
+-2 1 behind panic: runtime error: index out of range [-4] 0
+-2 7 up panic: runtime error: index out of range [-2] 0
+-2 7 upTo panic: runtime error: index out of range [-2] 0
+-2 7 step panic: runtime error: index out of range [-2] 0
+-2 7 behind panic: runtime error: index out of range [-4] 0
+-2 8 up panic: runtime error: index out of range [-2] 0
+-2 8 upTo panic: runtime error: index out of range [-2] 0
+-2 8 step panic: runtime error: index out of range [-2] 0
+-2 8 behind panic: runtime error: index out of range [-4] 0
+-2 9 up panic: runtime error: index out of range [-2] 0
+-2 9 upTo panic: runtime error: index out of range [-2] 0
+-2 9 step panic: runtime error: index out of range [-2] 0
+-2 9 behind panic: runtime error: index out of range [-4] 0
+-2 10 up panic: runtime error: index out of range [-2] 0
+-2 10 upTo panic: runtime error: index out of range [-2] 0
+-2 10 step panic: runtime error: index out of range [-2] 0
+-2 10 behind panic: runtime error: index out of range [-4] 0
+-2 11 up panic: runtime error: index out of range [-2] 0
+-2 11 upTo panic: runtime error: index out of range [-2] 0
+-2 11 step panic: runtime error: index out of range [-2] 0
+-2 11 behind panic: runtime error: index out of range [-4] 0
+-2 12 up panic: runtime error: index out of range [-2] 0
+-2 12 upTo panic: runtime error: index out of range [-2] 0
+-2 12 step panic: runtime error: index out of range [-2] 0
+-2 12 behind panic: runtime error: index out of range [-4] 0
+-2 -1 up panic: runtime error: index out of range [-2] 0
+-2 -1 upTo panic: runtime error: index out of range [-2] 0
+-2 -1 step panic: runtime error: index out of range [-2] 0
+-2 -1 behind panic: runtime error: index out of range [-4] 0
+-2 9223372036854775807 up panic: runtime error: index out of range [-2] 0
+-2 9223372036854775807 upTo panic: runtime error: index out of range [-2] 0
+-2 9223372036854775807 step panic: runtime error: index out of range [-2] 0
+-2 9223372036854775807 behind panic: runtime error: index out of range [-4] 0
+-2 -9223372036854775808 up 0 0
+-2 -9223372036854775808 upTo 0 0
+-2 -9223372036854775808 step 0 0
+-2 -9223372036854775808 behind 0 0
+-2 -9223372036854775807 up 0 0
+-2 -9223372036854775807 upTo 0 0
+-2 -9223372036854775807 step 0 0
+-2 -9223372036854775807 behind 0 0
+-9223372036854775808 -9223372036854775808 up 0 0
+-9223372036854775808 -9223372036854775808 upTo panic: runtime error: index out of range [-9223372036854775808] 0
+-9223372036854775808 -9223372036854775808 step 0 0
+-9223372036854775808 -9223372036854775808 behind 0 0
+0 nil 0 0
+0 changes 0 0
+0 jumps 0 0
+0 limit 0 0
+0 leaves -1 0
+0 leaves -1 0
+0 text 0 0
+0 array 0 0
+0 swap 0 0
+0 aliased 0 0
+0 small 0 0
+0 matrix 0 0
+0 two panic: runtime error: index out of range [0] with length 0 0
+5 nil panic: runtime error: index out of range [0] with length 0 0
+5 changes 15 0
+5 jumps 1 0
+5 limit 6 0
+5 leaves -1 26
+5 leaves panic: runtime error: index out of range [4] with length 4 10
+5 text 2 0
+5 array 0 0
+5 swap 15 0
+5 aliased panic: runtime error: index out of range [4] with length 2 0
+5 small 15 0
+5 matrix panic: runtime error: index out of range [4] with length 4 0
+5 two panic: runtime error: index out of range [5] with length 5 5
+7 nil panic: runtime error: index out of range [0] with length 0 0
+7 changes panic: runtime error: index out of range [6] with length 5 0
+7 jumps 1 0
+7 limit 10 0
+7 leaves -1 26
+7 leaves panic: runtime error: index out of range [4] with length 4 10
+7 text 2 0
+7 array 0 0
+7 swap 28 0
+7 aliased panic: runtime error: index out of range [4] with length 2 0
+7 small 28 0
+7 matrix panic: runtime error: index out of range [4] with length 4 0
+7 two panic: runtime error: index out of range [7] with length 7 7
+8 nil panic: runtime error: index out of range [0] with length 0 0
+8 changes panic: runtime error: index out of range [6] with length 5 0
+8 jumps 1 0
+8 limit 10 0
+8 leaves -1 26
+8 leaves panic: runtime error: index out of range [4] with length 4 10
+8 text 2 0
+8 array 3 0
+8 swap panic: runtime error: index out of range [7] with length 6 0
+8 aliased panic: runtime error: index out of range [4] with length 2 0
+8 small 36 0
+8 matrix panic: runtime error: index out of range [4] with length 4 0
+8 two panic: runtime error: index out of range [8] with length 8 8
+9 nil panic: runtime error: index out of range [0] with length 0 0
+9 changes panic: runtime error: index out of range [6] with length 5 0
+9 jumps 1 0
+9 limit 15 0
+9 leaves -1 26
+9 leaves panic: runtime error: index out of range [4] with length 4 10
+9 text 2 0
+9 array panic: runtime error: index out of range [8] with length 8 0
+9 swap panic: runtime error: index out of range [7] with length 6 0
+9 aliased panic: runtime error: index out of range [4] with length 2 0
+9 small 45 0
+9 matrix panic: runtime error: index out of range [4] with length 4 0
+9 two panic: runtime error: index out of range [9] with length 9 9
+10 nil panic: runtime error: index out of range [0] with length 0 0
+10 changes panic: runtime error: index out of range [6] with length 5 0
+10 jumps 1 0
+10 limit 15 0
+10 leaves -1 26
+10 leaves panic: runtime error: index out of range [4] with length 4 10
+10 text 3 0
+10 array panic: runtime error: index out of range [8] with length 8 0
+10 swap panic: runtime error: index out of range [7] with length 6 0
+10 aliased panic: runtime error: index out of range [4] with length 2 0
+10 small 55 0
+10 matrix panic: runtime error: index out of range [4] with length 4 0
+10 two 385 10
+11 nil panic: runtime error: index out of range [0] with length 0 0
+11 changes panic: runtime error: index out of range [6] with length 5 0
+11 jumps 1 0
+11 limit 21 0
+11 leaves -1 26
+11 leaves panic: runtime error: index out of range [4] with length 4 10
+11 text panic: runtime error: index out of range [10] with length 10 0
+11 array panic: runtime error: index out of range [8] with length 8 0
+11 swap panic: runtime error: index out of range [7] with length 6 0
+11 aliased panic: runtime error: index out of range [4] with length 2 0
+11 small panic: runtime error: index out of range [10] with length 10 0
+11 matrix panic: runtime error: index out of range [4] with length 4 0
+matrix 20 0
+matrix panic: runtime error: index out of range [5] with length 4 0
+shrinks 15 0
+own panic: runtime error: index out of range [10] with length 10 0
+5 6 7 8 9 [1 2 3 5 9]

@@ -187,6 +187,15 @@ group. Only slices made with a size that is not constant have 128 bytes instead 
 differences: dyigo knows more where generic code is monomorphic and where the overlay replaces
 assembly or the runtime; it ignores the contents of maps, which are always on the heap.
 
+### Loops without checks of indices
+
+`crates/inline/src/bounds.rs`, after the escape analysis: an innermost loop without calls and allocations, with a counter
+of type `int` that only grows by a constant, gets a second version for the case that a test in front of it shows all its
+indices `s[i]`, `s[i+k]` and `s[i-k]` in range. There the checks are left out (`Expr::mem` of the index is `Stack`), so
+LLVM can use vectors also for sums: such a loop over 1000 `int64` takes 47 ns instead of 330 (gc 220). LLVM's own pass for this,
+`irce`, run on all loops in front of the optimiser, made goopg 1 % slower and its compilation 26 % longer.
+`tests/diff/bounds.go` compares results and panics at the edges with gc.
+
 ### Literals
 
 Literals made of constants are read-only data from which the variable is copied. A slice literal that nothing

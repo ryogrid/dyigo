@@ -489,6 +489,9 @@ fn front_end(o: &Options) -> (dyigo_emit::Modules, Vec<cgo::Build>) {
                 quit(0)
             }
             dyigo_escape::analyze(&mut p, None);
+            if o.opt != dyigo_llvm::OptLevel::None {
+                dyigo_inline::split_loops(&mut p);
+            }
             time("escape");
             let modules = dyigo_emit::emit(p, source, o.level, profile);
             pool::release();
