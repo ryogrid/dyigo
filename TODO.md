@@ -368,6 +368,26 @@ invariant data of strings, which would be wrong (design/03).
 - [ ] Versions of loops without checks of bounds
 - [ ] R4: plain loads and stores that race (`Emit::load`, `Emit::store`)
 
+## O2 Optimisations at the level of Go
+
+Ten techniques of sections 1 to 11 of [design/go-appricable-optimization-methods.md](design/go-appricable-optimization-methods.md)
+that dyigo does not have, that LLVM cannot do since they depend on what Go means, and whose cost fits their expected use. In this order;
+each gets a design in [design/o2/](design/o2/) that an agent reviews before it is built.
+
+1. [ ] **Defers without checkpoints** (4, open-coded defers, panic and recover reachability). A function with `defer` now takes a checkpoint
+   (`rt_checkpoint`, `returns_twice`), which keeps LLVM from optimising it well; goopg unlocks most mutexes in defers.
+2. [ ] **What calls of the runtime do to memory** (11, attribute inference; 6, redundant pure calls). Map lookups, itab lookups and the like
+   read memory only, so that LLVM may merge two lookups and move them out of loops.
+3. [ ] **Read-only globals** (11). Package variables with static data that nothing writes after initialisation become constants.
+4. [ ] **Type switches by binary search** (3, type switch simplification). The cases are compared one by one now; gc searches the hashes.
+5. [ ] **Calls of interface methods with few targets** (3, speculative and whole-program devirtualisation). Up to four possible types:
+   compare the type and call directly, which LLVM can then inline. goopg has 1870 such calls with two to four targets.
+6. [ ] **Switches over constant strings** (8, switch simplification): by length, then by binary search, instead of one comparison per case.
+7. [ ] **No zeroing of memory that is overwritten at once** (7, redundant zero initialisation): `make` followed by `copy`, and the like.
+8. [ ] **Idioms of clearing** (1, idiom recognition): `for k := range m { delete(m, k) }` and loops that store zeros into slices with pointers.
+9. [ ] **Polls in loops once per many rounds** (9, strip mining). Polls cost up to 1.5 % of the instructions of TPC-H on goopg.
+10. [ ] **Recursive functions inlined once into themselves** (11, limited inlining of recursive functions), for walks over trees.
+
 ## M5 Scheduler port
 
 Many goroutines on few threads, switched in user space (see [design/04](design/04-runtime.md)).
