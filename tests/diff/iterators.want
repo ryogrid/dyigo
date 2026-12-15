@@ -1,0 +1,4 @@
+exit 0
+28 58 30 1140 [3 2 1] runtime error: integer divide by zero <nil>
+[a b c] [1 2 3]
+8600

@@ -13,7 +13,7 @@ mod visit;
 
 use num_bigint::BigInt;
 pub use types::{Basic, Field, Kind, MethodDecl, Named, Sig, Ty, Types};
-pub use scc::{callees, components};
+pub use scc::{callees, components, components_for_inlining};
 pub use visit::{walk, walk_mut};
 
 pub type VarId = u32;

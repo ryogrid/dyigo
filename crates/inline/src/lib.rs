@@ -58,7 +58,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
     let keeps = funcs.iter().map(|f| in_runtime(&f.package) && has_loop(&f.body)).collect();
     let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], keeps, calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
     let mut all = vec![];
-    let order = components(&funcs);
+    let order = components_for_inlining(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
     for c in order {
         // For a function and its closures together, since LLVM may put them together.

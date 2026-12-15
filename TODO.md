@@ -423,8 +423,9 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
    Dropped after review (design/o3/05-static-inlined-init.md): read on error paths only; one L1 load per row at most.
 6. [ ] **Closures called through a variable inlined** by dyigo's inliner (03 #1–3), before the escape analysis.
    Postponed after 8 to 10 (design/o3/06-closure-inlining.md, reviewed): the calls are already direct for LLVM; nothing hot in goopg.
-7. [ ] **Range-over-func iterators without allocations** (03, main finding): devirtualisation of func values after inlining.
-   Postponed with 6: goopg has 7 such loops, none hot.
+7. [x] **Range-over-func iterators without allocations** (03, main finding): devirtualisation of func values after inlining.
+   Done (design/o3/07-range-func-iterators.md): the inliner's components leave out comparisons of code pointers; `slices.Values`
+   loops allocate nothing and fold. goopg: the same instructions, build time the same.
 8. [x] **Facts about lengths for LLVM** (02 #1–4): `nuw`/`nsw`, `inbounds`, `!range` on lengths.
    Done (design/o3/08-length-facts.md): `!range` on loads of lengths, flags on slicing and appends. goopg: the same instructions.
 9. [x] **Constant composite literals converted to interfaces** point at read-only data (01 #25).

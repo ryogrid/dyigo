@@ -5,14 +5,23 @@ use crate::*;
 
 /// Calls `out` for the functions that `f` calls or refers to.
 pub fn callees(f: &Func, out: &mut dyn FnMut(FuncId)) {
-    fn expr(e: &Expr, out: &mut dyn FnMut(FuncId)) {
+    callees_with(f, true, out)
+}
+/// Without `code_ptrs`, the functions only compared with the code of a func value (by devirtualisation) are no edges.
+fn callees_with(f: &Func, code_ptrs: bool, out: &mut dyn FnMut(FuncId)) {
+    fn expr(e: &Expr, code_ptrs: bool, out: &mut dyn FnMut(FuncId)) {
         if let ExprKind::Func(f) | ExprKind::Closure(f) = e.kind {
             out(f);
         }
-        e.children(&mut |x| expr(x, out));
+        if let (false, ExprKind::CodePtr(x)) = (code_ptrs, &e.kind) {
+            if matches!(x.kind, ExprKind::Func(_)) {
+                return;
+            }
+        }
+        e.children(&mut |x| expr(x, code_ptrs, out));
     }
     walk(&f.body, &mut |s| {
-        s.exprs(&mut |e| expr(e, out));
+        s.exprs(&mut |e| expr(e, code_ptrs, out));
         if let Stmt::Call { callee: Callee::Static(f), .. } | Stmt::DeferCallee(Callee::Static(f)) = s {
             out(*f);
         }
@@ -25,11 +34,19 @@ pub fn callees(f: &Func, out: &mut dyn FnMut(FuncId)) {
 /// The strongly connected components of the graph of calls and references. A closure with
 /// captured variables is in the component of the function around it.
 pub fn components(funcs: &[Func]) -> Vec<Vec<FuncId>> {
+    components_with(funcs, true)
+}
+/// For the inliner: without the edges of comparisons of code pointers, which would put an iterator into the component of the function
+/// whose loop body it calls (design/o3/07-range-func-iterators.md). Only the order changes: such calls are never inlined.
+pub fn components_for_inlining(funcs: &[Func]) -> Vec<Vec<FuncId>> {
+    components_with(funcs, false)
+}
+fn components_with(funcs: &[Func], code_ptrs: bool) -> Vec<Vec<FuncId>> {
     let edges: Vec<Vec<FuncId>> = funcs
         .iter()
         .map(|f| {
             let mut out = vec![];
-            callees(f, &mut |g| out.push(g));
+            callees_with(f, code_ptrs, &mut |g| out.push(g));
             out.sort();
             out.dedup();
             out
