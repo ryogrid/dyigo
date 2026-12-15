@@ -94,6 +94,9 @@ struct FuncState {
     ranges: lifetime::Ranges,
     /// A checkpoint is taken.
     resumable: bool,
+    /// The assignment of an append to its own slice, and once the append has stored the header, the same as done (design/o3/02).
+    in_place: Option<*const Stmt>,
+    stored: Option<*const Stmt>,
     /// A `make` and the `copy` that follows it, emitted as one call: the statements, the source, and how many were copied.
     fused: Option<(*const Stmt, *const Stmt, Expr, String)>,
     /// Calls of the runtime can have attributes for what they do to memory (design/o2/02-runtime-calls.md).

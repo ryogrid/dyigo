@@ -25,6 +25,7 @@ impl Emit {
                 continue;
             }
             self.make_copy(&v[i..]);
+            self.append_in_place(&v[i..]);
             if let Some(n) = self.type_switch(&v[i..]).or_else(|| self.string_switch(&v[i..])) {
                 for s in &v[i..i + n] {
                     for v in self.f.ranges.end.remove(&(s as *const Stmt)).unwrap_or_default() {
@@ -223,6 +224,20 @@ impl Emit {
             return String::new();
         }
         self.val(&call)
+    }
+
+    /// `P = append(P, ...)` with `P` in memory (design/o3/02-append-in-place.md): notes the assignment, which the append then does.
+    fn append_in_place(&mut self, list: &[Stmt]) {
+        let Some(Stmt::Append { dst, slice, .. }) = list.first() else { return };
+        if self.f.dead.is_some() || !slice.is_place() || matches!(slice.kind, ExprKind::Var(_)) && !self.p.vars[match slice.kind { ExprKind::Var(v) => v, _ => unreachable!() } as usize].heap {
+            return;
+        }
+        let next = list[1..].iter().find(|s| !matches!(s, Stmt::At(_)));
+        if let Some(a @ Stmt::Assign(Some(p), Expr { kind: ExprKind::Var(v), .. })) = next {
+            if v == dst && same_place(p, slice) && self.word_of_field(p).is_none() && !self.is_volatile(p) {
+                self.f.in_place = Some(a as *const Stmt);
+            }
+        }
     }
 
     /// `m := make([]T, n); copy(m, s)` (design/o2/07-make-copy.md): notes the pair, which `stmt` then emits as one call of
@@ -440,6 +455,9 @@ impl Emit {
             }
             Stmt::Assign(None, e) => {
                 self.expr(e);
+            }
+            Stmt::Assign(..) if self.f.stored.is_some_and(|x| std::ptr::eq(x, s)) => {
+                self.f.stored = None; // done by the append
             }
             Stmt::Assign(Some(p), e) => {
                 let v = self.expr(e);
@@ -861,7 +879,19 @@ impl Emit {
 
     fn append(&mut self, dst: VarId, slice: &Expr, elems: &[Expr], spread: Option<&Expr>, mem: Storage) {
         let t = slice.ty;
-        let s = self.expr(slice);
+        // In place: the header is stored into the slice's own memory, before the elements (design/o3/02-append-in-place.md).
+        let mut place = None;
+        if let Some(a) = self.f.in_place.take() {
+            let addr = self.addr(slice);
+            if !self.on_stack(&addr) {
+                place = Some(addr);
+                self.f.stored = Some(a);
+            }
+        }
+        let s = match &place {
+            Some(a) => self.load(t, a),
+            None => self.expr(slice),
+        };
         let el = self.p.types.elem(t);
         let size = self.p.types.size_align(el).0;
         let late = self.f.dead.is_some(); // see liveness.rs: nothing may be left in spill slots
@@ -890,7 +920,7 @@ impl Emit {
             ExprKind::Var(v) => self.f.appended.insert(v),
             _ => true,
         };
-        if matches!(mem, Storage::Stack | Storage::Caller(_)) && size > 0 && room >= elems.len() as u64 && spread.is_none() && first {
+        if matches!(mem, Storage::Stack | Storage::Caller(_)) && size > 0 && room >= elems.len() as u64 && spread.is_none() && first && place.is_none() {
             let used = self.alloca_ll("i8", 1);
             self.f.allocas.push_str(&format!("  store i8 0, ptr {used}\n"));
             let (stack, heap) = (self.new_label("stack"), self.new_label("heap"));
@@ -912,7 +942,17 @@ impl Emit {
         let (p, c) = (self.extract(SLICE, &new, 0), self.extract(SLICE, &new, 2));
         self.emit(&format!("store ptr {p}, ptr {ptr_slot}"));
         self.emit(&format!("store i64 {c}, ptr {cap_slot}"));
+        if let Some(a) = &place {
+            // Only a new array needs the pointer and the capacity, and the pointer its barrier.
+            self.store(Basic::UnsafePointer.ty(), &p, a);
+            let at = self.offset(a, 16);
+            self.emit(&format!("store i64 {c}, ptr {at}, align 8"));
+        }
         self.label(&ok);
+        if let Some(a) = &place {
+            let at = self.offset(a, 8);
+            self.emit(&format!("store i64 {need}, ptr {at}, align 8"));
+        }
         let p = self.val(&format!("load ptr, ptr {ptr_slot}"));
         let off = self.val(&format!("mul i64 {len}, {size}"));
         let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
@@ -1008,21 +1048,9 @@ impl Emit {
     /// the same, so there is no barrier; the collector relies on this where it must not have one. Oracle: "We're
     /// assigning a slicing operation back to its source" in ssagen/ssa.go.
     fn store_resliced(&mut self, p: &Expr, e: &Expr, v: &str, a: &str) -> bool {
-        fn same(x: &Expr, y: &Expr) -> bool {
-            x.ty == y.ty
-                && match (&x.kind, &y.kind) {
-                    (ExprKind::Var(a), ExprKind::Var(b)) => a == b,
-                    (ExprKind::Global(a), ExprKind::Global(b)) => a == b,
-                    (ExprKind::Int(a), ExprKind::Int(b)) => a == b,
-                    (ExprKind::Field(a, i), ExprKind::Field(b, j)) => i == j && same(a, b),
-                    (ExprKind::Deref(a), ExprKind::Deref(b)) => same(a, b),
-                    (ExprKind::Index(a, i), ExprKind::Index(b, j)) => same(a, b) && same(i, j),
-                    _ => false,
-                }
-        }
         let ExprKind::Slice(x, [low, _, max]) = &e.kind else { return false };
         let from_start = low.as_ref().is_none_or(|l| matches!(&l.kind, ExprKind::Zero) || matches!(&l.kind, ExprKind::Int(n) if *n == 0.into()));
-        if !from_start || self.on_stack(a) || !same(p, x) {
+        if !from_start || self.on_stack(a) || !same_place(p, x) {
             return false;
         }
         let fields: &[u64] = if max.is_some() { &[1, 2] } else { &[1] };
@@ -1105,4 +1133,18 @@ impl Emit {
             _ => self.emit(&format!("call void @rt_print_ptr(ptr {})", null(v))),
         }
     }
+}
+
+/// Do two places denote the same memory, with no side effects in between? For assignments of slicing and appends to their source.
+fn same_place(x: &Expr, y: &Expr) -> bool {
+    x.ty == y.ty
+        && match (&x.kind, &y.kind) {
+            (ExprKind::Var(a), ExprKind::Var(b)) => a == b,
+            (ExprKind::Global(a), ExprKind::Global(b)) => a == b,
+            (ExprKind::Int(a), ExprKind::Int(b)) => a == b,
+            (ExprKind::Field(a, i), ExprKind::Field(b, j)) => i == j && same_place(a, b),
+            (ExprKind::Deref(a), ExprKind::Deref(b)) => same_place(a, b),
+            (ExprKind::Index(a, i), ExprKind::Index(b, j)) => same_place(a, b) && same_place(i, j),
+            _ => false,
+        }
 }

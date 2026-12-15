@@ -412,8 +412,10 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
 
 1. [x] **`m[k] = append(m[k], v)` with one lookup** (survey 01 #4): one `mapassign` instead of `mapaccess1` and `mapassign`. 48 sites in goopg.
    Done (design/o3/01-map-append.md), in the lowering as gc; `pgbench -S` and TPC-H: the same instructions.
-2. [ ] **`x.f = append(x.f, v)` stores only the length** unless the slice grew (01 #37), without the barrier test then.
-3. [ ] **Objects just allocated are known to be zero** past their allocation (02 #17–18): no store and no barrier for `t.p = nil` after `new`.
+2. [x] **`x.f = append(x.f, v)` stores only the length** unless the slice grew (01 #37), without the barrier test then.
+   Done (design/o3/02-append-in-place.md): the length only, the header before the elements as gc; goopg: the same instructions.
+3. [-] **Objects just allocated are known to be zero** past their allocation (02 #17–18): no store and no barrier for `t.p = nil` after `new`.
+   Dropped after review (design/o3/03-fresh-objects.md): the fast path stays the same; about nil to gain.
 4. [ ] **Caches of many entries for assertions to interfaces and type switches with interface cases** (01 #28–29), probed inline as gc does.
 5. [ ] **Static data through inlined calls** (01 #56b, 03 #33): `var ErrX = errors.New("x")` as static data, then constant (design/o2/03).
 6. [ ] **Closures called through a variable inlined** by dyigo's inliner (03 #1–3), before the escape analysis.

@@ -57,6 +57,12 @@ variable, a map of slices; under `DYIGO_GCSTRESS=1` with pointers in the element
 append(x.f[:1], v)`, a local slice. IR checks: no barrier test on the path without growth, `rt_gcwb2` on the path with. The test suites;
 instructions of goopg.
 
+## A difference from gc
+
+In the overlapping case with `y` nil, gc gives `len(a[0].s) == 0`: it stores the header first, and the element overwrites it with `y`.
+The specification stores the result of `append`, length 1. dyigo does that for slices in the frame (the case of the test, where `a` does not
+escape), and gc's result for slices in memory, where it now stores the header first as gc does. Both are consistent slices.
+
 ## Review
 
 An agent reviewed the first version. Taken in: the path of the first array on the stack does not reach `growslice` and would have left
