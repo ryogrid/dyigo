@@ -394,7 +394,7 @@ impl Emit {
     }
 
     /// FNV-1a over the name that identifies the type.
-    fn type_hash(&self, t: Ty) -> i32 {
+    pub(crate) fn type_hash(&self, t: Ty) -> i32 {
         let id = self.p.types.link_name(t);
         id.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193)) as i32
     }

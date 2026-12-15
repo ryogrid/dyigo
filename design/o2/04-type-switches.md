@@ -39,7 +39,7 @@ In the emitter (`Emit::stmts`): a run of at least 5 consecutive statements `If(T
 
 ```
 if x has no dynamic type: go on after the run      ; nil matches no concrete type
-h = the hash of the dynamic type                    ; i32 at offset 16 of the type, or of the itab for non-empty interfaces
+h = the hash of the dynamic type                    ; i32 at offset 16 of the type (not of the itab: see below)
 k = (h >> s) & (2^b - 1)                            ; s and b chosen at compile time so that k differs for all hashes, if possible
 switch k, label %after [ k(T) -> %bucket ... ]      ; a jump table; without such s and b: switch on h
 bucket: w = type of x; if w == rtype(T1) goto L1; if w == rtype(T2) goto L2; ...; go on after the run
@@ -58,6 +58,10 @@ this keeps the order where it matters. Interface types and `nil` end a run, as w
 The hash is the one in the descriptors and itabs that dyigo emits (`emit_rtype`, `itab`), computed by the same `type_hash`. Descriptors
 made at run time by reflect have hashes of their own scheme, but they are never `==` to a descriptor of the program, so a hit on the hash
 is always followed by a comparison of pointers that fails, as now.
+
+**Not the itab.** The review proposed to read the hash from the itab of a non-empty interface, as gc does, which saves a load. But
+itabs that the runtime makes (`getitab`) have hash 0: gc makes all itabs that type switches need statically, dyigo does not. The first
+build did it and failed `go/ast`; the hash comes from the type.
 
 **Lifetimes.** `Emit::stmts` starts and ends lifetimes of variables at statements (`ranges`). None can start at a test (they start at
 statements that set the variable), and the tests read only `x`, an interface, which has no range (only big variables have). The run

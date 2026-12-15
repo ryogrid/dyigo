@@ -383,9 +383,10 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
    Done (design/o2/02-runtime-calls.md): no measurable change in goopg (`pgbench -S` 675 against 675 thousand instructions, TPC-H the same).
 3. [x] **Read-only globals** (11). Package variables with static data that nothing writes after initialisation become constants.
    Done (design/o2/03-read-only-globals.md): 1156 of 11188 globals of goopg, used in 5218 places; no measurable change of its instructions.
-4. [ ] **Type switches by binary search** (3, type switch simplification). The cases are compared one by one now; gc searches the hashes.
-5. [ ] **Calls of interface methods with few targets** (3, speculative and whole-program devirtualisation). Up to four possible types:
-   compare the type and call directly, which LLVM can then inline. goopg has 1870 such calls with two to four targets.
+4. [x] **Type switches by binary search** (3, type switch simplification). The cases are compared one by one now; gc searches the hashes.
+   Done (design/o2/04-type-switches.md): a jump table on bits of the hash. goopg: the same instructions; cycles to be measured on a quiet machine.
+5. [ ] ~~Calls of interface methods with few targets~~: already there (`crates/inline/src/devirt.rs`, up to three targets), which the
+   choice of the ten missed. To be replaced by another technique.
 6. [ ] **Switches over constant strings** (8, switch simplification): by length, then by binary search, instead of one comparison per case.
 7. [ ] **No zeroing of memory that is overwritten at once** (7, redundant zero initialisation): `make` followed by `copy`, and the like.
 8. [ ] **Idioms of clearing** (1, idiom recognition): `for k := range m { delete(m, k) }` and loops that store zeros into slices with pointers.

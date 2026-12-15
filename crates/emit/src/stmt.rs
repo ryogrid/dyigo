@@ -18,7 +18,21 @@ fn null_for(ll: &str, v: &str) -> String {
 
 impl Emit {
     pub(crate) fn stmts(&mut self, v: &[Stmt]) {
-        for s in v {
+        let mut skip = 0;
+        for (i, s) in v.iter().enumerate() {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            if let Some(n) = self.type_switch(&v[i..]) {
+                for s in &v[i..i + n] {
+                    for v in self.f.ranges.end.remove(&(s as *const Stmt)).unwrap_or_default() {
+                        self.lifetime("end", v);
+                    }
+                }
+                skip = n - 1;
+                continue;
+            }
             for v in self.f.ranges.begin.remove(&(s as *const Stmt)).unwrap_or_default() {
                 self.lifetime("start", v);
             }
@@ -208,6 +222,79 @@ impl Emit {
             return String::new();
         }
         self.val(&call)
+    }
+
+    /// A run of tests of a type switch for concrete types, searched by the hash of the type (design/o2/04-type-switches.md).
+    /// Returns the number of statements done.
+    fn type_switch(&mut self, list: &[Stmt]) -> Option<usize> {
+        const MIN: usize = 5;
+        let test = |s: &Stmt| match s {
+            Stmt::If(Expr { kind: ExprKind::TypeIs(x, t), .. }, then, els) if els.is_empty() => match (&x.kind, &then[..]) {
+                (ExprKind::Var(v), [Stmt::Goto(l)]) if !self.p.types.is_interface(*t) => Some((*v, x.ty, *t, *l)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (x, it, ..) = test(list.first()?)?;
+        let run: Vec<_> = list.iter().map_while(|s| test(s).filter(|c| c.0 == x)).collect();
+        if run.len() < MIN {
+            return None;
+        }
+        let collide = std::env::var_os("DYIGO_SAME_HASH").is_some(); // for tests: all in one bucket
+        let hash = |e: &Self, t: Ty| if collide { 0 } else { e.type_hash(t) as u32 };
+        // Buckets by hash, each in the order of the source, without types that came before.
+        let mut buckets: Vec<(u32, Vec<(Ty, LabelId)>)> = vec![];
+        let mut seen = HashSet::default();
+        for (_, _, t, l) in &run {
+            if !seen.insert(*t) {
+                continue;
+            }
+            let h = hash(self, *t);
+            match buckets.iter_mut().find(|b| b.0 == h) {
+                Some(b) => b.1.push((*t, *l)),
+                None => buckets.push((h, vec![(*t, *l)])),
+            }
+        }
+        let v = self.load_var(x);
+        let word = self.type_word(it, &v);
+        let after = self.new_label("after");
+        let some = self.new_label("typed");
+        let nil = self.val(&format!("icmp eq ptr {word}, null"));
+        self.cond_br(&nil, &after, &some);
+        self.label(&some);
+        // The hash of the type. That of itabs made at run time is 0, unlike gc, which makes all that type switches need.
+        let a = self.offset(&word, 16);
+        let h = if collide { "0".to_string() } else { self.val(&format!("load i32, ptr {a}, !invariant.load !{{}}")) };
+        // A few bits of the hash that tell the cases apart make a jump table (tryJumpTable in gc's walk/switch.go).
+        let n = buckets.len();
+        let bits = (usize::BITS - (n - 1).leading_zeros()).max(1);
+        let narrow = (bits..=bits + 2).find_map(|b| (0..=32 - b).find(|s| {
+            let keys: HashSet<u32> = buckets.iter().map(|x| (x.0 >> s) & ((1 << b) - 1)).collect();
+            keys.len() == n
+        }).map(|s| (s, b)));
+        let (key, of): (String, Box<dyn Fn(u32) -> u32>) = match narrow {
+            Some((s, b)) => {
+                let k = self.val(&format!("lshr i32 {h}, {s}"));
+                (self.val(&format!("and i32 {k}, {}", (1u32 << b) - 1)), Box::new(move |x: u32| (x >> s) & ((1 << b) - 1)))
+            }
+            None => (h, Box::new(|x| x)),
+        };
+        let labels: Vec<_> = buckets.iter().map(|_| self.new_label("bucket")).collect();
+        let cases: Vec<_> = buckets.iter().zip(&labels).map(|(b, l)| format!("i32 {}, label %{l}", of(b.0) as i32)).collect();
+        self.term(&format!("switch i32 {key}, label %{after} [{}]", cases.join(" ")));
+        for ((_, types), l) in buckets.iter().zip(&labels) {
+            self.label(l);
+            for (t, target) in types {
+                let rt = self.rtype(*t);
+                let c = self.val(&format!("icmp eq ptr {word}, {rt}"));
+                let next = self.new_label("next");
+                self.cond_br(&c, &format!("L{target}.go"), &next);
+                self.label(&next);
+            }
+            self.br(&after);
+        }
+        self.label(&after);
+        Some(run.len())
     }
 
     fn stmt(&mut self, s: &Stmt) {

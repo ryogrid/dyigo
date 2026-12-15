@@ -1,0 +1,51 @@
+exit 0
+A
+*B 3
+B or C {4}
+B or C [1]
+D
+E
+F
+G 2
+H
+int 1
+int 2
+int 3
+uint 4
+uint 5
+float
+float
+string s
+bytes
+error e
+S
+stringer 
+stringer 
+io
+nil
+other true
+other (1+2i)
+other []
+other map[]
+other {1}
+other [0 0 0]
+default [4]uint8
+stringer 
+default struct { X int }
+A
+*B
+S2
+T5
+nil
+0 2 0 0 0 5
+P or string P or string Q Q bool
+local1 none local2 none int
+int 1
+string s
+float
+A
+A
+*B
+S2
+T5
+stringer  int 3
