@@ -470,6 +470,7 @@ impl Emit {
             }
             // A callee that cannot recover does not look at the handshake (design/o2/01-defers.md).
             Stmt::DeferCallee(Callee::Static(g) | Callee::Known(g, _)) if !self.defers.may_recover[*g as usize] => {}
+            Stmt::DeferCallee(_) if self.defers.quiet.contains(&self.f.id) => {}
             Stmt::DeferCallee(c) => {
                 let (code, ..) = self.callee(c);
                 self.emit(&format!("call void @rt_defer_callee(ptr {code})"));

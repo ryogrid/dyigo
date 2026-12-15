@@ -1,0 +1,8 @@
+exit 0
+close a
+1 1
+cleanup
+second
+2 2
+close b
+recovered panics

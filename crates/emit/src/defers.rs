@@ -12,6 +12,8 @@ pub(crate) struct Defers {
     pub open: HashSet<FuncId>,
     /// For each function: whether it can recover when the panic sequence calls it.
     pub may_recover: Vec<bool>,
+    /// Deferred thunks whose callee cannot recover: they need not name it (`DeferCallee`).
+    pub quiet: HashSet<FuncId>,
 }
 
 /// The most defers that are called directly.
@@ -29,6 +31,26 @@ pub(crate) fn analyse(p: &Program, funcs: &[Func]) -> Defers {
         may[f as usize] = Some(m);
         m
     }
+    // What func values and interface methods can reach (design/o2/05-recover-reachability.md).
+    let compiled = |sym: &str| funcs.iter().any(|f| f.symbol == sym && !f.unused);
+    let mut methods: HashSet<(String, Ty)> = HashSet::default();
+    let mut any_method = false;
+    let mut by_reflection = compiled("reflect.Value.Method") || compiled("reflect.Value.MethodByName");
+    for list in p.methods.values() {
+        for m in list {
+            by_reflection |= m.direct.is_some();
+            for f in [m.func, m.direct].into_iter().flatten() {
+                if recovers(funcs, f, &mut may) {
+                    methods.insert((m.name.clone(), m.sig));
+                    any_method = true;
+                }
+            }
+        }
+    }
+    let values = recovering_values(p, funcs, &mut |f| recovers(funcs, f, &mut may));
+    // The stubs of reflect.MakeFunc call the implementation, a func([]reflect.Value) []reflect.Value, and forward the handshake to it.
+    let make_func = compiled("reflect.MakeFunc") && values.iter().any(|t| p.types.name(*t) == "func([]reflect.Value) []reflect.Value");
+    let any_value = by_reflection && any_method || make_func;
     let mut d = Defers::default();
     // Defers by the function that owns their frame: whether one can recover, and whether all can be called directly.
     let mut owners: dyigo_syntax::hash::HashMap<FuncId, (bool, bool, usize)> = Default::default();
@@ -44,11 +66,20 @@ pub(crate) fn analyse(p: &Program, funcs: &[Func]) -> Defers {
                         if let Stmt::DeferCallee(c) = s {
                             r |= match c {
                                 Callee::Static(g) | Callee::Known(g, _) => recovers(funcs, *g, &mut may),
-                                Callee::Method(x, m) => p.targets.get(&(p.types.under(x.ty), *m)).is_none_or(|l| l.iter().any(|g| recovers(funcs, *g, &mut may))),
-                                Callee::Value(_) => true,
+                                Callee::Method(x, m) => match p.targets.get(&(p.types.under(x.ty), *m)) {
+                                    Some(l) => l.iter().any(|g| recovers(funcs, *g, &mut may)),
+                                    None => {
+                                        let Kind::Interface(list) = p.types.ukind(x.ty) else { unreachable!() };
+                                        methods.contains(&list[*m])
+                                    }
+                                },
+                                Callee::Value(e) => any_value || values.contains(&p.types.under(e.ty)),
                             };
                         }
                     });
+                    if !r {
+                        d.quiet.insert(*t);
+                    }
                     (r, true)
                 }
                 _ => (true, false),
@@ -68,4 +99,42 @@ pub(crate) fn analyse(p: &Program, funcs: &[Func]) -> Defers {
     }
     d.may_recover = (0..funcs.len()).map(|f| recovers(funcs, f as FuncId, &mut may)).collect();
     d
+}
+
+/// The func types whose values may be functions that can recover: of all functions whose value the program takes, other than literals
+/// that are only deferred, started or called where they are written.
+fn recovering_values(p: &Program, funcs: &[Func], recovers: &mut dyn FnMut(FuncId) -> bool) -> HashSet<Ty> {
+    let mut taken: Vec<(Ty, FuncId)> = vec![];
+    fn expr(e: &Expr, skip: *const Expr, out: &mut Vec<(Ty, FuncId)>) {
+        if std::ptr::eq(e, skip) {
+            return e.children(&mut |x| expr(x, std::ptr::null(), out));
+        }
+        if let ExprKind::Func(f) | ExprKind::Closure(f) = e.kind {
+            out.push((e.ty, f));
+        }
+        e.children(&mut |x| expr(x, std::ptr::null(), out));
+    }
+    for f in funcs {
+        walk(&f.body, &mut |s| {
+            let skip: *const Expr = match s {
+                Stmt::Defer { closure, .. } | Stmt::Go(closure) => closure,
+                Stmt::Call { callee: Callee::Value(e) | Callee::Known(_, e), .. } => e,
+                _ => std::ptr::null(),
+            };
+            s.exprs(&mut |e| expr(e, skip, &mut taken));
+        });
+    }
+    fn data(t: Ty, d: &Data, types: &Types, out: &mut Vec<(Ty, FuncId)>) {
+        match (d, types.ukind(t)) {
+            (Data::Func(f), _) => out.push((t, *f)),
+            (Data::Aggregate(v), Kind::Struct(fields)) => v.iter().for_each(|(i, x)| data(fields[*i as usize].ty, x, types, out)),
+            (Data::Aggregate(v), Kind::Array(_, e)) => v.iter().for_each(|(_, x)| data(*e, x, types, out)),
+            (Data::Iface(t, x), _) => data(*t, x, types, out),
+            _ => {}
+        }
+    }
+    for g in &p.globals {
+        data(g.ty, &g.init, &p.types, &mut taken);
+    }
+    taken.into_iter().filter(|(_, f)| recovers(*f)).map(|(t, _)| p.types.under(t)).collect()
 }
