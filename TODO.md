@@ -8,13 +8,14 @@ Split items that take more than a day.
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
 |---|---|---|---|---|
-| `test/**` all recipes (2734) | 2418 | 6 | 10 | 300 |
-| of these `run` (1053) | 1026 | 6 | 1 | 20 |
+| `test/**` all recipes (2734) | 2423 | 1 | 10 | 300 |
+| of these `run` (1053) | 1031 | 1 | 1 | 20 |
 | of these `errorcheck` (668) | 549 | 0 | 0 | 119 |
 | of these `compile` (532) | 520 | 0 | 0 | 12 |
 | `types2` testdata (372) | 371 | 0 | 0 | 1 |
 
-With other work on the machine, `stack.go` can time out.
+With other work on the machine, `stack.go` can time out. Counts of commit f59c9f8; goopg against gc at that commit: TPC-H elapsed
+0.78 (`GOGC=off`) and 0.80 (`GOGC=100`), `pgbench -S` CPU per transaction 287 against 312 us (see README.md).
 
 
 ### Tests of the standard library
