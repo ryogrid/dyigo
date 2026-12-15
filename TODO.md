@@ -385,8 +385,9 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
    Done (design/o2/03-read-only-globals.md): 1156 of 11188 globals of goopg, used in 5218 places; no measurable change of its instructions.
 4. [x] **Type switches by binary search** (3, type switch simplification). The cases are compared one by one now; gc searches the hashes.
    Done (design/o2/04-type-switches.md): a jump table on bits of the hash. goopg: the same instructions; cycles to be measured on a quiet machine.
-5. [ ] ~~Calls of interface methods with few targets~~: already there (`crates/inline/src/devirt.rs`, up to three targets), which the
-   choice of the ten missed. To be replaced by another technique.
+5. [ ] **Deferred interface methods and func values that cannot recover** (4, panic/recover reachability), in place of "calls of interface
+   methods with few targets", which is already there (`crates/inline/src/devirt.rs`, up to three targets) and which the choice missed.
+   `defer rows.Close()` through an interface keeps the checkpoint of item 1, although no method of that name in the program recovers.
 6. [ ] **Switches over constant strings** (8, switch simplification): by length, then by binary search, instead of one comparison per case.
 7. [ ] **No zeroing of memory that is overwritten at once** (7, redundant zero initialisation): `make` followed by `copy`, and the like.
 8. [ ] **Idioms of clearing** (1, idiom recognition): `for k := range m { delete(m, k) }` and loops that store zeros into slices with pointers.
