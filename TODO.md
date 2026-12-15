@@ -356,6 +356,9 @@ invariant data of strings, which would be wrong (design/03).
 
 **Open**, and how to resume:
 
+- [ ] Method values (`f := x.M; defer f()`) and method expressions do not forward the recover handshake, so `recover` in `M` returns nil
+      there, unlike gc (found in the review of design/o2/05-recover-reachability.md)
+
 - [ ] Do the measurements listed above. `tools/tpch/README.md` describes the method. Its scripts were cleaned up from
       those that were used, but have not been run in this form
 - [ ] The inlining limits cost much compile time: find the calls that matter (`MAX_COST` in `crates/inline/src/lib.rs`, `-inline-threshold` in
@@ -388,7 +391,8 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
 5. [ ] **Deferred interface methods and func values that cannot recover** (4, panic/recover reachability), in place of "calls of interface
    methods with few targets", which is already there (`crates/inline/src/devirt.rs`, up to three targets) and which the choice missed.
    `defer rows.Close()` through an interface keeps the checkpoint of item 1, although no method of that name in the program recovers.
-6. [ ] **Switches over constant strings** (8, switch simplification): by length, then by binary search, instead of one comparison per case.
+6. [x] **Switches over constant strings** (8, switch simplification): by length, then by binary search, instead of one comparison per case.
+   Done (design/o2/06-string-switches.md): by length, then by words of up to 8 bytes, which LLVM makes switches of. 358 such switches in goopg.
 7. [ ] **No zeroing of memory that is overwritten at once** (7, redundant zero initialisation): `make` followed by `copy`, and the like.
 8. [ ] **Idioms of clearing** (1, idiom recognition): `for k := range m { delete(m, k) }` and loops that store zeros into slices with pointers.
 9. [ ] **Polls in loops once per many rounds** (9, strip mining). Polls cost up to 1.5 % of the instructions of TPC-H on goopg.

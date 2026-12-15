@@ -24,7 +24,7 @@ impl Emit {
                 skip -= 1;
                 continue;
             }
-            if let Some(n) = self.type_switch(&v[i..]) {
+            if let Some(n) = self.type_switch(&v[i..]).or_else(|| self.string_switch(&v[i..])) {
                 for s in &v[i..i + n] {
                     for v in self.f.ranges.end.remove(&(s as *const Stmt)).unwrap_or_default() {
                         self.lifetime("end", v);
@@ -287,6 +287,84 @@ impl Emit {
             for (t, target) in types {
                 let rt = self.rtype(*t);
                 let c = self.val(&format!("icmp eq ptr {word}, {rt}"));
+                let next = self.new_label("next");
+                self.cond_br(&c, &format!("L{target}.go"), &next);
+                self.label(&next);
+            }
+            self.br(&after);
+        }
+        self.label(&after);
+        Some(run.len())
+    }
+
+    /// A run of tests of a switch for constant strings: by length, then by words (design/o2/06-string-switches.md).
+    /// Returns the number of statements done.
+    fn string_switch(&mut self, list: &[Stmt]) -> Option<usize> {
+        const MIN: usize = 6;
+        let test = |s: &Stmt| match s {
+            Stmt::If(Expr { kind: ExprKind::Compare(CmpOp::Eq, x, c), .. }, then, els) if els.is_empty() => match (&x.kind, &c.kind, &then[..]) {
+                (ExprKind::Var(v), ExprKind::Str(b), [Stmt::Goto(l)]) if self.p.types.is_string(x.ty) => Some((*v, x.ty, b.clone(), *l)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (x, t, ..) = test(list.first()?)?;
+        let run: Vec<_> = list.iter().map_while(|s| test(s).filter(|c| c.0 == x)).collect();
+        if run.len() < MIN {
+            return None;
+        }
+        // By length, each in the order of the source, without cases equal to earlier ones.
+        let mut buckets: Vec<(usize, Vec<(Vec<u8>, LabelId)>)> = vec![];
+        for (_, _, b, l) in &run {
+            match buckets.iter_mut().find(|x| x.0 == b.len()) {
+                Some(x) if x.1.iter().any(|c| c.0 == *b) => {}
+                Some(x) => x.1.push((b.clone(), *l)),
+                None => buckets.push((b.len(), vec![(b.clone(), *l)])),
+            }
+        }
+        let v = self.load_var(x);
+        let (p, n) = self.parts(t, &v);
+        let after = self.new_label("after");
+        let labels: Vec<_> = buckets.iter().map(|_| self.new_label("length")).collect();
+        let cases: Vec<_> = buckets.iter().zip(&labels).map(|(b, l)| format!("i64 {}, label %{l}", b.0)).collect();
+        self.term(&format!("switch i64 {n}, label %{after} [{}]", cases.join(" ")));
+        // Little-endian words of up to 8 bytes.
+        let word = |b: &[u8]| b.iter().rev().fold(0u64, |w, c| w << 8 | *c as u64);
+        for ((len, strings), l) in buckets.iter().zip(&labels) {
+            self.label(l);
+            let len = *len;
+            // What is loaded: up to 8 bytes at 0, and for longer strings the last 8 bytes.
+            let first = len.min(8);
+            let ty = format!("i{}", 8 * first);
+            let a = if len > 0 { Some(self.val(&format!("load {ty}, ptr {p}, align 1"))) } else { None };
+            let b = if len > 8 {
+                let q = self.offset(&p, len as u64 - 8);
+                Some(self.val(&format!("load i64, ptr {q}, align 1")))
+            } else {
+                None
+            };
+            for (s, target) in strings {
+                let mut c = "true".to_string();
+                if let Some(a) = &a {
+                    c = self.val(&format!("icmp eq {ty} {a}, {}", word(&s[..first]) as i64));
+                }
+                if let Some(b) = &b {
+                    let d = self.val(&format!("icmp eq i64 {b}, {}", word(&s[len - 8..]) as i64));
+                    c = self.val(&format!("and i1 {c}, {d}"));
+                }
+                if len > 16 {
+                    // The bytes between the first and the last word.
+                    let (go, next) = (self.new_label("rest"), self.new_label("next"));
+                    self.cond_br(&c, &go, &next);
+                    self.label(&go);
+                    let lit = self.bytes(&s[8..len - 8]);
+                    let q = self.offset(&p, 8);
+                    let r = self.val(&format!("call i32 @memcmp(ptr {q}, ptr {lit}, i64 {})", len - 16));
+                    let e = self.val(&format!("icmp eq i32 {r}, 0"));
+                    self.cond_br(&e, &format!("L{target}.go"), &next);
+                    self.label(&next);
+                    continue;
+                }
                 let next = self.new_label("next");
                 self.cond_br(&c, &format!("L{target}.go"), &next);
                 self.label(&next);
