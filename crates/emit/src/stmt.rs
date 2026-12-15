@@ -661,7 +661,7 @@ impl Emit {
                 if let Kind::Slice(e) = *self.p.types.ukind(x.ty) {
                     let (p, n) = self.parts(x.ty, &v);
                     let size = self.p.types.size_align(e).0;
-                    let bytes = self.val(&format!("mul i64 {n}, {size}"));
+                    let bytes = self.val(&format!("mul nuw i64 {n}, {size}"));
                     self.clear_elements(e, &p, &bytes);
                 } else {
                     let rt = self.rtype(x.ty);
@@ -685,7 +685,7 @@ impl Emit {
                     self.typed_copy(el, &dp, &dn, &sp, &sn)
                 } else {
                     let n = self.val(&format!("call i64 @llvm.smin.i64(i64 {dn}, i64 {sn})"));
-                    let bytes = self.val(&format!("mul i64 {n}, {size}"));
+                    let bytes = self.val(&format!("mul nuw i64 {n}, {size}"));
                     self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {dp}, ptr {sp}, i64 {bytes}, i1 false)"));
                     n
                 };
@@ -908,7 +908,7 @@ impl Emit {
         let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
         self.emit(&format!("store ptr {base}, ptr {ptr_slot}"));
         self.emit(&format!("store i64 {cap}, ptr {cap_slot}"));
-        let need = self.val(&format!("add i64 {len}, {extra}"));
+        let need = self.val(&format!("add nuw i64 {len}, {extra}"));
         let c = self.val(&format!("icmp ugt i64 {need}, {cap}"));
         let (grow, ok) = (self.new_label("grow"), self.new_label("ok"));
         self.cond_br(&c, &grow, &ok);
@@ -954,8 +954,8 @@ impl Emit {
             self.emit(&format!("store i64 {need}, ptr {at}, align 8"));
         }
         let p = self.val(&format!("load ptr, ptr {ptr_slot}"));
-        let off = self.val(&format!("mul i64 {len}, {size}"));
-        let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
+        let off = self.val(&format!("mul nuw i64 {len}, {size}"));
+        let to = self.val(&format!("getelementptr inbounds i8, ptr {p}, i64 {off}"));
         if let Some(src) = src.as_ref().filter(|_| self.p.types.has_pointers(el)) {
             self.typed_copy(el, &to, &extra, src, &extra);
         } else if let Some(src) = src {
@@ -1077,7 +1077,7 @@ impl Emit {
         self.term("unreachable"); // it has panicked
         self.label(&good);
         let (base, len, cap) = (self.extract(SLICE, &s, 0), self.extract(SLICE, &s, 1), self.extract(SLICE, &s, 2));
-        let need = self.val(&format!("add i64 {len}, {n}"));
+        let need = self.val(&format!("add nuw i64 {len}, {n}"));
         let c = self.val(&format!("icmp ugt i64 {need}, {cap}"));
         let (grow, ok) = (self.new_label("grow"), self.new_label("ok"));
         let from = self.here();
@@ -1088,9 +1088,9 @@ impl Emit {
         self.label(&ok);
         let p = self.val(&format!("phi ptr [{base}, %{from}], [{p1}, %{grow}]"));
         let cap = self.val(&format!("phi i64 [{cap}, %{from}], [{c1}, %{grow}]"));
-        let off = self.val(&format!("mul i64 {len}, {size}"));
-        let to = self.val(&format!("getelementptr i8, ptr {p}, i64 {off}"));
-        let bytes = self.val(&format!("mul i64 {n}, {size}"));
+        let off = self.val(&format!("mul nuw i64 {len}, {size}"));
+        let to = self.val(&format!("getelementptr inbounds i8, ptr {p}, i64 {off}"));
+        let bytes = self.val(&format!("mul nuw i64 {n}, {size}"));
         self.clear_elements(el, &to, &bytes);
         let v = self.aggregate(SLICE, &[("ptr", &p), ("i64", &need), ("i64", &cap)]);
         self.set_dst(Some(dst), &v);

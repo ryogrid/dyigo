@@ -425,7 +425,8 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
    Postponed after 8 to 10 (design/o3/06-closure-inlining.md, reviewed): the calls are already direct for LLVM; nothing hot in goopg.
 7. [ ] **Range-over-func iterators without allocations** (03, main finding): devirtualisation of func values after inlining.
    Postponed with 6: goopg has 7 such loops, none hot.
-8. [ ] **Facts about lengths for LLVM** (02 #1–4): `nuw`/`nsw`, `inbounds`, `!range` on lengths.
+8. [x] **Facts about lengths for LLVM** (02 #1–4): `nuw`/`nsw`, `inbounds`, `!range` on lengths.
+   Done (design/o3/08-length-facts.md): `!range` on loads of lengths, flags on slicing and appends. goopg: the same instructions.
 9. [ ] **Constant composite literals converted to interfaces** point at read-only data (01 #25).
 10. [ ] **`==` of large structs by generated functions** (01 #33) instead of interpreting the descriptor.
 11. [ ] **Small ones** (survey item 13 and 14): `select` in inlinable functions, `make([]T, 0)`, `[]byte(a+b)`, `len([]rune(s))`, rotations

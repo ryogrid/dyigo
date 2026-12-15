@@ -551,10 +551,13 @@ impl Emit {
             check(self, &lo, &hi, if idx[2].is_some() { 6 } else { 2 }, 0);
         }
         let size = if is_string { 1 } else { self.p.types.size_align(self.p.types.elem(t)).0 };
-        let newlen = self.val(&format!("sub i64 {hi}, {lo}"));
-        let newcap = self.val(&format!("sub i64 {max}, {lo}"));
+        // Facts for LLVM (design/o3/08-length-facts.md): all operands are in [0, 2^63), lo <= hi is checked, and lo <= max too when
+        // hi or max was given; for s[lo:] it would rest on len <= cap.
+        let checked = idx[1].is_some() || idx[2].is_some() || fixed;
+        let newlen = self.val(&format!("sub nuw nsw i64 {hi}, {lo}"));
+        let newcap = self.val(&format!("sub {}nsw i64 {max}, {lo}", if checked { "nuw " } else { "" }));
         // An empty result keeps the base, so it never points past the object.
-        let off = self.val(&format!("mul i64 {lo}, {size}"));
+        let off = self.val(&format!("mul nuw i64 {lo}, {size}"));
         let z = self.val(&format!("icmp eq i64 {}, 0", if is_string { &newlen } else { &newcap }));
         let off = self.val(&format!("select i1 {z}, i64 0, i64 {off}"));
         let inbounds = if p.starts_with('@') { "" } else { "inbounds " };

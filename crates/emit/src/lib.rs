@@ -1256,6 +1256,22 @@ impl Emit {
             return a;
         }
         let ll = self.llty(t);
+        // Lengths and capacities are in [0, 2^63): word by word, since an aggregate cannot carry it (design/o3/08-length-facts.md).
+        let words = match self.p.types.ukind(t) {
+            Kind::Slice(_) => 3,
+            Kind::Basic(Basic::String) => 2,
+            _ => 0,
+        };
+        if words > 0 {
+            let base = self.val(&format!("load ptr, ptr {p}, align 8"));
+            let mut parts = vec![("ptr", base)];
+            for i in 1..words {
+                let a = self.offset(p, i * 8);
+                parts.push(("i64", self.val(&format!("load i64, ptr {a}, align 8, !range !{{i64 0, i64 -9223372036854775808}}"))));
+            }
+            let parts: Vec<(&str, &str)> = parts.iter().map(|(t, v)| (*t, v.as_str())).collect();
+            return self.aggregate(&ll, &parts);
+        }
         let align = self.p.types.size_align(t).1;
         self.val(&format!("load {ll}, ptr {p}, align {align}"))
     }
