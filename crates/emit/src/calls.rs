@@ -118,7 +118,7 @@ impl Emit {
                     Part::Memory(4) => "memhash32",
                     Part::Memory(8) => "memhash64",
                     Part::Memory(n) => {
-                        h = self.val(&format!("call i64 @\"runtime.memhash\"(ptr nest null, ptr {p}, i64 {h}, i64 {n})"));
+                        h = self.val(&format!("call i64 @\"runtime.memhash\"(ptr nest null, ptr {p}, i64 {h}, i64 {n}) memory(read)"));
                         continue;
                     }
                     Part::Value(t) => match self.p.types.basic(t) {

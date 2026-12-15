@@ -1,0 +1,12 @@
+exit 0
+1 3
+1 10
+117
+no panic
+panic: hash of unhashable type: []int
+2 10
+2 3
+1 generic panic
+generic panic
+11
+1

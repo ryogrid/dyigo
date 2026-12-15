@@ -93,6 +93,8 @@ struct FuncState {
     ranges: lifetime::Ranges,
     /// A checkpoint is taken.
     resumable: bool,
+    /// Calls of the runtime can have attributes for what they do to memory (design/o2/02-runtime-calls.md).
+    attributed: bool,
     /// The records of deferred calls to be called directly at the end, with their thunks, see `defers.rs`.
     open: Option<Vec<(String, FuncId, bool)>>,
     /// Variables that never change and are not nil.
@@ -140,6 +142,14 @@ pub struct Emit {
 
 /// Variables of more bytes are not split, see `keep_whole`.
 const WHOLE: u64 = 256;
+
+/// What a call of the runtime does to memory: it reads any; it writes nothing the program sees, or only through its pointer arguments.
+#[derive(Clone, Copy)]
+pub(crate) enum Effects {
+    Read,
+    Hidden,
+    Args,
+}
 
 /// The default level, see crates/rt/src/level.rs.
 const ZEN3: u8 = 35;
@@ -336,6 +346,9 @@ impl Emit {
 
         self.f.dead = liveness::dead_variables(&self.p, f, &self.p.collecting);
         self.f.resumable = f.frame.is_some() && self.defers.resumable.contains(&id);
+        // The runtime's own allocations can start a collection, which writes globals of these packages.
+        let own = |p: &str| matches!(p, "runtime" | "sync" | "internal/sync" | "unique" | "weak") || p.starts_with("internal/runtime/") || p.starts_with("runtime/");
+        self.f.attributed = !own(&f.package);
         if f.frame.is_some() && self.defers.open.contains(&id) {
             self.f.open = Some(vec![]);
         }
@@ -489,6 +502,22 @@ impl Emit {
             self.label(&next);
         }
         self.emit(&format!("call void @rt_defer_end(ptr {frame}, ptr {saved})"));
+    }
+
+    /// Call-site attributes for a call of the runtime, see design/o2/02-runtime-calls.md.
+    pub(crate) fn effects(&self, e: Effects) -> &'static str {
+        if !self.f.attributed {
+            return "";
+        }
+        match e {
+            Effects::Read => " memory(read)",
+            Effects::Hidden => " memory(read, inaccessiblemem: readwrite)",
+            Effects::Args => " memory(read, argmem: readwrite, inaccessiblemem: readwrite)",
+        }
+    }
+    /// The attributes of the result of an allocation.
+    pub(crate) fn fresh_result(&self) -> &'static str {
+        if self.f.attributed { "noalias nonnull" } else { "nonnull" }
     }
 
     /// Places the parameters and results as in the frame of an assembly function of gc:

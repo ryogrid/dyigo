@@ -200,7 +200,9 @@ impl Emit {
             }
             _ => ("", format!("ptr {}", self.spill(key.ty, &k))),
         };
-        let call = format!("call {ret} @\"runtime.{f}{suffix}\"(ptr nest null, ptr {rt}, ptr {}, {arg})", null(&m));
+        let (lookup, result) = (f.starts_with("mapaccess"), if f == "mapaccess1" { "nonnull " } else { "" });
+        let e = if lookup { self.effects(crate::Effects::Read) } else { "" };
+        let call = format!("call {result}{ret} @\"runtime.{f}{suffix}\"(ptr nest null, ptr {rt}, ptr {}, {arg}){e}", null(&m));
         if ret == "void" {
             self.emit(&call);
             return String::new();
@@ -371,7 +373,8 @@ impl Emit {
             Stmt::MakeChan { dst, size } => {
                 let rt = self.rtype(self.p.vars[*dst as usize].ty);
                 let n = size.as_ref().map_or("0".into(), |n| self.int(n));
-                let v = self.val(&format!("call ptr @\"runtime.makechan\"(ptr nest null, ptr {rt}, i64 {n})"));
+                let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
+                let v = self.val(&format!("call {r} ptr @\"runtime.makechan\"(ptr nest null, ptr {rt}, i64 {n}){e}"));
                 self.set_dst(Some(*dst), &v);
             }
             Stmt::MapGet { dst, ok, map, key } => {
@@ -562,7 +565,8 @@ impl Emit {
         // In the frame: an array of the constant size, or a small one for small sizes.
         let fixed = c.parse::<u64>().ok();
         let room = fixed.unwrap_or(MAX_VARIABLE / size.max(1));
-        let call = format!("call ptr @\"runtime.makeslice\"(ptr nest null, ptr {rt}, i64 {n}, i64 {c})");
+        let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
+        let call = format!("call {r} ptr @\"runtime.makeslice\"(ptr nest null, ptr {rt}, i64 {n}, i64 {c}){e}");
         if !matches!(mem, Storage::Stack | Storage::Caller(_)) || room == 0 {
             let p = self.val(&call);
             return self.aggregate(SLICE, &[("ptr", &p), ("i64", n), ("i64", c)]);
@@ -601,7 +605,8 @@ impl Emit {
         let small = n.parse::<i64>().map(|n| n <= GROUP_SLOTS);
         if mem != Storage::Stack {
             if small == Ok(true) {
-                return self.val("call ptr @\"runtime.makemap_small\"(ptr nest null)");
+                let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
+                return self.val(&format!("call {r} ptr @\"runtime.makemap_small\"(ptr nest null){e}"));
             }
             let rt = self.rtype(t);
             return self.val(&format!("call ptr @\"runtime.makemap\"(ptr nest null, ptr {rt}, i64 {n}, ptr null)"));
@@ -623,7 +628,7 @@ impl Emit {
             self.label(&done);
         }
         if small == Ok(true) {
-            let seed = self.val("call i64 @\"runtime.rand\"(ptr nest null)");
+            let seed = self.val(&format!("call i64 @\"runtime.rand\"(ptr nest null){}", self.effects(crate::Effects::Hidden)));
             let p = self.offset(&m, 8);
             self.emit(&format!("store i64 {seed}, ptr {p}"));
         } else {
@@ -682,7 +687,7 @@ impl Emit {
             self.br(&ok);
             self.label(&heap);
         }
-        let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {extra}, ptr {rt})"));
+        let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {extra}, ptr {rt}){}", self.effects(crate::Effects::Hidden)));
         let (p, c) = (self.extract(SLICE, &new, 0), self.extract(SLICE, &new, 2));
         self.emit(&format!("store ptr {p}, ptr {ptr_slot}"));
         self.emit(&format!("store i64 {c}, ptr {cap_slot}"));
@@ -829,7 +834,7 @@ impl Emit {
         let from = self.here();
         self.cond_br(&c, &grow, &ok);
         self.label(&grow);
-        let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {n}, ptr {rt})"));
+        let new = self.val(&format!("call {SLICE} @\"runtime.growslice\"(ptr nest null, ptr {base}, i64 {need}, i64 {cap}, i64 {n}, ptr {rt}){}", self.effects(crate::Effects::Hidden)));
         let (p1, c1) = (self.extract(SLICE, &new, 0), self.extract(SLICE, &new, 2));
         self.label(&ok);
         let p = self.val(&format!("phi ptr [{base}, %{from}], [{p1}, %{grow}]"));

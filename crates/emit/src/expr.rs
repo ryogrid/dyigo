@@ -225,7 +225,7 @@ impl Emit {
                         let v = self.aggregate("{ptr, i64}", &[("ptr", p), ("i64", n)]);
                         args += &format!(", {{ptr, i64}} {v}");
                     }
-                    return self.val(&format!("call {{ptr, i64}} @\"runtime.concatstring{k}\"(ptr nest null, ptr {buf}{args})"));
+                    return self.val(&format!("call {{ptr, i64}} @\"runtime.concatstring{k}\"(ptr nest null, ptr {buf}{args}){}", self.effects(crate::Effects::Args)));
                 }
                 let arr = self.alloca_ll(&format!("[{k} x {{ptr, i64}}]"), 8);
                 for (i, (p, n)) in vals.iter().enumerate() {
@@ -236,7 +236,7 @@ impl Emit {
                 }
                 let k = k.to_string();
                 let v = self.aggregate(SLICE, &[("ptr", &arr), ("i64", &k), ("i64", &k)]);
-                self.val(&format!("call {{ptr, i64}} @\"runtime.concatstrings\"(ptr nest null, ptr {buf}, {SLICE} {v})"))
+                self.val(&format!("call {{ptr, i64}} @\"runtime.concatstrings\"(ptr nest null, ptr {buf}, {SLICE} {v}){}", self.effects(crate::Effects::Args)))
             }
             ExprKind::Convert(x) => {
                 let v = self.expr(x);
@@ -738,16 +738,16 @@ impl Emit {
         let pointers = self.p.types.has_pointers(t);
         match self.p.types.ukind(t) {
             Kind::Basic(Basic::String) => {
-                self.val(&format!("call ptr @\"runtime.convTstring\"(ptr nest null, {{ptr, i64}} {v})"))
+                self.val(&format!("call ptr @\"runtime.convTstring\"(ptr nest null, {{ptr, i64}} {v}){}", self.effects(crate::Effects::Hidden)))
             }
             Kind::Slice(_) => {
-                self.val(&format!("call ptr @\"runtime.convTslice\"(ptr nest null, {SLICE} {v})"))
+                self.val(&format!("call ptr @\"runtime.convTslice\"(ptr nest null, {SLICE} {v}){}", self.effects(crate::Effects::Hidden)))
             }
             _ if !pointers && size == align && size <= 8 => {
                 let bits = size * 8;
                 let p = self.spill(t, v);
                 let i = self.val(&format!("load i{bits}, ptr {p}, align {align}"));
-                self.val(&format!("call ptr @\"runtime.convT{bits}\"(ptr nest null, i{bits} {i})"))
+                self.val(&format!("call ptr @\"runtime.convT{bits}\"(ptr nest null, i{bits} {i}){}", self.effects(crate::Effects::Hidden)))
             }
             _ => {
                 let p = self.new_object(t);
@@ -795,7 +795,7 @@ impl Emit {
         let cached = self.val(&format!("select i1 {none}, ptr null, ptr {c}"));
         self.br(&done);
         self.label(&slow);
-        let found = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {interface}, ptr {word}, ptr {site})"));
+        let found = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {interface}, ptr {word}, ptr {site}){}", self.effects(crate::Effects::Args)));
         self.label(&done);
         self.val(&format!("phi ptr [{cached}, %{hit}], [{found}, %{slow}]"))
     }
@@ -1131,14 +1131,14 @@ impl Emit {
                 }
                 let buf = self.buffer(mem, 32);
                 if name(self, e) == "bytes" {
-                    return self.val(&format!("call {{ptr, i64}} @\"runtime.slicebytetostring\"(ptr nest null, ptr {buf}, ptr {p}, i64 {n})"));
+                    return self.val(&format!("call {{ptr, i64}} @\"runtime.slicebytetostring\"(ptr nest null, ptr {buf}, ptr {p}, i64 {n}){}", self.effects(crate::Effects::Args)));
                 }
-                self.val(&format!("call {{ptr, i64}} @\"runtime.slicerunetostring\"(ptr nest null, ptr {buf}, {SLICE} {v})"))
+                self.val(&format!("call {{ptr, i64}} @\"runtime.slicerunetostring\"(ptr nest null, ptr {buf}, {SLICE} {v}){}", self.effects(crate::Effects::Args)))
             }
             (Kind::Basic(b), Kind::Basic(Basic::String)) if b.int_info().is_some() => {
                 let x = self.extend(v, from);
                 let buf = self.buffer(mem, 4);
-                self.val(&format!("call {{ptr, i64}} @\"runtime.intstring\"(ptr nest null, ptr {buf}, i64 {x})"))
+                self.val(&format!("call {{ptr, i64}} @\"runtime.intstring\"(ptr nest null, ptr {buf}, i64 {x}){}", self.effects(crate::Effects::Args)))
             }
             (Kind::Basic(Basic::Complex64 | Basic::Complex128), Kind::Basic(Basic::Complex64 | Basic::Complex128)) => {
                 let (r, i) = self.parts(from, v);

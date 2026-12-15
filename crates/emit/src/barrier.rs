@@ -100,7 +100,8 @@ impl Emit {
     pub(crate) fn allocate(&mut self, size: u64, rt: &str, pointers: bool) -> String {
         let f = match size {
             _ if size > SPECIALIZED => {
-                return self.val(&format!("call nonnull ptr @\"runtime.newobject\"(ptr nest null, ptr {rt})"));
+                let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
+                return self.val(&format!("call {r} ptr @\"runtime.newobject\"(ptr nest null, ptr {rt}){e}"));
             }
             _ if !pointers && size < MAX_TINY => "TinySC2".to_string(),
             _ => {
@@ -108,7 +109,8 @@ impl Emit {
                 format!("Small{}SC{class}", if pointers { "ScanNoHeader" } else { "NoScan" })
             }
         };
-        self.val(&format!("call nonnull ptr @\"runtime.mallocgc{f}\"(ptr nest null, i64 {size}, ptr {rt}, i8 1)"))
+        let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
+        self.val(&format!("call {r} ptr @\"runtime.mallocgc{f}\"(ptr nest null, i64 {size}, ptr {rt}, i8 1){e}"))
     }
 
     // ---- stores
@@ -223,10 +225,10 @@ impl Emit {
             let rt = self.alloc_type(t);
             let done = self.if_marking();
             if zero {
-                self.emit(&format!("call void @\"runtime.wbZero\"(ptr nest null, ptr {rt}, ptr {p}) cold"));
+                self.emit(&format!("call void @\"runtime.wbZero\"(ptr nest null, ptr {rt}, ptr {p}) cold{}", self.effects(crate::Effects::Hidden)));
             } else {
                 let v = self.spill(t, v);
-                self.emit(&format!("call void @\"runtime.wbMove\"(ptr nest null, ptr {rt}, ptr {p}, ptr {v}) cold"));
+                self.emit(&format!("call void @\"runtime.wbMove\"(ptr nest null, ptr {rt}, ptr {p}, ptr {v}) cold{}", self.effects(crate::Effects::Hidden)));
             }
             self.label(&done);
             return false;
@@ -270,7 +272,7 @@ impl Emit {
     /// copy(dst, src) for elements with pointers. Returns their number.
     pub(crate) fn typed_copy(&mut self, el: Ty, dp: &str, dn: &str, sp: &str, sn: &str) -> String {
         let rt = self.alloc_type(el);
-        self.val(&format!("call i64 @\"runtime.typedslicecopy\"(ptr nest null, ptr {rt}, ptr {dp}, i64 {dn}, ptr {sp}, i64 {sn})"))
+        self.val(&format!("call i64 @\"runtime.typedslicecopy\"(ptr nest null, ptr {rt}, ptr {dp}, i64 {dn}, ptr {sp}, i64 {sn}){}", self.effects(crate::Effects::Args)))
     }
     /// Clears elements of a slice.
     pub(crate) fn clear_elements(&mut self, el: Ty, p: &str, bytes: &str) {
@@ -280,7 +282,7 @@ impl Emit {
             let c = self.val(&format!("icmp ne i64 {bytes}, 0"));
             self.cond_br(&c, &some, &done);
             self.label(&some);
-            self.emit(&format!("call void @\"runtime.memclrHasPointers\"(ptr nest null, ptr {p}, i64 {bytes})"));
+            self.emit(&format!("call void @\"runtime.memclrHasPointers\"(ptr nest null, ptr {p}, i64 {bytes}){}", self.effects(crate::Effects::Args)));
             self.label(&done);
         } else {
             self.emit(&format!("call void @llvm.memset.p0.i64(ptr {p}, i8 0, i64 {bytes}, i1 false)"));

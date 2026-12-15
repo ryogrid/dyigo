@@ -378,8 +378,9 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
    (`rt_checkpoint`, `returns_twice`), which keeps LLVM from optimising it well; goopg unlocks most mutexes in defers.
    Done (design/o2/01-defers.md): `pgbench -S` 2 % fewer instructions (694 to 679 thousand per transaction), TPC-H the same; the cycles
    were measured with other work on the machine and are to be measured again.
-2. [ ] **What calls of the runtime do to memory** (11, attribute inference; 6, redundant pure calls). Map lookups, itab lookups and the like
+2. [x] **What calls of the runtime do to memory** (11, attribute inference; 6, redundant pure calls). Map lookups, itab lookups and the like
    read memory only, so that LLVM may merge two lookups and move them out of loops.
+   Done (design/o2/02-runtime-calls.md): no measurable change in goopg (`pgbench -S` 675 against 675 thousand instructions, TPC-H the same).
 3. [ ] **Read-only globals** (11). Package variables with static data that nothing writes after initialisation become constants.
 4. [ ] **Type switches by binary search** (3, type switch simplification). The cases are compared one by one now; gc searches the hashes.
 5. [ ] **Calls of interface methods with few targets** (3, speculative and whole-program devirtualisation). Up to four possible types:
