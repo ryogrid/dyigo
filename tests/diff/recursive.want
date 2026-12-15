@@ -1,0 +1,5 @@
+exit 0
+1&(2&3) 4
+1 2 3 
+4 true true 31
+recovered: runtime error: invalid memory address or nil pointer dereference 4

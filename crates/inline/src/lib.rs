@@ -77,11 +77,15 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
         if let (Some(f), None) = (roots.next(), roots.next()) {
             let x = &i.funcs[f as usize];
             let special = x.symbol.starts_with("internal/abi.EscapeNonString[") || known.contains(&x.symbol);
-            if !special && !c.iter().any(|g| refers(&i.funcs[*g as usize].body, f)) {
-                let cost = i.inlinable(f);
+            // A recursive function is inlined into others once, unless it is bulky (design/o2/10-recursive-inlining.md). Its own
+            // calls stay calls: costs are set only after the component is done, and copies are not inlined into again.
+            let recursive = refers(&i.funcs[f as usize].body, f);
+            if !special && !c.iter().any(|g| *g != f && refers(&i.funcs[*g as usize].body, f)) {
+                let cost = i.inlinable(f).filter(|_| !recursive || !i.is_bulky(f));
                 all.extend(cost.map(|n| (f, n)));
                 i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST);
-                i.full_costs[f as usize] = cost;
+                // Not by the larger budget of hot calls.
+                i.full_costs[f as usize] = if recursive { i.costs[f as usize] } else { cost };
                 i.bulky[f as usize] = cost.is_some() && i.is_bulky(f);
             }
         }

@@ -401,7 +401,29 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
    Done (design/o2/08-clear-idioms.md): both become `clear`; the loops that clear pages of goopg (8 KB of bytes) were not even made a `memset` before.
 9. [-] **Polls in loops once per many rounds** (9, strip mining). Polls cost up to 1.5 % of the instructions of TPC-H on goopg.
    Dropped after measurement (design/o2/09-polls.md): the safe variants gain nothing measurable.
-10. [ ] **Recursive functions inlined once into themselves** (11, limited inlining of recursive functions), for walks over trees.
+10. [x] **Recursive functions inlined into other functions** (11, limited inlining of recursive functions), for walks over trees.
+    Done (design/o2/10-recursive-inlining.md): into other functions, not into themselves; gc 1.27 does both, LLVM neither. goopg: the same
+    instructions.
+
+## O3 What gc does and dyigo did not
+
+From [survey/official-optimization-survey](survey/official-optimization-survey/README.md), ordered by the use expected for goopg, then
+by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews before it is built.
+
+1. [ ] **`m[k] = append(m[k], v)` with one lookup** (survey 01 #4): one `mapassign` instead of `mapaccess1` and `mapassign`. 48 sites in goopg.
+2. [ ] **`x.f = append(x.f, v)` stores only the length** unless the slice grew (01 #37), without the barrier test then.
+3. [ ] **Objects just allocated are known to be zero** past their allocation (02 #17–18): no store and no barrier for `t.p = nil` after `new`.
+4. [ ] **Caches of many entries for assertions to interfaces and type switches with interface cases** (01 #28–29), probed inline as gc does.
+5. [ ] **Static data through inlined calls** (01 #56b, 03 #33): `var ErrX = errors.New("x")` as static data, then constant (design/o2/03).
+6. [ ] **Closures called through a variable inlined** by dyigo's inliner (03 #1–3), before the escape analysis.
+7. [ ] **Range-over-func iterators without allocations** (03, main finding): devirtualisation of func values after inlining.
+8. [ ] **Facts about lengths for LLVM** (02 #1–4): `nuw`/`nsw`, `inbounds`, `!range` on lengths.
+9. [ ] **Constant composite literals converted to interfaces** point at read-only data (01 #25).
+10. [ ] **`==` of large structs by generated functions** (01 #33) instead of interpreting the descriptor.
+11. [ ] **Small ones** (survey item 13 and 14): `select` in inlinable functions, `make([]T, 0)`, `[]byte(a+b)`, `len([]rune(s))`, rotations
+    with a variable count, `willreturn` on conversions, attributes of allocation results, unused global maps.
+12. [ ] **`move2heap`** (01 #43, 03 #22): stack arrays for slices built by appends that escape at the end. High cost.
+13. [ ] **Profile data for LLVM** (03 #39): only matters with a profile.
 
 ## M5 Scheduler port
 
