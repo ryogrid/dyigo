@@ -803,6 +803,10 @@ impl Emit {
         let size = self.p.types.size_align(el).0;
         // In the frame: an array of the constant size, or a small one for small sizes.
         let fixed = c.parse::<u64>().ok();
+        // make([]T, 0): no memory, as gc for those that escape (design/o3/11-small-ones.md).
+        if fixed == Some(0) && n == "0" {
+            return self.aggregate(SLICE, &[("ptr", "@rt_zerobase"), ("i64", "0"), ("i64", "0")]);
+        }
         let room = fixed.unwrap_or(MAX_VARIABLE / size.max(1));
         let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
         let call = format!("call {r} ptr @\"runtime.makeslice\"(ptr nest null, ptr {rt}, i64 {n}, i64 {c}){e}");

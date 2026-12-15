@@ -27,7 +27,7 @@ const CALLED: &[&str] = &[
     "runtime.makeslice", "runtime.makeslicecopy", "runtime.typeAssert", "runtime.growslice", "runtime.typedslicecopy", "runtime.memclrHasPointers", "runtime.wbMove", "runtime.wbZero",
     "runtime.concatstring2", "runtime.concatstring3", "runtime.concatstring4", "runtime.concatstring5", "runtime.concatstrings",
     "runtime.convT16", "runtime.convT32", "runtime.convT64", "runtime.convTstring", "runtime.convTslice", "runtime.intstring",
-    "runtime.slicebytetostring", "runtime.slicerunetostring", "runtime.stringtoslicebyte", "runtime.stringtoslicerune",
+    "runtime.slicebytetostring", "runtime.slicerunetostring", "runtime.stringtoslicebyte", "runtime.stringtoslicerune", "runtime.countrunes",
 ];
 /// Go functions called by the runtime library, in the order of `Hooks` in crates/rt.
 const HOOKS: &[&str] = &[

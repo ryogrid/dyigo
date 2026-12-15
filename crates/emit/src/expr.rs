@@ -258,6 +258,13 @@ impl Emit {
                 self.unpack(&d, &w, t)
             }
             ExprKind::Slice(x, parts) => self.slice(x, parts, t),
+            ExprKind::Len(x) if matches!(&x.kind, ExprKind::Convert(y) if self.p.types.is_string(y.ty) && matches!(self.p.types.ukind(x.ty), Kind::Slice(_))
+                && self.p.types.size_align(self.p.types.elem(x.ty)).0 == 4) => {
+                // len([]rune(s)) counts without the slice (design/o3/11-small-ones.md). Oracle: walkLenCap.
+                let ExprKind::Convert(y) = &x.kind else { unreachable!() };
+                let v = self.expr(y);
+                self.val(&format!("call i64 @\"runtime.countrunes\"(ptr nest null, {{ptr, i64}} {v}) memory(read)"))
+            }
             ExprKind::Len(x) | ExprKind::Cap(x) => {
                 let len = matches!(e.kind, ExprKind::Len(_));
                 let v = self.expr(x);

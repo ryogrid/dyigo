@@ -957,3 +957,32 @@ define i32 @"internal/runtime/sys.Bswap32"(ptr nest %c, i32 %x) {
   %r = call i32 @llvm.bswap.i32(i32 %x)
   ret i32 %r
 }
+
+; Rotations with any count, also variable (design/o3/11-small-ones.md): fshl takes the count modulo the width, as Go's uint(k) & (N-1).
+define i8 @"math/bits.RotateLeft8"(ptr nest %c, i8 %x, i64 %k) {
+  %n = trunc i64 %k to i8
+  %r = call i8 @llvm.fshl.i8(i8 %x, i8 %x, i8 %n)
+  ret i8 %r
+}
+
+define i16 @"math/bits.RotateLeft16"(ptr nest %c, i16 %x, i64 %k) {
+  %n = trunc i64 %k to i16
+  %r = call i16 @llvm.fshl.i16(i16 %x, i16 %x, i16 %n)
+  ret i16 %r
+}
+
+define i32 @"math/bits.RotateLeft32"(ptr nest %c, i32 %x, i64 %k) {
+  %n = trunc i64 %k to i32
+  %r = call i32 @llvm.fshl.i32(i32 %x, i32 %x, i32 %n)
+  ret i32 %r
+}
+
+define i64 @"math/bits.RotateLeft64"(ptr nest %c, i64 %x, i64 %k) {
+  %r = call i64 @llvm.fshl.i64(i64 %x, i64 %x, i64 %k)
+  ret i64 %r
+}
+
+define i64 @"math/bits.RotateLeft"(ptr nest %c, i64 %x, i64 %k) {
+  %r = call i64 @llvm.fshl.i64(i64 %x, i64 %x, i64 %k)
+  ret i64 %r
+}

@@ -433,8 +433,10 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
     review (design/o3/10-equal-functions.md): structs are about 0.1 % now, interfaces 0.37 %.
     Done: inline for values in the data word, the type's function otherwise; descriptors of interfaces get generated functions; lengths
     of all strings before their bytes. `pgbench -S`: `rt_iface_eq` gone from the profile, instructions 680 to 670 k per transaction.
-11. [ ] **Small ones** (survey item 13 and 14): `select` in inlinable functions, `make([]T, 0)`, `[]byte(a+b)`, `len([]rune(s))`, rotations
+11. [x] **Small ones** (survey item 13 and 14): `select` in inlinable functions, `make([]T, 0)`, `[]byte(a+b)`, `len([]rune(s))`, rotations
     with a variable count, `willreturn` on conversions, attributes of allocation results, unused global maps.
+    Done in part (design/o3/11-small-ones.md): rotations with variable counts, `make([]T, 0)`, `len([]rune(s))`; the rest dropped after
+    review. Nothing for goopg, as expected.
 12. [ ] **`move2heap`** (01 #43, 03 #22): stack arrays for slices built by appends that escape at the end. High cost.
 13. [ ] **Profile data for LLVM** (03 #39): only matters with a profile.
 
