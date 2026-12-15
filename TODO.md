@@ -374,8 +374,10 @@ Ten techniques of sections 1 to 11 of [design/go-appricable-optimization-methods
 that dyigo does not have, that LLVM cannot do since they depend on what Go means, and whose cost fits their expected use. In this order;
 each gets a design in [design/o2/](design/o2/) that an agent reviews before it is built.
 
-1. [ ] **Defers without checkpoints** (4, open-coded defers, panic and recover reachability). A function with `defer` now takes a checkpoint
+1. [x] **Defers without checkpoints** (4, open-coded defers, panic and recover reachability). A function with `defer` now takes a checkpoint
    (`rt_checkpoint`, `returns_twice`), which keeps LLVM from optimising it well; goopg unlocks most mutexes in defers.
+   Done (design/o2/01-defers.md): `pgbench -S` 2 % fewer instructions (694 to 679 thousand per transaction), TPC-H the same; the cycles
+   were measured with other work on the machine and are to be measured again.
 2. [ ] **What calls of the runtime do to memory** (11, attribute inference; 6, redundant pure calls). Map lookups, itab lookups and the like
    read memory only, so that LLVM may merge two lookups and move them out of loops.
 3. [ ] **Read-only globals** (11). Package variables with static data that nothing writes after initialisation become constants.

@@ -1,0 +1,112 @@
+exit 0
+8
+13 <nil>
+10 negative
+x431
+x431
+x421
+ab21
+2 
+-1 deferred 2
+0 4
+7 4
+1
+3
+5
+9
+0 
+2
+10 -100 31
+109 12
+first
+defers.go:true true
+[9 8 7 6 4 2 1] [9 8 7 6 4 3 2 1] [9 8 7 6 5 4 3 2 1] [5 4 3 2 1]
+  named
+  named
+  method recovered method value
+  method recovered promoted
+  func value recovered func value
+  generic recovered generic s
+  inner
+  reflectCall recovered true
+  makefunc recovered makefunc
+  method recovered reflect method
+  after reflect method <nil>
+  before goexit
+  close b
+  close a
+  close i
+8
+13 <nil>
+10 negative
+x431
+x431
+x421
+ab21
+2 
+-1 deferred 2
+0 4
+7 4
+1
+3
+5
+9
+0 
+2
+10 -100 31
+109 12
+first
+defers.go:true true
+[9 8 7 6 4 2 1] [9 8 7 6 4 3 2 1] [9 8 7 6 5 4 3 2 1] [5 4 3 2 1]
+  named
+  named
+  method recovered method value
+  method recovered promoted
+  func value recovered func value
+  generic recovered generic s
+  inner
+  reflectCall recovered true
+  makefunc recovered makefunc
+  method recovered reflect method
+  after reflect method <nil>
+  before goexit
+  close b
+  close a
+  close i
+8
+13 <nil>
+10 negative
+x431
+x431
+x421
+ab21
+2 
+-1 deferred 2
+0 4
+7 4
+1
+3
+5
+9
+0 
+2
+10 -100 31
+109 12
+first
+defers.go:true true
+[9 8 7 6 4 2 1] [9 8 7 6 4 3 2 1] [9 8 7 6 5 4 3 2 1] [5 4 3 2 1]
+  named
+  named
+  method recovered method value
+  method recovered promoted
+  func value recovered func value
+  generic recovered generic s
+  inner
+  reflectCall recovered true
+  makefunc recovered makefunc
+  method recovered reflect method
+  after reflect method <nil>
+  before goexit
+  close b
+  close a
+  close i

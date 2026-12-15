@@ -245,7 +245,8 @@ Function counts and a profile summary, with which LLVM would also optimise cold 
 
 ## Panics, defer and recover
 
-A function containing `defer`:
+A function containing `defer` (a frame none of whose deferred calls can recover takes no checkpoint, and may call them directly at the
+end: design/o2/01-defers.md):
 
 1. keeps a frame record linked into the goroutine, holding a checkpoint;
 2. calls the `returns_twice` checkpoint function. It returns 0 first, and 1 when a

@@ -7,6 +7,7 @@ mod barrier;
 mod calls;
 mod combine;
 mod data;
+mod defers;
 mod expr;
 mod lifetime;
 mod liveness;
@@ -90,6 +91,10 @@ struct FuncState {
     scoped: Option<Vec<(u64, String)>>,
     /// Where large variables are in use.
     ranges: lifetime::Ranges,
+    /// A checkpoint is taken.
+    resumable: bool,
+    /// The records of deferred calls to be called directly at the end, with their thunks, see `defers.rs`.
+    open: Option<Vec<(String, FuncId, bool)>>,
     /// Variables that never change and are not nil.
     not_nil: HashSet<VarId>,
     /// The number of caches for itabs.
@@ -130,6 +135,7 @@ pub struct Emit {
     bigs: RefCell<HashMap<Ty, bool>>,
     /// Calls and the size of the frame, see `drop_checks`.
     calls: HashMap<String, (HashSet<String>, u64)>,
+    defers: defers::Defers,
 }
 
 /// Variables of more bytes are not split, see `keep_whole`.
@@ -150,7 +156,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
-        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(),
+        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(), defers: Default::default(),
     };
     g.program();
     let order = g.call_graph();
@@ -186,6 +192,7 @@ impl Emit {
         }
         self.p.globals = globals;
         let funcs = std::mem::take(&mut self.p.funcs);
+        self.defers = defers::analyse(&self.p, &funcs);
         self.no_calls = funcs.iter().map(|f| if f.external { self.intrinsics.contains_key(&f.symbol) } else { calls_nothing(&f.body) }).collect();
         self.results = funcs.iter().map(|f| f.results.iter().map(|v| self.p.vars[*v as usize].ty).collect()).collect();
         // Symbols and captures are needed while bodies are emitted.
@@ -328,7 +335,11 @@ impl Emit {
         }
 
         self.f.dead = liveness::dead_variables(&self.p, f, &self.p.collecting);
-        if self.f.dead.is_none() && f.frame.is_none() {
+        self.f.resumable = f.frame.is_some() && self.defers.resumable.contains(&id);
+        if f.frame.is_some() && self.defers.open.contains(&id) {
+            self.f.open = Some(vec![]);
+        }
+        if self.f.dead.is_none() && !self.f.resumable {
             let wanted = |v: VarId| {
                 let x = &self.p.vars[v as usize];
                 x.owner == id && !x.by_ref() && !x.captured && !x.heap && self.big(x.ty) && !self.huge(x.ty) && !f.params.contains(&v) && !f.results.contains(&v)
@@ -351,12 +362,12 @@ impl Emit {
         }
         for v in &f.results {
             let x = &self.p.vars[*v as usize];
-            if f.frame.is_some() && !x.heap {
+            if self.f.resumable && !x.heap {
                 // Recovery reads results along an edge LLVM does not know.
                 let (ll, a) = (self.llty(x.ty), self.p.types.size_align(x.ty).1);
                 let ptr = self.alloca_ll(&ll, a);
                 self.f.vars.insert(*v, Loc::Stack { ptr, volatile: true });
-            } else if f.frame.is_some() {
+            } else if self.f.resumable {
                 let Loc::Boxed(slot) = self.loc(*v) else { unreachable!() };
                 self.f.kept.insert(slot);
             }
@@ -377,14 +388,19 @@ impl Emit {
             let frame = self.alloca_ll("[10 x i64]", 16);
             self.declare(v, &frame);
             self.emit(&format!("call void @rt_frame_push(ptr {frame})"));
-            let r = self.val(&format!("call i32 @rt_checkpoint(ptr {frame}) returns_twice"));
-            let c = self.val(&format!("icmp ne i32 {r}, 0"));
-            self.cond_br(&c, "deferreturn", "start");
-            self.label("start");
+            if self.f.resumable {
+                let r = self.val(&format!("call i32 @rt_checkpoint(ptr {frame}) returns_twice"));
+                let c = self.val(&format!("icmp ne i32 {r}, 0"));
+                self.cond_br(&c, "deferreturn", "start");
+                self.label("start");
+            }
             self.stmts(&f.body);
             self.label("deferreturn");
             self.set_pos(f.end);
-            self.emit(&format!("call void @rt_defer_return(ptr {frame})"));
+            match self.f.open.take() {
+                Some(sites) => self.call_defers(&frame, sites),
+                None => self.emit(&format!("call void @rt_defer_return(ptr {frame})")),
+            }
             self.ret(&f.results, &results);
         } else {
             self.stmts(&f.body);
@@ -451,6 +467,28 @@ impl Emit {
             Some('/') => dyigo_syntax::line::clean(&file),
             _ => dyigo_syntax::line::clean(&format!("{}/{file}", self.cwd)),
         }
+    }
+
+    /// Level B of design/o2/01-defers.md: calls the deferred functions that have been registered, newest first.
+    fn call_defers(&mut self, frame: &str, sites: Vec<(String, FuncId, bool)>) {
+        let saved = self.val("call ptr @rt_defer_begin()");
+        let head = self.offset(frame, 72);
+        for (record, thunk, direct) in sites.into_iter().rev() {
+            let (call, next) = (self.new_label("defer"), self.new_label("next"));
+            let h = self.val(&format!("load ptr, ptr {head}"));
+            let c = self.val(&format!("icmp eq ptr {h}, {record}"));
+            self.cond_br(&c, &call, &next);
+            self.label(&call);
+            let n = self.val(&format!("load ptr, ptr {record}"));
+            self.emit(&format!("store ptr {n}, ptr {head}"));
+            let t = self.offset(&record, 8);
+            let ctx = if direct && self.p.funcs[thunk as usize].captures.is_empty() { "null".to_string() } else { self.val(&format!("load ptr, ptr {t}")) };
+            let code = self.symbol(thunk);
+            self.emit(&format!("call void {code}(ptr nest {ctx})"));
+            self.br(&next);
+            self.label(&next);
+        }
+        self.emit(&format!("call void @rt_defer_end(ptr {frame}, ptr {saved})"));
     }
 
     /// Places the parameters and results as in the frame of an assembly function of gc:

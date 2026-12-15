@@ -46,6 +46,8 @@ declare void @rt_frame_push(ptr)
 declare i32 @rt_checkpoint(ptr) returns_twice
 declare void @rt_defer_in(ptr, ptr, ptr, i8 zeroext)
 declare void @rt_defer_return(ptr)
+declare ptr @rt_defer_begin()
+declare void @rt_defer_end(ptr, ptr)
 declare void @rt_defer_callee(ptr)
 declare void @rt_defer_forward(ptr, ptr)
 declare ptr @rt_recover_token(ptr)

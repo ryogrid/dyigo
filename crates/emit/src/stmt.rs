@@ -292,12 +292,17 @@ impl Emit {
                 if *mem == Storage::Stack {
                     let d = self.alloca_ll("[3 x i64]", 8);
                     self.emit(&format!("call void @rt_defer_in(ptr {d}, ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
+                    if let (Some(open), ExprKind::Closure(t) | ExprKind::Func(t)) = (self.f.open.as_mut(), &closure.kind) {
+                        open.push((d, *t, *direct));
+                    }
                     return;
                 }
                 let record = self.p.types.mk(Kind::Array(3, Basic::UnsafePointer.ty()));
                 let d = self.new_object(record);
                 self.emit(&format!("call void @rt_defer_in(ptr {d}, ptr {f}, ptr {}, i8 zeroext {})", null(&c), *direct as u8));
             }
+            // A callee that cannot recover does not look at the handshake (design/o2/01-defers.md).
+            Stmt::DeferCallee(Callee::Static(g) | Callee::Known(g, _)) if !self.defers.may_recover[*g as usize] => {}
             Stmt::DeferCallee(c) => {
                 let (code, ..) = self.callee(c);
                 self.emit(&format!("call void @rt_defer_callee(ptr {code})"));

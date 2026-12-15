@@ -62,6 +62,8 @@ pub unsafe extern "C" fn rt_frame_push(f: *mut DeferFrame) {
     let g = getg();
     (*f).prev = (*g).frame;
     (*f).defers = null_mut();
+    // Set by rt_checkpoint, if the frame takes one.
+    (*f).regs[7] = 0;
     (*g).frame = f;
 }
 
@@ -92,6 +94,20 @@ pub unsafe extern "C" fn rt_defer_return(f: *mut DeferFrame) {
     }
     (*g).callee = callee;
     (*g).frame = (*f).prev;
+}
+
+/// The end of a function that calls its deferred functions itself (design/o2/01-defers.md): returns what
+/// `rt_defer_end` restores.
+#[no_mangle]
+pub unsafe extern "C" fn rt_defer_begin() -> *const u8 {
+    let g = getg();
+    (*g).armed = false;
+    std::mem::replace(&mut (*g).callee, null())
+}
+#[no_mangle]
+pub unsafe extern "C" fn rt_defer_end(f: *mut DeferFrame, callee: *const u8) {
+    rt_defer_return(f);
+    (*getg()).callee = callee;
 }
 
 // ---- the recover handshake
@@ -202,6 +218,9 @@ unsafe fn unwind(mut p: Panic) -> ! {
             }
             if goexit {
                 rt_goexit();
+            }
+            if (*f).regs[7] == 0 {
+                crate::fatal("recovery into a frame without checkpoint");
             }
             rt_resume(f);
         }
