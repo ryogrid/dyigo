@@ -416,10 +416,15 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
    Done (design/o3/02-append-in-place.md): the length only, the header before the elements as gc; goopg: the same instructions.
 3. [-] **Objects just allocated are known to be zero** past their allocation (02 #17–18): no store and no barrier for `t.p = nil` after `new`.
    Dropped after review (design/o3/03-fresh-objects.md): the fast path stays the same; about nil to gain.
-4. [ ] **Caches of many entries for assertions to interfaces and type switches with interface cases** (01 #28–29), probed inline as gc does.
-5. [ ] **Static data through inlined calls** (01 #56b, 03 #33): `var ErrX = errors.New("x")` as static data, then constant (design/o2/03).
+4. [x] **Caches of many entries for assertions to interfaces and type switches with interface cases** (01 #28–29), probed inline as gc does.
+   Done for assertions and conversions (design/o3/04-assertion-caches.md), gc's `abi.TypeAssert` and `runtime.typeAssert`; the sites are
+   roots of the collector. `pgbench -S`: `getitab` and `rtItab` from 0.7 % of the cycles to 0.08 %.
+5. [-] **Static data through inlined calls** (01 #56b, 03 #33): `var ErrX = errors.New("x")` as static data, then constant (design/o2/03).
+   Dropped after review (design/o3/05-static-inlined-init.md): read on error paths only; one L1 load per row at most.
 6. [ ] **Closures called through a variable inlined** by dyigo's inliner (03 #1–3), before the escape analysis.
+   Postponed after 8 to 10 (design/o3/06-closure-inlining.md, reviewed): the calls are already direct for LLVM; nothing hot in goopg.
 7. [ ] **Range-over-func iterators without allocations** (03, main finding): devirtualisation of func values after inlining.
+   Postponed with 6: goopg has 7 such loops, none hot.
 8. [ ] **Facts about lengths for LLVM** (02 #1–4): `nuw`/`nsw`, `inbounds`, `!range` on lengths.
 9. [ ] **Constant composite literals converted to interfaces** point at read-only data (01 #25).
 10. [ ] **`==` of large structs by generated functions** (01 #33) instead of interpreting the descriptor.

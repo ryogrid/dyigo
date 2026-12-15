@@ -774,30 +774,54 @@ impl Emit {
         }
         (self.val(&format!("icmp eq ptr {word}, {rt}")), word.to_string())
     }
-    /// The itab for an interface type and a dynamic type, or null. See rtItab in overlay/runtime/type_dyigo.go.
+    /// The itab for an interface type and a dynamic type, or null: a probe of the cache of this place, an `abi.TypeAssert` whose table
+    /// runtime.typeAssert fills (design/o3/04-assertion-caches.md). Oracle: dottype1 in cmd/compile/internal/ssagen/ssa.go.
     fn find_itab(&mut self, interface: &str, word: &str) -> String {
         self.f.sites += 1;
         let site = format!("@itab.{:x}.{}", crate::hash128(self.p.funcs[self.f.id as usize].symbol.as_bytes()), self.f.sites);
-        self.define(&site, "global ", "ptr null");
-        let [full, hit, slow, done] = ["full", "hit", "slow", "done"].map(|l| self.new_label(l));
+        self.define(&site, "global ", &format!("{{ptr, ptr, i8}} {{ptr @itab.empty, ptr {interface}, i8 1}}, align 8"));
+        self.assert_sites.push(site.clone());
+        let [nil, probe, check, hit, next, step, slow, done] = ["nil", "probe", "check", "hit", "next", "step", "slow", "done"].map(|l| self.new_label(l));
+        let none = self.val(&format!("icmp eq ptr {word}, null"));
+        self.cond_br(&none, &nil, &probe);
+        self.label(&nil);
+        self.br(&done);
+        self.label(&probe);
         let c = self.val(&format!("load atomic ptr, ptr {site} acquire, align 8"));
-        let empty = self.val(&format!("icmp eq ptr {c}, null"));
-        self.cond_br(&empty, &slow, &full);
-        self.label(&full);
-        let t = self.offset(&c, 8);
-        let t = self.val(&format!("load ptr, ptr {t}"));
+        let mask = self.val(&format!("load i64, ptr {c}, align 8"));
+        let h = self.offset(word, 16);
+        let h = self.val(&format!("load i32, ptr {h}, align 4"));
+        let h = self.val(&format!("zext i32 {h} to i64"));
+        let first = self.val(&format!("and i64 {h}, {mask}"));
+        // The phi names the block that enters the loop, which is this one only if no stores were flushed above.
+        let enter = self.new_label("enter");
+        self.label(&enter);
+        self.br(&check);
+        self.label(&check);
+        self.f.tmp += 2;
+        let (i, n) = (format!("%t{}", self.f.tmp - 1), format!("%t{}", self.f.tmp));
+        self.emit(&format!("{i} = phi i64 [{first}, %{enter}], [{n}, %{step}]"));
+        let e = self.val(&format!("getelementptr {{ptr, ptr}}, ptr {c}, i64 {i}"));
+        let e = self.offset(&e, 8);
+        let t = self.val(&format!("load ptr, ptr {e}, align 8"));
         let same = self.val(&format!("icmp eq ptr {t}, {word}"));
-        self.cond_br(&same, &hit, &slow);
+        self.cond_br(&same, &hit, &next);
+        self.label(&next);
+        let empty = self.val(&format!("icmp eq ptr {t}, null"));
+        self.cond_br(&empty, &slow, &step);
+        self.label(&step);
+        let k = self.val(&format!("add i64 {i}, 1"));
+        self.emit(&format!("{n} = and i64 {k}, {mask}"));
+        self.br(&check);
         self.label(&hit);
-        let f = self.offset(&c, 24);
-        let f = self.val(&format!("load ptr, ptr {f}"));
-        let none = self.val(&format!("icmp eq ptr {f}, null"));
-        let cached = self.val(&format!("select i1 {none}, ptr null, ptr {c}"));
+        let f = self.offset(&e, 8);
+        let cached = self.val(&format!("load ptr, ptr {f}, align 8"));
         self.br(&done);
         self.label(&slow);
-        let found = self.val(&format!("call ptr @\"runtime.rtItab\"(ptr nest null, ptr {interface}, ptr {word}, ptr {site}){}", self.effects(crate::Effects::Args)));
+        let found = self.val(&format!("call ptr @\"runtime.typeAssert\"(ptr nest null, ptr {site}, ptr {word}){}", self.effects(crate::Effects::Args)));
+        self.br(&done);
         self.label(&done);
-        self.val(&format!("phi ptr [{cached}, %{hit}], [{found}, %{slow}]"))
+        self.val(&format!("phi ptr [null, %{nil}], [{cached}, %{hit}], [{found}, %{slow}]"))
     }
     /// The value of type `t` in an interface known to hold it.
     pub(crate) fn unpack(&mut self, data: &str, word: &str, t: Ty) -> String {

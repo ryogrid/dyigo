@@ -131,6 +131,8 @@ pub struct Emit {
     type_names: HashMap<u128, u32>,
     itabs: HashMap<(Ty, Ty), String>,
     static_itabs: Vec<String>,
+    /// The caches of assertions to interfaces, which point to tables on the heap (design/o3/04-assertion-caches.md).
+    assert_sites: Vec<String>,
     zero_size: u64,
     ntypelinks: usize,
     /// Result types of all functions.
@@ -175,7 +177,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<
     let mut g = Emit {
         p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
-        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(), defers: Default::default(),
+        rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], assert_sites: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(), defers: Default::default(),
     };
     g.program();
     let order = g.call_graph();
@@ -245,6 +247,13 @@ impl Emit {
         self.reflect_calls();
         self.drop_checks();
         let itabs: Vec<_> = self.static_itabs.iter().map(|s| format!("ptr {s}")).collect();
+        if !self.assert_sites.is_empty() {
+            let mask = self.bytes(&[1]);
+            for s in std::mem::take(&mut self.assert_sites) {
+                roots.push(format!("{{ptr, i64, i64, ptr}} {{ptr {s}, i64 24, i64 1, ptr {mask}}}"));
+            }
+            self.define("@itab.empty", "constant ", "{i64, ptr, ptr} zeroinitializer, align 8");
+        }
         let n = roots.len();
         self.define("@go.roots", "constant ", &format!("[{n} x {{ptr, i64, i64, ptr}}] [{}]", roots.join(", ")));
         self.define("@go.itabs", "constant ", &format!("[{} x ptr] [{}]", itabs.len(), itabs.join(", ")));

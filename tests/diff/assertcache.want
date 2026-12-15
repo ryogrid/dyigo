@@ -1,0 +1,5 @@
+exit 0
+6 3000 3000 147000 36000
+198525
+false -
+panic: interface conversion: main.H is not main.Namer: missing method Name
