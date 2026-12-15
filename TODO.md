@@ -437,8 +437,12 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
     with a variable count, `willreturn` on conversions, attributes of allocation results, unused global maps.
     Done in part (design/o3/11-small-ones.md): rotations with variable counts, `make([]T, 0)`, `len([]rune(s))`; the rest dropped after
     review. Nothing for goopg, as expected.
-12. [ ] **`move2heap`** (01 #43, 03 #22): stack arrays for slices built by appends that escape at the end. High cost.
-13. [ ] **Profile data for LLVM** (03 #39): only matters with a profile.
+12. [-] **`move2heap`** (01 #43, 03 #22): stack arrays for slices built by appends that escape at the end. High cost.
+    Postponed after review (design/o3/12-move2heap.md): the slices of this shape in goopg end with one element; nothing to gain.
+13. [-] **Profile data for LLVM** (03 #39): only matters with a profile.
+    Postponed: only with a profile, which is not measured.
+14. [ ] **Appends of a spread may use the array in the frame** (found while reviewing 12): `append(s, xs...)` onto an empty slice
+    that does not escape, when the length fits, as single appends do.
 
 ## M5 Scheduler port
 
