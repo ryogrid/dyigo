@@ -175,10 +175,12 @@ impl Analysis<'_> {
                 let n = self.constant(cap).map_or(Some(MAX_VARIABLE / size), |n| u64::try_from(n).ok())?;
                 n.checked_mul(size)
             }
-            Stmt::Append { dst, elems, spread: None, .. } => {
+            Stmt::Append { dst, elems, spread, .. } => {
                 let size = slice(dst).max(1);
                 let n = MAX_FIRST / size;
-                (n >= elems.len() as u64).then_some(n * size)
+                // A spread fits or not at run time (design/o3/14-spread-appends-in-frame.md).
+                let fits = if spread.is_some() { n > 0 } else { n >= elems.len() as u64 };
+                fits.then_some(n * size)
             }
             _ => None,
         }

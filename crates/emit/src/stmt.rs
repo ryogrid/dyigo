@@ -924,14 +924,21 @@ impl Emit {
             ExprKind::Var(v) => self.f.appended.insert(v),
             _ => true,
         };
-        if matches!(mem, Storage::Stack | Storage::Caller(_)) && size > 0 && room >= elems.len() as u64 && spread.is_none() && first && place.is_none() {
+        // A spread fits or not at run time (design/o3/14-spread-appends-in-frame.md); in functions that call runtime.GC, pointers in the
+        // frame array would outlive their use.
+        let fits = if spread.is_some() { room > 0 && !(late && self.p.types.has_pointers(el)) } else { room >= elems.len() as u64 };
+        if matches!(mem, Storage::Stack | Storage::Caller(_)) && size > 0 && fits && first && place.is_none() {
             let used = self.alloca_ll("i8", 1);
             self.f.allocas.push_str(&format!("  store i8 0, ptr {used}\n"));
             let (stack, heap) = (self.new_label("stack"), self.new_label("heap"));
             let empty = self.val(&format!("icmp eq i64 {len}, 0"));
             let u = self.val(&format!("load i8, ptr {used}"));
             let unused = self.val(&format!("icmp eq i8 {u}, 0"));
-            let c = self.val(&format!("and i1 {empty}, {unused}"));
+            let mut c = self.val(&format!("and i1 {empty}, {unused}"));
+            if spread.is_some() {
+                let small = self.val(&format!("icmp ule i64 {extra}, {room}"));
+                c = self.val(&format!("and i1 {c}, {small}"));
+            }
             self.cond_br(&c, &stack, &heap);
             self.label(&stack);
             let array = self.p.types.mk(Kind::Array(room as i64, el));

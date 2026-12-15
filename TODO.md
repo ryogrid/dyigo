@@ -441,8 +441,9 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
     Postponed after review (design/o3/12-move2heap.md): the slices of this shape in goopg end with one element; nothing to gain.
 13. [-] **Profile data for LLVM** (03 #39): only matters with a profile.
     Postponed: only with a profile, which is not measured.
-14. [ ] **Appends of a spread may use the array in the frame** (found while reviewing 12): `append(s, xs...)` onto an empty slice
+14. [x] **Appends of a spread may use the array in the frame** (found while reviewing 12): `append(s, xs...)` onto an empty slice
     that does not escape, when the length fits, as single appends do.
+    Done (design/o3/14-spread-appends-in-frame.md), also in memory of the caller. `pgbench -S`: 490 to 475 objects per transaction.
 
 ## M5 Scheduler port
 
