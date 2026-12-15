@@ -1009,10 +1009,40 @@ impl Emit {
             let from = self.here();
             self.cond_br(&same, &l, &d);
             self.label(&l);
-            let r = self.val(&format!("call i8 @rt_iface_eq(ptr {w1}, ptr {d1}, ptr {w2}, ptr {d2})"));
-            let r = self.val(&format!("icmp ne i8 {r}, 0"));
+            // Without the interpreter (design/o3/10-equal-functions.md): nil, then values in the data word, then the type's function.
+            let [nonnil, comparable, direct, func, none, after] = ["nonnil", "comparable", "direct", "func", "none", "after"].map(|x| self.new_label(x));
+            let nil = self.val(&format!("icmp eq ptr {w1}, null"));
+            self.cond_br(&nil, &after, &nonnil);
+            self.label(&nonnil);
+            let eq = self.offset(&w1, 24);
+            let eq = self.val(&format!("load ptr, ptr {eq}, align 8"));
+            let missing = self.val(&format!("icmp eq ptr {eq}, null"));
+            self.cond_br(&missing, &none, &comparable);
+            self.label(&none);
+            // Panics: the type is not comparable. The panic leaves by returning (to code that unwinds), so the result is used.
+            let r0 = self.val(&format!("call i8 @rt_iface_eq(ptr {w1}, ptr {d1}, ptr {w2}, ptr {d2})"));
+            let r0 = self.val(&format!("icmp ne i8 {r0}, 0"));
+            self.br(&after);
+            self.label(&comparable);
+            let f = self.offset(&w1, 20);
+            let f = self.val(&format!("load i8, ptr {f}, align 4"));
+            let f = self.val(&format!("and i8 {f}, 32"));
+            let is_direct = self.val(&format!("icmp ne i8 {f}, 0"));
+            self.cond_br(&is_direct, &direct, &func);
+            self.label(&direct);
+            let r1 = self.val(&format!("icmp eq ptr {d1}, {d2}"));
+            self.br(&after);
+            self.label(&func);
+            let code = self.val(&format!("load ptr, ptr {eq}, align 8"));
+            let r2 = self.val(&format!("call i8 {code}(ptr nest {eq}, ptr {d1}, ptr {d2})"));
+            let r2 = self.val(&format!("icmp ne i8 {r2}, 0"));
+            self.br(&after);
+            self.label(&after);
+            let r = self.val(&format!("phi i1 [true, %{l}], [{r0}, %{none}], [{r1}, %{direct}], [{r2}, %{func}]"));
+            let r_from = after.clone();
+            self.br(&d);
             self.label(&d);
-            let c = self.val(&format!("phi i1 [false, %{from}], [{r}, %{l}]"));
+            let c = self.val(&format!("phi i1 [false, %{from}], [{r}, %{r_from}]"));
             return negate(self, c);
         }
         if types.is_string(t) {
@@ -1123,6 +1153,19 @@ impl Emit {
         // Strings last.
         parts.sort_by_key(|x| matches!(x.1, Part::Value(t) if self.p.types.is_string(t)));
         let (no, done) = (self.new_label("differ"), self.new_label("done"));
+        // The lengths of all strings before the bytes of any, as gc: the bytes need not be readable if a length differs.
+        let strings: Vec<u64> = parts.iter().filter(|x| matches!(x.1, Part::Value(t) if self.p.types.is_string(t))).map(|x| x.0).collect();
+        if strings.len() > 1 {
+            for off in strings {
+                let (a, b) = (self.offset(p, off + 8), self.offset(q, off + 8));
+                let a = self.val(&format!("load i64, ptr {a}, align 8"));
+                let b = self.val(&format!("load i64, ptr {b}, align 8"));
+                let c = self.val(&format!("icmp eq i64 {a}, {b}"));
+                let next = self.new_label("equal");
+                self.cond_br(&c, &next, &no);
+                self.label(&next);
+            }
+        }
         for (off, part) in parts {
             let (a, b) = (self.offset(p, off), self.offset(q, off));
             let c = match part {

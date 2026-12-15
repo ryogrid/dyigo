@@ -88,6 +88,20 @@ impl Emit {
     /// A function that compares two values of type `t`, for its descriptor, unless it is better done in general.
     /// Types with the same parts share it. Oracle: cmd/compile/internal/reflectdata/alg.go.
     pub(crate) fn equal_func(&mut self, t: Ty) -> Option<String> {
+        if self.p.types.is_interface(t) {
+            // Two in all (design/o3/10-equal-functions.md).
+            let empty = self.p.types.is_empty_interface(t);
+            let symbol = format!("@type.eq.{}", if empty { "eface" } else { "iface" });
+            if self.defined.insert(symbol.clone()) {
+                self.begin();
+                let (a, b) = (self.load(t, "%p"), self.load(t, "%q"));
+                let c = self.compare(dyigo_tir::CmpOp::Eq, &a, &b, t);
+                let r = self.val(&format!("zext i1 {c} to i8"));
+                self.term(&format!("ret i8 {r}"));
+                self.finish_as("type:.eq", true, "type.alg", &symbol, "i8", "ptr nest %ctx, ptr %p, ptr %q");
+            }
+            return Some(symbol);
+        }
         let mut parts = vec![];
         if !self.equal_parts(t, 0, &mut parts) {
             return None;
