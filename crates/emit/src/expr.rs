@@ -243,6 +243,10 @@ impl Emit {
                 self.conversion(&v, x.ty, t, e.mem)
             }
             ExprKind::ToIface(x) => {
+                if let Some(d) = self.constant_literal(x) {
+                    let w = if self.p.types.is_empty_interface(t) { self.rtype(x.ty) } else { self.itab(t, x.ty) };
+                    return self.aggregate("{ptr, ptr}", &[("ptr", &w), ("ptr", &d)]);
+                }
                 let v = self.expr(x);
                 self.to_iface(&v, x, t, e.mem)
             }
@@ -583,6 +587,29 @@ impl Emit {
             self.define(&name, "constant ", &format!("{ll} {init}, align {align}"));
         }
         Some(name)
+    }
+    /// Read-only memory for the data word of an interface holding a literal of constants (design/o3/09-constant-literals-in-interfaces.md).
+    fn constant_literal(&mut self, x: &Expr) -> Option<String> {
+        let t = x.ty;
+        let mut e = x;
+        while let ExprKind::Convert(y) = &e.kind {
+            e = y;
+        }
+        let ExprKind::Aggregate(parts) = &e.kind else { return None };
+        let size = self.p.types.size_align(t).0;
+        if size == 0 || size > crate::MAX_COPY || self.p.types.is_interface(t) || self.p.types.is_direct(t) || self.p.types.size_align(e.ty).0 != size {
+            return None;
+        }
+        let zero = |p: &Expr| match p.data() {
+            Some(Data::Zero) => true,
+            Some(Data::Int(i)) => i == 0.into(),
+            _ => false,
+        };
+        if parts.iter().all(|(_, p)| zero(p)) {
+            self.zero_size = self.zero_size.max(size);
+            return Some("@go.zero".into());
+        }
+        self.literal(t, parts, true)
     }
     /// Stores a value into new, zeroed memory, building aggregates in place.
     fn fill(&mut self, p: &str, e: &Expr) {

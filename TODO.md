@@ -427,8 +427,10 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
    Postponed with 6: goopg has 7 such loops, none hot.
 8. [x] **Facts about lengths for LLVM** (02 #1–4): `nuw`/`nsw`, `inbounds`, `!range` on lengths.
    Done (design/o3/08-length-facts.md): `!range` on loads of lengths, flags on slicing and appends. goopg: the same instructions.
-9. [ ] **Constant composite literals converted to interfaces** point at read-only data (01 #25).
-10. [ ] **`==` of large structs by generated functions** (01 #33) instead of interpreting the descriptor.
+9. [x] **Constant composite literals converted to interfaces** point at read-only data (01 #25).
+   Done (design/o3/09-constant-literals-in-interfaces.md); nothing on the paths measured in goopg, for general programs.
+10. [ ] **Equality of interfaces without the interpreter**, rescoped from "`==` of large structs by generated functions" (01 #33) after
+    review (design/o3/10-equal-functions.md): structs are about 0.1 % now, interfaces 0.37 %.
 11. [ ] **Small ones** (survey item 13 and 14): `select` in inlinable functions, `make([]T, 0)`, `[]byte(a+b)`, `len([]rune(s))`, rotations
     with a variable count, `willreturn` on conversions, attributes of allocation results, unused global maps.
 12. [ ] **`move2heap`** (01 #43, 03 #22): stack arrays for slices built by appends that escape at the end. High cost.
