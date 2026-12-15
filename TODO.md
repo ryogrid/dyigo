@@ -381,7 +381,8 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
 2. [x] **What calls of the runtime do to memory** (11, attribute inference; 6, redundant pure calls). Map lookups, itab lookups and the like
    read memory only, so that LLVM may merge two lookups and move them out of loops.
    Done (design/o2/02-runtime-calls.md): no measurable change in goopg (`pgbench -S` 675 against 675 thousand instructions, TPC-H the same).
-3. [ ] **Read-only globals** (11). Package variables with static data that nothing writes after initialisation become constants.
+3. [x] **Read-only globals** (11). Package variables with static data that nothing writes after initialisation become constants.
+   Done (design/o2/03-read-only-globals.md): 1156 of 11188 globals of goopg, used in 5218 places; no measurable change of its instructions.
 4. [ ] **Type switches by binary search** (3, type switch simplification). The cases are compared one by one now; gc searches the hashes.
 5. [ ] **Calls of interface methods with few targets** (3, speculative and whole-program devirtualisation). Up to four possible types:
    compare the type and call directly, which LLVM can then inline. goopg has 1870 such calls with two to four targets.

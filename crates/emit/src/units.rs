@@ -13,7 +13,7 @@ pub(crate) struct Def {
     text: Mutex<String>,
     importable: bool,
     /// What other modules declare.
-    decl: String,
+    pub(crate) decl: String,
     scope: Option<Scope>,
 }
 
@@ -448,6 +448,10 @@ impl Modules {
             // sync/atomic are in it, too.
             let leaf = if s.starts_with("rt_") || self.externals.contains_key(&s) { " \"gc-leaf-function\"" } else { "" };
             if let Some(d) = self.defs.get(&s) {
+                // The value of a read-only global names other symbols.
+                if d.decl.contains(" available_externally ") {
+                    references(&d.decl, &mut work);
+                }
                 ir += &d.decl;
             } else if let Some(d) = self.intrinsics.get(&s) {
                 references(d, &mut work);

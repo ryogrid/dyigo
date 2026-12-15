@@ -1,0 +1,3 @@
+exit 0
+one b 3 [1 20 3] Jello x 6 1 3 true
+{true false} {true true} 8 [5 1 1] 11 [a B] 42 UP b 2

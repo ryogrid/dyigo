@@ -8,6 +8,7 @@ mod calls;
 mod combine;
 mod data;
 mod defers;
+mod readonly;
 mod expr;
 mod lifetime;
 mod liveness;
@@ -143,6 +144,9 @@ pub struct Emit {
 /// Variables of more bytes are not split, see `keep_whole`.
 const WHOLE: u64 = 256;
 
+/// Read-only globals up to this size are copied into the modules that use them.
+const MAX_COPY: u64 = 4096;
+
 /// What a call of the runtime does to memory: it reads any; it writes nothing the program sees, or only through its pointer arguments.
 #[derive(Clone, Copy)]
 pub(crate) enum Effects {
@@ -175,6 +179,14 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<
 
 impl Emit {
     fn program(&mut self) {
+        let read_only = readonly::find(&self.p, &self.p.funcs);
+        if std::env::var_os("DYIGO_TIMES").is_some() {
+            let mut loads = 0;
+            for f in &self.p.funcs {
+                walk(&f.body, &mut |s| s.exprs(&mut |e| count_globals(e, &self.p.globals, &read_only, &mut loads)));
+            }
+            eprintln!("{} of {} globals are read-only; {loads} uses of them in code", read_only.len(), self.p.globals.len());
+        }
         let globals = std::mem::take(&mut self.p.globals);
         let mut roots = vec![];
         for g in &globals {
@@ -194,9 +206,16 @@ impl Emit {
             }
             let (ll, init) = self.global_init(&globals, g.ty, init);
             // reflect relies on faults of writes to this.
-            let kind = if g.symbol == "runtime.staticuint64s" { "constant " } else { "global " };
+            let constant = g.symbol == "runtime.staticuint64s" || read_only.contains(&g.symbol);
+            let kind = if constant { "constant " } else { "global " };
             self.define(&name, kind, &format!("{ll} {init}, align {align}"));
-            if self.p.types.has_pointers(g.ty) && size > 0 {
+            // Other modules see the value of small ones (design/o2/03-read-only-globals.md).
+            if read_only.contains(&g.symbol) && size <= MAX_COPY {
+                let k = units::key(&name);
+                self.defs.get_mut(&k).unwrap().decl = format!("{name} = available_externally hidden constant {ll} {init}, align {align}\n");
+            }
+            // Static data cannot point into the heap.
+            if self.p.types.has_pointers(g.ty) && size > 0 && !constant {
                 roots.push(self.root(&name, g.ty));
             }
         }
@@ -1320,6 +1339,13 @@ fn hash128(b: &[u8]) -> u128 {
 fn quoted(s: &str) -> String {
     format!("@\"{}\"", escape(s.as_bytes()))
 }
+fn count_globals(e: &Expr, globals: &[Global], read_only: &HashSet<String>, n: &mut usize) {
+    if let ExprKind::Global(g) = e.kind {
+        *n += read_only.contains(&globals[g as usize].symbol) as usize;
+    }
+    e.children(&mut |x| count_globals(x, globals, read_only, n));
+}
+
 fn global_name(g: &Global) -> String {
     if g.foreign { quoted(&g.symbol) } else { quoted(&format!("var.{}", g.symbol)) }
 }
