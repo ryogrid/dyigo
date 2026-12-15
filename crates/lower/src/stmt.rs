@@ -113,6 +113,103 @@ impl Lower<'_> {
         out
     }
 
+    /// `for k := range m { delete(m, k) }` and `for i := range a { a[i] = zero }` become `clear` (design/o2/08-clear-idioms.md).
+    /// Oracle: isMapClear and arrayRangeClear in cmd/compile/internal/walk/range.go.
+    fn clear_idiom(&mut self, key: Option<E>, value: Option<E>, define: bool, x: E, body: &'static ast::Block) -> bool {
+        let (Some(k), None, true, [stmt]) = (key, value, define, &body.stmts[..]) else { return false };
+        let Some(ko) = self.new_object(k) else { return false };
+        let xt = self.type_of(x);
+        let is_key = |l: &Self, e: E| matches!(unparen(e).kind, ast::ExprKind::Ident(_)) && l.object(unparen(e)) == Some(ko);
+        match (self.p.types.ukind(xt).clone(), &stmt.kind) {
+            (Kind::Map(kt, _), S::Expr(call)) => {
+                let ast::ExprKind::Call { fun, args, spread: false } = &unparen(call).kind else { return false };
+                if self.builtin_of(fun) != Some(dyigo_types2::BuiltinId::Delete) || args.len() != 2 || !self.same_safe(&args[0], x) || !is_key(self, &args[1]) {
+                    return false;
+                }
+                // A NaN key is never deleted by delete, but by clear.
+                if !self.p.types.reflexive(kt) {
+                    return false;
+                }
+                let m = self.expr(x);
+                self.push(Stmt::Clear(m));
+                true
+            }
+            (Kind::Slice(et), S::Assign { op: None, lhs, rhs }) | (Kind::Array(_, et), S::Assign { op: None, lhs, rhs }) => {
+                let ([l], [r]) = (&lhs[..], &rhs[..]) else { return false };
+                let ast::ExprKind::Index(a, i) = &unparen(l).kind else { return false };
+                if i.len() != 1 || !is_key(self, &i[0]) || !self.same_safe(a, x) || !self.zero_of(r, et) {
+                    return false;
+                }
+                if let Kind::Array(n, _) = self.p.types.ukind(xt) {
+                    // Ranged by value, the loop sees a copy, but stores to the original: all of it becomes zero. Not for
+                    // arrays without elements, of which `a[:]` could fault.
+                    if *n == 0 {
+                        return false;
+                    }
+                    let place = self.expr(x);
+                    let addr = self.addr_of(place);
+                    let st = self.p.types.mk(Kind::Slice(et));
+                    self.push(Stmt::Clear(TE::new(st, ExprKind::Slice(Box::new(addr), [None, None, None]))));
+                    return true;
+                }
+                let v = self.expr(x);
+                self.push(Stmt::Clear(v));
+                true
+            }
+            _ => false,
+        }
+    }
+    /// Do two expressions denote the same, without side effects? Oracle: ir.SameSafeExpr.
+    fn same_safe(&self, a: E, b: E) -> bool {
+        use ast::ExprKind as K;
+        match (&unparen(a).kind, &unparen(b).kind) {
+            (K::Ident(_), K::Ident(_)) => self.object(unparen(a)).is_some() && self.object(unparen(a)) == self.object(unparen(b)),
+            (K::Selector(x, f), K::Selector(y, g)) => f.name == g.name && self.c.info.selections.contains_key(&unparen(a).id) && self.same_safe(x, y),
+            (K::Star(x), K::Star(y)) => self.same_safe(x, y),
+            _ => false,
+        }
+    }
+    /// Is the expression a zero value of exactly type `t`? Oracle: ir.IsZero.
+    fn zero_of(&mut self, e: E, t: Ty) -> bool {
+        if self.is_nil(e) {
+            return true;
+        }
+        if self.type_of(e) != t {
+            return false;
+        }
+        if let Some(v) = self.tv(e).val.clone() {
+            return match self.p.types.ukind(t) {
+                Kind::Basic(_) => {
+                    let c = self.constant(&v, t);
+                    match c.kind {
+                        ExprKind::Bool(b) => !b,
+                        ExprKind::Str(s) => s.is_empty(),
+                        ExprKind::Int(i) => i == 0.into(),
+                        ExprKind::Float(f) => f == 0.0 && f.is_sign_positive(),
+                        ExprKind::Complex(r, i) => r == 0.0 && i == 0.0 && r.is_sign_positive() && i.is_sign_positive(),
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+        }
+        let ast::ExprKind::CompositeLit { elems, .. } = &unparen(e).kind else { return false };
+        match self.p.types.ukind(t).clone() {
+            Kind::Struct(fields) => elems.iter().enumerate().all(|(i, el)| {
+                let ft = match &el.key {
+                    Some(k) => match &k.kind {
+                        ast::ExprKind::Ident(n) => fields.iter().find(|f| dyigo_tir::types::unqualified(&f.name) == n).map(|f| f.ty),
+                        _ => None,
+                    },
+                    None => fields.get(i).map(|f| f.ty),
+                };
+                ft.is_some_and(|ft| self.zero_of(&el.value, ft))
+            }),
+            Kind::Array(_, et) => elems.iter().all(|el| self.zero_of(&el.value, et)),
+            _ => false,
+        }
+    }
+
     /// The new variable declared by an identifier on the left of `:=`, if any.
     fn new_object(&self, l: E) -> Option<dyigo_types2::ObjId> {
         self.c.info.defs.get(&l.pos).copied().filter(|o| o.is_some())
@@ -696,6 +793,9 @@ impl Lower<'_> {
     // ---- range
 
     fn range(&mut self, key: Option<E>, value: Option<E>, define: bool, x: E, body: &'static ast::Block, label: Option<&str>) {
+        if self.clear_idiom(key, value, define, x, body) {
+            return;
+        }
         let xt = self.type_of(x);
         if matches!(self.p.types.ukind(xt), Kind::Func(_)) {
             return self.range_func(key, value, define, x, body, label);

@@ -54,6 +54,11 @@ an array ranged by value; must stay loops: `[]any` with `= 0`, `""` and `T{}`, `
 another slice, a body with more; a labelled loop that a `goto` targets; a file with `//go:build go1.20`. IR checks: `mapclear`,
 `memclrHasPointers`, and no loop with `rt_poll` for a `[]byte`. The test suites.
 
+## A difference from gc
+
+For a nil `*[0]int`, gc panics in `for i := range p { p[i] = 0 }`, which runs no round (a nil dereference, from its clearing code);
+with another body it does not. dyigo leaves arrays of length 0 alone and does not panic, as the specification says.
+
 ## Review
 
 An agent reviewed the first version. Taken in: zero values must have the element type (interfaces), only array and struct literals count

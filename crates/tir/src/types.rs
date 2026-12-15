@@ -218,6 +218,17 @@ impl Types {
     pub fn is_string(&self, t: Ty) -> bool {
         self.basic(t) == Some(Basic::String)
     }
+    /// Is `x == x` true for all values of the type? Not for floats (NaN), and so not for interfaces, which may hold them.
+    /// Oracle: types.IsReflexive.
+    pub fn reflexive(&self, t: Ty) -> bool {
+        match self.ukind(t) {
+            Kind::Basic(b) => !matches!(b, Basic::Float32 | Basic::Float64 | Basic::Complex64 | Basic::Complex128),
+            Kind::Interface(_) => false,
+            Kind::Array(_, e) => self.reflexive(*e),
+            Kind::Struct(f) => f.iter().all(|f| self.reflexive(f.ty)),
+            _ => true,
+        }
+    }
     pub fn comparable(&self, t: Ty) -> bool {
         match self.ukind(t) {
             Kind::Slice(_) | Kind::Map(..) | Kind::Func(_) => false,
