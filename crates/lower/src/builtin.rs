@@ -113,7 +113,7 @@ impl Lower<'_> {
         self.builtin_apply(b, vals, rt)
     }
 
-    fn convert_nil(&mut self, v: TE, t: Ty) -> TE {
+    pub(crate) fn convert_nil(&mut self, v: TE, t: Ty) -> TE {
         if v.ty == types::INVALID { TE::zero(t) } else { v }
     }
 

@@ -113,6 +113,57 @@ impl Lower<'_> {
         out
     }
 
+    /// `m[k] = append(m[k], args...)` with one lookup (design/o3/01-map-append.md): the map, the key and the other arguments are evaluated
+    /// first, then runtime.mapassign gives the slot, to which the values are appended. Oracle: walkAssign and order.stmt (OAS) in
+    /// cmd/compile/internal/walk.
+    fn map_append(&mut self, l: E, r: E) -> bool {
+        let (ast::ExprKind::Index(x, k), ast::ExprKind::Call { fun, args, spread }) = (&unparen(l).kind, &unparen(r).kind) else { return false };
+        let ([k], Some(first)) = (&k[..], args.first()) else { return false };
+        let ast::ExprKind::Index(x2, k2) = &unparen(first).kind else { return false };
+        if self.builtin_of(fun) != Some(dyigo_types2::BuiltinId::Append) || k2.len() != 1 || !self.same_safe(x, x2) || !self.same_key(k, &k2[0]) {
+            return false;
+        }
+        let mt = self.type_of(x);
+        let Kind::Map(kt, vt) = *self.p.types.ukind(mt) else { return false };
+        // The extension by make(..., n) keeps its own form.
+        if *spread && matches!(&unparen(&args[1]).kind, ast::ExprKind::Call { fun, .. } if self.builtin_of(fun) == Some(dyigo_types2::BuiltinId::Make)) {
+            return false;
+        }
+        let m = self.expr(x);
+        let m = self.temp(m);
+        let key = self.expr_as(k, kt);
+        let key = self.temp(key);
+        let et = self.p.types.elem(vt);
+        let (mut elems, mut from) = (vec![], None);
+        if *spread {
+            let f = self.expr(&args[1]);
+            let f = self.convert_nil(f, vt);
+            from = Some(self.temp(f));
+        } else {
+            for a in &args[1..] {
+                let v = self.expr_as(a, et);
+                elems.push(self.temp(v));
+            }
+        }
+        let pt = self.p.types.ptr(vt);
+        let dst = self.dst(pt);
+        self.push(Stmt::MapSlot { dst, map: m, key });
+        let slot = self.var(dst).deref(&self.p.types);
+        let dst = self.dst(vt);
+        self.push(Stmt::Append { dst, slice: slot.clone(), elems, spread: from, mem: Storage::Heap });
+        let v = self.var(dst);
+        self.push(Stmt::Assign(Some(slot), v));
+        true
+    }
+    /// The same key in both places: the same variable or field path, or the same constant.
+    fn same_key(&self, a: E, b: E) -> bool {
+        match (&self.tv(a).val, &self.tv(b).val) {
+            (Some(x), Some(y)) => format!("{x:?}") == format!("{y:?}"),
+            (None, None) => self.same_safe(a, b),
+            _ => false,
+        }
+    }
+
     /// `for k := range m { delete(m, k) }` and `for i := range a { a[i] = zero }` become `clear` (design/o2/08-clear-idioms.md).
     /// Oracle: isMapClear and arrayRangeClear in cmd/compile/internal/walk/range.go.
     fn clear_idiom(&mut self, key: Option<E>, value: Option<E>, define: bool, x: E, body: &'static ast::Block) -> bool {
@@ -419,6 +470,9 @@ impl Lower<'_> {
             }
             S::Assign { op: None, lhs, rhs } => {
                 if let ([l], [r]) = (&lhs[..], &rhs[..]) {
+                    if self.map_append(l, r) {
+                        return;
+                    }
                     let l = self.lhs(l);
                     let v = match self.lhs_type(&l) {
                         Some(t) => self.expr_as(r, t),

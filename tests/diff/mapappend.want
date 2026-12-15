@@ -1,0 +1,19 @@
+exit 0
+map[a:[1 2 3] b:[1 2 3] c:[]] 3
+index panic: runtime error: index out of range [5] with length 3
+deref panic: runtime error: invalid memory address or nil pointer dereference
+divide panic: runtime error: integer divide by zero
+spread panic: runtime error: slice bounds out of range [:5] with capacity 3
+3
+[3]
+nil map panic: assignment to entry in nil map
+nil map index panic: runtime error: index out of range [5] with length 3
+[9 2] [3]
+[9 2 4] 104
+map[0:[0 3 6 9] 1:[1 4 7] 2:[2 5 8]]
+map[{1 2}:[x y]]
+2
+unhashable panic: hash of unhashable type: []int
+499500
+2
+[7 1] [5] [1] map[1:[2]] 3
