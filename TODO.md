@@ -395,9 +395,11 @@ each gets a design in [design/o2/](design/o2/) that an agent reviews before it i
    work on the machine), the same instructions.
 6. [x] **Switches over constant strings** (8, switch simplification): by length, then by binary search, instead of one comparison per case.
    Done (design/o2/06-string-switches.md): by length, then by words of up to 8 bytes, which LLVM makes switches of. 358 such switches in goopg.
-7. [ ] **No zeroing of memory that is overwritten at once** (7, redundant zero initialisation): `make` followed by `copy`, and the like.
+7. [x] **No zeroing of memory that is overwritten at once** (7, redundant zero initialisation): `make` followed by `copy`, and the like.
+   Done (design/o2/07-make-copy.md): `runtime.makeslicecopy`, as gc. About a dozen such pairs in goopg; no measurable change.
 8. [ ] **Idioms of clearing** (1, idiom recognition): `for k := range m { delete(m, k) }` and loops that store zeros into slices with pointers.
-9. [ ] **Polls in loops once per many rounds** (9, strip mining). Polls cost up to 1.5 % of the instructions of TPC-H on goopg.
+9. [-] **Polls in loops once per many rounds** (9, strip mining). Polls cost up to 1.5 % of the instructions of TPC-H on goopg.
+   Dropped after measurement (design/o2/09-polls.md): the safe variants gain nothing measurable.
 10. [ ] **Recursive functions inlined once into themselves** (11, limited inlining of recursive functions), for walks over trees.
 
 ## M5 Scheduler port

@@ -94,6 +94,8 @@ struct FuncState {
     ranges: lifetime::Ranges,
     /// A checkpoint is taken.
     resumable: bool,
+    /// A `make` and the `copy` that follows it, emitted as one call: the statements, the source, and how many were copied.
+    fused: Option<(*const Stmt, *const Stmt, Expr, String)>,
     /// Calls of the runtime can have attributes for what they do to memory (design/o2/02-runtime-calls.md).
     attributed: bool,
     /// The records of deferred calls to be called directly at the end, with their thunks, see `defers.rs`.

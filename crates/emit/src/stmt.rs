@@ -24,6 +24,7 @@ impl Emit {
                 skip -= 1;
                 continue;
             }
+            self.make_copy(&v[i..]);
             if let Some(n) = self.type_switch(&v[i..]).or_else(|| self.string_switch(&v[i..])) {
                 for s in &v[i..i + n] {
                     for v in self.f.ranges.end.remove(&(s as *const Stmt)).unwrap_or_default() {
@@ -222,6 +223,42 @@ impl Emit {
             return String::new();
         }
         self.val(&call)
+    }
+
+    /// `m := make([]T, n); copy(m, s)` (design/o2/07-make-copy.md): notes the pair, which `stmt` then emits as one call of
+    /// runtime.makeslicecopy. Oracle: orderMakeSliceCopy in cmd/compile/internal/walk/order.go.
+    fn make_copy(&mut self, list: &[Stmt]) {
+        let Some(Stmt::MakeSlice { dst: t, len, cap, mem: Storage::Heap }) = list.first() else { return };
+        let same = match (&len.kind, &cap.kind) {
+            (ExprKind::Var(a), ExprKind::Var(b)) => a == b,
+            (ExprKind::Int(a), ExprKind::Int(b)) => a == b,
+            _ => false,
+        };
+        if !same {
+            return;
+        }
+        let mut rest = list[1..].iter().filter(|s| !matches!(s, Stmt::At(_)));
+        let mut next = rest.next();
+        let mut m = *t;
+        match next {
+            Some(Stmt::Declare(v, Expr { kind: ExprKind::Var(u), .. })) | Some(Stmt::Assign(Some(Expr { kind: ExprKind::Var(v), .. }), Expr { kind: ExprKind::Var(u), .. }))
+                if *u == *t && !self.p.vars[*v as usize].by_ref() =>
+            {
+                m = *v;
+                next = rest.next();
+            }
+            _ => {}
+        }
+        let Some(copy @ Stmt::Copy { to: Expr { kind: ExprKind::Var(to), .. }, from, .. }) = next else { return };
+        // A variable or a constant: evaluating it earlier changes nothing. The element types are identical (or bytes and a string).
+        let source = match &from.kind {
+            ExprKind::Var(u) => *u != m && *u != *t,
+            ExprKind::Str(_) => true,
+            _ => false,
+        };
+        if *to == m && source {
+            self.f.fused = Some((&list[0] as *const Stmt, copy as *const Stmt, from.clone(), String::new()));
+        }
     }
 
     /// A run of tests of a type switch for concrete types, searched by the hash of the type (design/o2/04-type-switches.md).
@@ -527,6 +564,24 @@ impl Emit {
                 self.emit(&format!("call void @\"runtime.closechan\"(ptr nest null, ptr {})", null(&c)));
             }
             Stmt::TypeAssert { dst, ok, x } => self.type_assert(*dst, *ok, x),
+            Stmt::MakeSlice { dst, len, .. } if self.f.fused.as_ref().is_some_and(|f| std::ptr::eq(f.0, s)) => {
+                let from = self.f.fused.as_ref().unwrap().2.clone();
+                let t = self.p.vars[*dst as usize].ty;
+                let n = self.int(len);
+                let v = self.expr(&from);
+                let (p, m) = self.parts(from.ty, &v);
+                let rt = self.rtype(self.p.types.elem(t));
+                let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
+                let a = self.val(&format!("call {r} ptr @\"runtime.makeslicecopy\"(ptr nest null, ptr {rt}, i64 {n}, i64 {m}, ptr {}){e}", null(&p)));
+                let v = self.aggregate(SLICE, &[("ptr", &a), ("i64", &n), ("i64", &n)]);
+                self.set_dst(Some(*dst), &v);
+                let copied = self.val(&format!("call i64 @llvm.smin.i64(i64 {n}, i64 {m})"));
+                self.f.fused.as_mut().unwrap().3 = copied;
+            }
+            Stmt::Copy { dst, .. } if self.f.fused.as_ref().is_some_and(|f| std::ptr::eq(f.1, s)) => {
+                let copied = self.f.fused.take().unwrap().3;
+                self.set_dst(*dst, &copied);
+            }
             Stmt::MakeSlice { dst, len, cap, mem } => {
                 let (n, c) = (self.int(len), self.int(cap));
                 let v = self.make_slice(self.p.vars[*dst as usize].ty, &n, &c, *mem);

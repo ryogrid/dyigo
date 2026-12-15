@@ -24,7 +24,7 @@ const CALLED: &[&str] = &[
     "runtime.mallocgcSmallScanNoHeaderSC4", "runtime.mallocgcSmallScanNoHeaderSC5", "runtime.mallocgcSmallScanNoHeaderSC6",
     "runtime.mallocgcSmallScanNoHeaderSC7", "runtime.mallocgcSmallNoScanSC2", "runtime.mallocgcSmallNoScanSC3",
     "runtime.mallocgcSmallNoScanSC4", "runtime.mallocgcSmallNoScanSC5", "runtime.mallocgcSmallNoScanSC6", "runtime.mallocgcSmallNoScanSC7",
-    "runtime.makeslice", "runtime.growslice", "runtime.typedslicecopy", "runtime.memclrHasPointers", "runtime.wbMove", "runtime.wbZero",
+    "runtime.makeslice", "runtime.makeslicecopy", "runtime.growslice", "runtime.typedslicecopy", "runtime.memclrHasPointers", "runtime.wbMove", "runtime.wbZero",
     "runtime.concatstring2", "runtime.concatstring3", "runtime.concatstring4", "runtime.concatstring5", "runtime.concatstrings",
     "runtime.convT16", "runtime.convT32", "runtime.convT64", "runtime.convTstring", "runtime.convTslice", "runtime.intstring",
     "runtime.slicebytetostring", "runtime.slicerunetostring", "runtime.stringtoslicebyte", "runtime.stringtoslicerune",
