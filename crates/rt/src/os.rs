@@ -25,8 +25,8 @@ pub unsafe extern "C" fn rt_exit(code: i32) -> ! {
 }
 #[no_mangle]
 pub unsafe extern "C" fn rt_abort() -> ! {
-    libc::signal(libc::SIGABRT, libc::SIG_DFL);
-    libc::abort()
+    // A handler of C code may catch it (crash in signal_unix.go).
+    crate::signal::die_from_signal(libc::SIGABRT)
 }
 /// Opens /dev/null in place of standard file descriptors that are closed. Oracle: fds_unix.go.
 pub unsafe fn checkfds() {

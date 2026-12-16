@@ -9,7 +9,8 @@ use crate::lock::{futexsleep, futexwakeup, lock, unlock};
 use crate::proc;
 use crate::runtime2::*;
 use std::ptr::{addr_of, addr_of_mut, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering::*};
+use std::fmt::Write;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
 pub type CFunc = unsafe extern "C" fn(*mut libc::c_void) -> i32;
 
@@ -47,6 +48,8 @@ pub unsafe extern "C" fn cgocall(f: CFunc, arg: *mut libc::c_void, saved: *const
 #[repr(C)]
 pub struct Callback {
     pub outer: *mut Callback,
+    /// From the context function of SetCgoTraceback, or 0.
+    pub ctxt: usize,
     /// The stack pointer of g0 before the call to C, see rt_cgocallback.
     g0_sp: usize,
     ncgo: i32,
@@ -70,7 +73,7 @@ impl Callback {
 
 /// Calls the Go function `f`, which was made by cgo for an exported function.
 #[no_mangle]
-pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i32, _context: usize) {
+pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i32, context: usize) {
     let foreign = getg().is_null();
     if foreign {
         needm();
@@ -84,6 +87,7 @@ pub unsafe extern "C" fn crosscall2(f: CFunc, frame: *mut libc::c_void, _size: i
         // C code has switched to a stack of its own, whose size is not known.
         (*g0).stackguard0 = 0;
     }
+    (*mp).cgo_ctxt = context;
     rt_cgocallback(f, frame, (*mp).isextra && (*mp).ncgo == 0);
     if foreign {
         bindm();
@@ -97,7 +101,7 @@ pub unsafe extern "C" fn callbackg(f: CFunc, frame: *mut libc::c_void, foreign: 
     let saved = ((*gp).syscallpc, (*gp).syscallsp, (*gp).syscallbp, (*gp).syscallregs);
     // rt_cgocallback has pushed the old one.
     let g0_sp = *((*(*mp).g0).sched.sp as *const usize);
-    let mut c = Callback { outer: (*gp).callback, g0_sp, ncgo: (*mp).ncgo };
+    let mut c = Callback { outer: (*gp).callback, ctxt: std::mem::take(&mut (*mp).cgo_ctxt), g0_sp, ncgo: (*mp).ncgo };
     (*gp).callback = &raw mut c;
     let was_in_c = std::mem::replace(&mut (*mp).incgo, false);
     // The goroutine must not leave the thread, where C code expects the callback to return.
@@ -184,17 +188,118 @@ unsafe extern "C" fn thread_exit(mp: *mut libc::c_void) {
     libc::pthread_sigmask(libc::SIG_SETMASK, &mask, null_mut());
 }
 
-/// Called first by exported functions, possibly by a constructor of a library. The result is
-/// for crosscall2 and `_cgo_release_context`: there is no context without SetCgoTraceback.
+/// Called first by exported functions, possibly by a constructor of a library. The result is the context of the
+/// callback for crosscall2 and `_cgo_release_context`, from the context function of SetCgoTraceback. Oracle:
+/// gcc_libinit.c.
 #[no_mangle]
 pub unsafe extern "C" fn _cgo_wait_runtime_init_done() -> usize {
     while READY.load(Acquire) == 0 {
         futexsleep(&READY, 0, -1);
     }
-    0
+    let f = CONTEXT.load(Acquire);
+    if f == 0 {
+        return 0;
+    }
+    let mut arg = [0usize];
+    call_c(f, arg.as_mut_ptr().cast(), true);
+    arg[0]
 }
 #[no_mangle]
-pub extern "C" fn _cgo_release_context(_context: usize) {}
+pub unsafe extern "C" fn _cgo_release_context(context: usize) {
+    let f = CONTEXT.load(Acquire);
+    if context != 0 && f != 0 {
+        let mut arg = [context];
+        call_c(f, arg.as_mut_ptr().cast(), true);
+    }
+}
+
+// ---- runtime.SetCgoTraceback. Oracle: traceback.go.
+
+static TRACEBACK: AtomicUsize = AtomicUsize::new(0);
+static CONTEXT: AtomicUsize = AtomicUsize::new(0);
+static SYMBOLIZER: AtomicUsize = AtomicUsize::new(0);
+
+#[no_mangle]
+pub extern "C" fn rt_set_cgo_traceback(traceback: usize, context: usize, symbolizer: usize) {
+    TRACEBACK.store(traceback, Release);
+    CONTEXT.store(context, Release);
+    SYMBOLIZER.store(symbolizer, Release);
+}
+/// type cgoTracebackArg
+#[repr(C)]
+struct TracebackArg {
+    context: usize,
+    sig_context: usize,
+    buf: *mut usize,
+    max: usize,
+}
+/// type cgoSymbolizerArg
+#[repr(C)]
+pub struct SymbolizerArg {
+    pub pc: usize,
+    pub file: *const libc::c_char,
+    pub lineno: usize,
+    pub func: *const libc::c_char,
+    pub entry: usize,
+    pub more: usize,
+    pub data: usize,
+}
+/// Calls a function of C with one argument: directly in signal handlers and threads of C, otherwise on g0.
+unsafe fn call_c(f: usize, arg: *mut libc::c_void, direct: bool) {
+    let g = getg();
+    if direct || g.is_null() || g == (*(*g).m).g0 {
+        let f: unsafe extern "C" fn(*mut libc::c_void) = std::mem::transmute(f);
+        f(arg)
+    } else {
+        rt_asmcgocall(std::mem::transmute::<usize, CFunc>(f), arg);
+    }
+}
+/// The addresses of C code for a callback with `context`, or for the signal context `sig`. Oracle: cgoContextPCs.
+pub unsafe fn traceback(context: usize, sig: usize, buf: &mut [usize], direct: bool) -> usize {
+    let f = TRACEBACK.load(Acquire);
+    if f == 0 || context == 0 && sig == 0 {
+        return 0;
+    }
+    buf.fill(0);
+    let mut arg = TracebackArg { context, sig_context: sig, buf: buf.as_mut_ptr(), max: buf.len() };
+    call_c(f, (&raw mut arg).cast(), direct);
+    buf.iter().position(|p| *p == 0).unwrap_or(buf.len())
+}
+/// Calls the symbolizer for `arg`, if there is one.
+pub unsafe fn symbolize(arg: &mut SymbolizerArg, direct: bool) -> bool {
+    let f = SYMBOLIZER.load(Acquire);
+    if f != 0 {
+        call_c(f, (arg as *mut SymbolizerArg).cast(), direct);
+    }
+    f != 0
+}
+/// Prints frames of C code. Oracle: printCgoTraceback.
+pub unsafe fn print_traceback(pcs: &[usize], direct: bool) {
+    let mut out = String::new();
+    let mut arg: SymbolizerArg = std::mem::zeroed();
+    for &pc in pcs {
+        arg.pc = pc;
+        loop {
+            if !symbolize(&mut arg, direct) {
+                let _ = writeln!(out, "non-Go function at pc={pc:#x}");
+                break;
+            }
+            let text = |p: *const libc::c_char| std::ffi::CStr::from_ptr(p).to_string_lossy();
+            let _ = writeln!(out, "{}", if arg.func.is_null() { "non-Go function".into() } else { text(arg.func) });
+            out.push('\t');
+            if !arg.file.is_null() {
+                let _ = write!(out, "{}:{} ", text(arg.file), arg.lineno);
+            }
+            let _ = writeln!(out, "pc={pc:#x}");
+            if arg.more == 0 {
+                break;
+            }
+        }
+    }
+    arg.pc = 0;
+    symbolize(&mut arg, direct);
+    crate::write_stderr(out.as_bytes());
+}
 
 /// The wrappers made by cgo compare two results of this to find out whether a callback has moved
 /// the stack, which never happens.

@@ -11,8 +11,8 @@ As asked on 2026-12-16; earlier open items keep their place after these.
 1. **S1 Goroutine stacks** (below, analysis/reduce-goroutine-stack): O3 dense slots with overflow segments, then O1 shrinking in
    place at collections. In progress.
 2. [x] **M7 cgo in the standard library** (`net`, `os/user`): the files that import "C", as gc builds them with cgo.
-3. **M7 the rest of the cgo contract**: `runtime.SetCgoTraceback`, forwarding of signals to handlers of C, `runtime/cgo/*.c`
-   (the failing tests of `crash_cgo_test.go`, such as `TestCgoSigfwd`).
+3. [x] **M7 the rest of the cgo contract**: `runtime.SetCgoTraceback`, forwarding of signals to handlers of C. Open:
+   `runtime/cgo/*.c` and library modes (M7 below); tests that need CPU profiles.
 4. Then the open items as before: B1-7 (P-256, peak memory; bent again for the suites that build now, and the report), O4 item 7
    (R4, branch `wip/r4-busywait`), O4's items of compatibility.
 
@@ -662,8 +662,12 @@ Open items:
       (`fixedbugs/issue9110.go`, which sleeps 1 ms between steps, failed once in that check under load and passed when
       repeated, 48 times in parallel as well.)
 - [ ] SWIG
-- [ ] Complete cgo contract (the failing tests of `crash_cgo_test.go`): `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals:
-      after the item above
+- [x] cgo contract: forwarding of signals to handlers of C installed before the runtime (`sigfwdgo`, `dieFromSignal`),
+      `SetCgoTraceback` (context of callbacks, C frames in `Callers` and `CallersFrames`, C frames in crashes): TestCgoSigfwd,
+      TestCatchPanic, TestCgoCrashTraceback and TestCgoTracebackContext pass. Of `crash_cgo_test.go` these still fail:
+      those that need CPU profiles (TestCgoPprof*, TestCgoCCodeSIGPROF, TestCgoTracebackContextProfile, TestCgoCallbackPprof)
+      and TestCgoCallbackX15 (gc's register use).
+- [ ] `runtime/cgo/*.c` compiled from the official tree; library modes
 - [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`
 - [ ] `c-archive`, `c-shared`
 - [ ] Official cgo tests; header and layout comparison

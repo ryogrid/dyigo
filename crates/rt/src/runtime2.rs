@@ -241,6 +241,8 @@ pub struct M {
     /// The thread has ended.
     pub free: AtomicBool,
     pub need_perthread_syscall: AtomicBool,
+    /// The context of SetCgoTraceback for the callback that crosscall2 is starting.
+    pub cgo_ctxt: usize,
     pub g0_storage: G,
 }
 

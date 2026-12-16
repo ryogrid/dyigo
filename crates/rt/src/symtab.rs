@@ -197,6 +197,15 @@ impl Table {
         frames
     }
     fn find(&mut self, pc: usize) -> Option<Vec<Frame>> {
+        // Not in the code of the executable: addresses of C code from SetCgoTraceback, for example. Units of the
+        // debug information may begin at 0.
+        extern "C" {
+            static __executable_start: u8;
+            static etext: u8;
+        }
+        if !(&raw const __executable_start as usize..&raw const etext as usize).contains(&pc) {
+            return None;
+        }
         let context = self.context.take()?;
         self.read = true;
         let mut out = vec![];
@@ -277,6 +286,45 @@ fn returns(pc: usize, trap: bool) -> &'static Return {
     t.release();
     slot.store(r as *const Return as *mut Return, Release);
     r
+}
+
+/// Frames of C code at `pc`, from the symbolizer of SetCgoTraceback; empty without one. Oracle: expandCgoFrames.
+#[no_mangle]
+pub unsafe extern "C" fn rt_cgo_frames(pc: usize) -> Pair {
+    // The address and length of the frames, which are never freed.
+    static CACHE: Mutex<Option<HashMap<usize, (usize, usize)>>> = Mutex::new(None);
+    if let Some(&(p, n)) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(&pc)) {
+        return Pair(p, n);
+    }
+    let mut found = vec![];
+    let mut arg: crate::cgo::SymbolizerArg = std::mem::zeroed();
+    arg.pc = pc;
+    let text = |p: *const libc::c_char| if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() };
+    while crate::cgo::symbolize(&mut arg, false) {
+        found.push((text(arg.func), text(arg.file), arg.lineno as i64, arg.entry));
+        if arg.more == 0 {
+            break;
+        }
+    }
+    if found.is_empty() {
+        return Pair(0, 0);
+    }
+    arg.pc = 0;
+    crate::cgo::symbolize(&mut arg, false);
+    let frames: &'static [Frame] = {
+        let mut guard = TABLE.lock().unwrap();
+        let t = table(&mut guard);
+        let v: Vec<Frame> = found
+            .iter()
+            .map(|(name, file, line, entry)| Frame {
+                name: t.string(name), file: t.string(file), line: *line, start_line: 0, entry: *entry, func: null(), params: false,
+                wrapper: false,
+            })
+            .collect();
+        v.leak()
+    };
+    CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(pc, (frames.as_ptr() as usize, frames.len()));
+    Pair(frames.as_ptr() as usize, frames.len())
 }
 
 /// The calls at an address, which may be one made by `runtime.Callers`.
@@ -360,12 +408,32 @@ std::arch::global_asm!(
 /// Fills `pcs` with the addresses of the callers after skipping `skip` of them;
 /// the first is the function that calls rt_callers. Oracle: tracebackPCs.
 unsafe extern "C" fn callers(skip: usize, pcs: *mut usize, max: usize, fp: usize, pc: usize) -> usize {
-    collect_pcs(|f| walk(getg(), pc, false, fp, f), skip, pcs, max)
+    let g = getg();
+    collect_pcs(|f| walk(g, pc, false, fp, f), (*g).callback, skip, pcs, max)
 }
-unsafe fn collect_pcs(walk: impl FnOnce(&mut dyn FnMut(Physical) -> bool), mut skip: usize, pcs: *mut usize, max: usize) -> usize {
+/// `callback` is the innermost call from C to Go of the goroutine whose stack is walked, if the addresses of the C code
+/// that made the calls are wanted (SetCgoTraceback).
+unsafe fn collect_pcs(
+    walk: impl FnOnce(&mut dyn FnMut(Physical) -> bool), mut callback: *const crate::cgo::Callback, mut skip: usize, pcs: *mut usize,
+    max: usize,
+) -> usize {
     let mut n = 0;
     let mut callee_raises = false;
     walk(&mut |p| {
+        // Frames older than a callback: the C code that called back comes first.
+        while !callback.is_null() && (callback as usize) < p.fp {
+            let mut buf = [0usize; 32];
+            let k = crate::cgo::traceback((*callback).ctxt, 0, &mut buf, false);
+            for pc in &buf[..k] {
+                if skip > 0 {
+                    skip -= 1;
+                } else if n < max {
+                    *pcs.add(n) = *pc;
+                    n += 1;
+                }
+            }
+            callback = (*callback).outer;
+        }
         let r = returns(p.pc, p.trap);
         for (f, pc) in r.frames.iter().zip(r.pcs) {
             let elided = f.wrapper && !callee_raises;
@@ -394,7 +462,7 @@ pub unsafe extern "C" fn rt_goroutine_profile(pcs: *mut usize, depth: usize, lab
     let mut add = |g: *mut G| {
         if n < max {
             let to = pcs.add(n * depth);
-            let k = collect_pcs(|f| walk_other(g, f), 0, to, depth);
+            let k = collect_pcs(|f| walk_other(g, f), std::ptr::null(), 0, to, depth);
             if k < depth {
                 *to.add(k) = 0;
             }

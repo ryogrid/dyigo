@@ -20,7 +20,78 @@ unsafe fn handle(sig: i32, f: Handler, flags: i32) {
     libc::sigaction(sig, &sa, null_mut());
 }
 
+// ---- forwarding to handlers that C code installed before the program started. Oracle: sigfwdgo, dieFromSignal.
+
+/// The handlers before the runtime's own, and whether they take three arguments.
+static FWD: [std::sync::atomic::AtomicUsize; 65] = [const { std::sync::atomic::AtomicUsize::new(0) }; 65];
+/// Signals that the runtime handles; dieFromSignal clears its bit (handlingSig).
+static HANDLING: AtomicU64 = AtomicU64::new(!0);
+
+unsafe fn save_handlers() {
+    for s in 1..65 {
+        let mut old: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(s, std::ptr::null(), &mut old) == 0 {
+            FWD[s as usize].store(old.sa_sigaction, Relaxed);
+        }
+    }
+}
+fn is_panic_signal(sig: i32) -> bool {
+    matches!(sig, libc::SIGSEGV | libc::SIGBUS | libc::SIGFPE)
+}
+/// Is the signal not the runtime's matter, and has it been passed on to the handler before it, or ignored? Oracle: sigfwdgo.
+unsafe fn forwarded(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) -> bool {
+    let Some(f) = FWD.get(sig as usize).map(|f| f.load(Relaxed)) else { return false };
+    if HANDLING.load(Relaxed) & 1 << sig == 0 {
+        if f == libc::SIG_IGN {
+            return true;
+        }
+        if f == libc::SIG_DFL {
+            libc::signal(sig, libc::SIG_DFL);
+            die_from_signal(sig);
+        }
+        call(f, sig, info, uc);
+        return true;
+    }
+    if f == libc::SIG_DFL {
+        return false;
+    }
+    let code = (*info).si_code;
+    let from_user = code == libc::SI_USER || code == libc::SI_TKILL;
+    if (from_user || !is_panic_signal(sig)) && sig != libc::SIGPIPE {
+        return false;
+    }
+    // In Go code the runtime handles it.
+    let g = getg();
+    if !g.is_null() && !(*g).m.is_null() && !(*(*g).m).curg.is_null() && !(*(*g).m).incgo && !only_c(g) {
+        return false;
+    }
+    if f != libc::SIG_IGN {
+        call(f, sig, info, uc);
+    }
+    true
+}
+unsafe fn call(f: usize, sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    // A handler of one argument ignores the others.
+    let f: Handler = std::mem::transmute(f);
+    f(sig, info, uc)
+}
+/// Ends the process with `sig`, through a handler of C code if one was there before the runtime's. Oracle: dieFromSignal.
+pub unsafe fn die_from_signal(sig: i32) -> ! {
+    let mut set = std::mem::zeroed();
+    libc::sigemptyset(&mut set);
+    libc::sigaddset(&mut set, sig);
+    libc::pthread_sigmask(libc::SIG_UNBLOCK, &set, null_mut());
+    HANDLING.fetch_and(!(1 << sig), SeqCst);
+    libc::raise(sig);
+    libc::usleep(1000);
+    libc::signal(sig, libc::SIG_DFL);
+    libc::raise(sig);
+    libc::usleep(1000);
+    libc::_exit(2)
+}
+
 pub unsafe fn init() {
+    save_handlers();
     // Not blocked while handled: a fault in Go code does not return from here.
     for s in [libc::SIGSEGV, libc::SIGBUS] {
         handle(s, fault, libc::SA_NODEFER);
@@ -139,9 +210,14 @@ pub extern "C" fn rt_signals_ignored() -> u64 {
     INITIALLY_IGNORED.load(Relaxed)
 }
 
-extern "C" fn nothing(_: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {}
+extern "C" fn nothing(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    unsafe { forwarded(sig, info, uc) };
+}
 
 extern "C" fn throw(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    if unsafe { forwarded(sig, info, uc) } {
+        return;
+    }
     let name = match sig {
         libc::SIGQUIT => "SIGQUIT: quit",
         libc::SIGABRT => "SIGABRT: abort",
@@ -193,6 +269,9 @@ unsafe fn only_c(g: *const G) -> bool {
 
 /// Ends the program as sighandler and fatalsignal of the oracle do.
 extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
+    if unsafe { forwarded(sig, info, uc) } {
+        return;
+    }
     let name = match sig {
         libc::SIGSEGV => "SIGSEGV: segmentation violation",
         libc::SIGBUS => "SIGBUS: bus error",
@@ -218,6 +297,12 @@ extern "C" fn fatal_in_c(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_
         }
         if in_c(g) {
             write_stderr(b"\nsignal arrived during cgo execution\n\n");
+            // The frames of the C code, if SetCgoTraceback has given the means. Oracle: cgoSigtramp, printCgoTraceback.
+            let mut buf = [0usize; 32];
+            let n = crate::cgo::traceback(0, uc as usize, &mut buf, true);
+            if n > 0 {
+                crate::cgo::print_traceback(&buf[..n], true);
+            }
             // The C code may hold the lock of malloc, which the traceback needs.
             libc::signal(libc::SIGALRM, libc::SIG_DFL);
             libc::alarm(3);
@@ -280,6 +365,10 @@ extern "C" fn fault(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void)
         if matches!((*info).si_code, libc::SI_USER | libc::SI_TKILL) {
             return throw(sig, info, uc); // no fault, but sent by somebody
         }
+        // A fault in C code, which a handler of C installed before the program started may handle.
+        if forwarded(sig, info, uc) {
+            return;
+        }
         let g = getg();
         if crate::cgo::enabled() && (only_c(g) || in_c(g)) {
             fatal_in_c(sig, info, uc);
@@ -324,8 +413,11 @@ static WANTED: AtomicU64 = AtomicU64::new(0);
 /// Handlers that have not finished.
 static DELIVERING: AtomicU32 = AtomicU32::new(0);
 
-extern "C" fn notify(sig: i32, _: *mut libc::siginfo_t, _: *mut libc::c_void) {
+extern "C" fn notify(sig: i32, info: *mut libc::siginfo_t, uc: *mut libc::c_void) {
     unsafe {
+        if forwarded(sig, info, uc) {
+            return;
+        }
         let errno = *libc::__errno_location();
         DELIVERING.fetch_add(1, SeqCst);
         if WANTED.load(SeqCst) & 1 << (sig - 1) != 0 {

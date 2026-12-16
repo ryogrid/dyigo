@@ -80,6 +80,19 @@ C functions run on g0, the stack of the thread (`crates/rt/src/cgo.rs`,
   because C threads may call Go. The oracle behaves the same.
 - Faults and `abort` in C code end the program with the oracle's message, the traceback of the
   goroutine and status 2. On a thread of C code alone, the signal has its default action.
+- **Forwarding of signals** (`sigfwdgo`, `crates/rt/src/signal.rs`).
+  - The runtime records the handlers that existed when it started, for example those installed by constructors of C
+    code.
+  - Faults that arise in C code go to such a handler, as do signals that the runtime no longer handles.
+  - A crash with `GOTRACEBACK=crash` raises SIGABRT as `dieFromSignal` does, so that a handler of C can catch it.
+- **`runtime.SetCgoTraceback`** (`crates/rt/src/cgo.rs`).
+  - The context function runs when C calls Go and when the call returns: in `_cgo_wait_runtime_init_done` and
+    `_cgo_release_context`, as `gcc_libinit.c` does. Its value goes with the callback (`Callback::ctxt`).
+  - `runtime.Callers` inserts the addresses that the traceback function gives for that context where the walk passes
+    the callback.
+  - `CallersFrames` asks the symbolizer about addresses outside the executable's code.
+  - A fault in C code prints the C frames from the signal context, as `cgoSigtramp` and `printCgoTraceback` do.
+- **`net` and `os/user`** are built with their cgo files, as with gc.
 
 `cgoCheckPointer` and `cgoCheckResult` are the official code. The heap does not know the
 types of objects, so for pointers of unknown type (`unsafe.Pointer`) every word of the
@@ -96,8 +109,10 @@ object counts that has the value of a Go pointer, even if it is a `uintptr`.
   `src/runtime/race` are C++ as well; they keep `-race` possible later, although it is
   not a goal now.
 - **Library modes**: the entry `_rt0_amd64_lib` and the signal rules for programs
-  whose `main` is not Go (`signal_unix.go`), forwarding of signals to handlers of C code.
-- cgo in the standard library (`net`, `os/user`), SWIG.
+  whose `main` is not Go (`signal_unix.go`).
+- SWIG.
+- Tests that need CPU profiles (`TestCgoPprof*`, `TestCgoCCodeSIGPROF`, `TestCgoTracebackContextProfile`), which are
+  not ported.
 - `GOEXPERIMENT=cgocheck2` needs write barriers.
 - `checkLinkerInputFile` of `cmd/go`, which looks for linker scripts and spec files
   in the directory of a package, and caching of C objects.

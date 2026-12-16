@@ -116,6 +116,11 @@ func (ci *Frames) advance() bool {
 	for len(ci.next) == 0 && len(ci.callers) > 0 {
 		ci.pc, ci.callers = ci.callers[0], ci.callers[1:]
 		ci.next = callFrames(ci.pc)
+		if len(ci.next) == 0 && cgoTracebackSet.symbolizer != nil {
+			// Code of C, which the symbolizer of SetCgoTraceback may know (expandCgoFrames).
+			p, n := rt_cgo_frames(ci.pc)
+			ci.next = unsafe.Slice(p, n)
+		}
 	}
 	return len(ci.next) > 0
 }
@@ -321,4 +326,23 @@ func runtime_expandFinalInlineFrame(stk []uintptr) []uintptr {
 
 // SetCgoTraceback records three C functions to use to gather
 // traceback information from C code.
-func SetCgoTraceback(version int, traceback, context, symbolizer unsafe.Pointer) {}
+func SetCgoTraceback(version int, traceback, context, symbolizer unsafe.Pointer) {
+	if version != 0 {
+		panic("unsupported version")
+	}
+	if cgoTracebackSet.traceback != nil && cgoTracebackSet.traceback != traceback ||
+		cgoTracebackSet.context != nil && cgoTracebackSet.context != context ||
+		cgoTracebackSet.symbolizer != nil && cgoTracebackSet.symbolizer != symbolizer {
+		panic("call SetCgoTraceback only once")
+	}
+	cgoTracebackSet.traceback, cgoTracebackSet.context, cgoTracebackSet.symbolizer = traceback, context, symbolizer
+	rt_set_cgo_traceback(traceback, context, symbolizer)
+}
+
+var cgoTracebackSet struct{ traceback, context, symbolizer unsafe.Pointer }
+
+//go:linkname rt_set_cgo_traceback rt_set_cgo_traceback
+func rt_set_cgo_traceback(traceback, context, symbolizer unsafe.Pointer)
+
+//go:linkname rt_cgo_frames rt_cgo_frames
+func rt_cgo_frames(pc uintptr) (*frameInfo, int)
