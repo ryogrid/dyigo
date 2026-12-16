@@ -324,3 +324,19 @@ are unchanged. The cycles differ by 0.5 %, while two copies of the same binary d
 
 The test `tests/diff/gcoff.go` (collections forced by a memory limit) fails in about one of five runs under load, with
 and without O1.
+
+## etcd after O3, O1 and the symbol-table fix
+
+etcd was built from sweet's sources with dyigo at commit `0d21104`. The load was the same as in 2.2, with two runs per binary.
+The "before" binary is sweet's earlier build, which also lacks other changes made since then.
+
+| | Peak RSS | Page tables | Resident in the stack mapping |
+|---|---|---|---|
+| gc | 92–93 MiB | 0.35 MiB | — |
+| dyigo before | 165–169 MiB | 9.3 MiB | 19.4 MiB |
+| dyigo after | 141–142 MiB | 2.4 MiB | 19.2 MiB |
+
+- **Peak RSS.** Most of the 25 MiB less comes from giving back the pages of the executable that the symbol table reads
+  (commit `6c4c42c`).
+- **Page tables.** They drop by 7 MiB because of O3.
+- **Stacks.** At the peak the goroutines are busy, so O1 does not apply and the stacks stay as large.
