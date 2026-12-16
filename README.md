@@ -18,8 +18,10 @@ optimisations that the official compiler leaves out to compile quickly. Compilin
   Go files. Stacks are scanned conservatively.
 - **cgo** works in both directions, with the official calling convention between Go and C.
 - **Modules:** `go.mod` with `replace`, `vendor` and the module cache. Nothing is downloaded.
-- **Missing:** CPU profiles and execution traces of the compiled programs, and assembly files (`.s`) of Go
-  packages, for which variants in Go or Rust are used.
+- **Go assembly:** `.s` files of packages outside the standard library are assembled by gc's assembler (from the oracle
+  toolchain, `tools/build-oracle.sh`) and linked through ABI0 wrappers (design/goasm); the standard library's assembly is replaced by
+  Go and Rust variants.
+- **Missing:** CPU profiles and execution traces of the compiled programs.
 
 The state in detail and the plans are in [TODO.md](TODO.md), the design is in [design/](design/README.md). Every
 optimisation gets a design, is reviewed before it is built, and is checked with the official tests, the tests of the library,
