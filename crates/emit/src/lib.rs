@@ -146,6 +146,8 @@ pub struct Emit {
     /// Calls and the size of the frame, see `drop_checks`.
     calls: HashMap<String, (HashSet<String>, u64)>,
     defers: defers::Defers,
+    /// Are reflect's own tests in the program? Only they set `reflect.callGC`.
+    reflect_tests: bool,
 }
 
 /// Variables of more bytes are not split, see `keep_whole`.
@@ -178,7 +180,9 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<
         p, map, defs: BTreeMap::new(), defined: HashSet::default(), unit_sizes: HashMap::default(), intrinsics: units::intrinsics(level),
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
         rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], assert_sites: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(), defers: Default::default(),
+        reflect_tests: false,
     };
+    g.reflect_tests = g.p.funcs.iter().any(|f| f.package == "reflect_test");
     g.program();
     let order = g.call_graph();
     g.modules(order)
@@ -387,7 +391,9 @@ impl Emit {
             return;
         }
 
-        self.f.dead = liveness::dead_variables(&self.p, f, &self.p.collecting);
+        // reflect.Value.call calls runtime.GC if `callGC`, which only reflect's tests set: kept in memory, its variables would
+        // cost a third of the time of a call through reflection.
+        self.f.dead = if f.package == "reflect" && !self.reflect_tests { None } else { liveness::dead_variables(&self.p, f, &self.p.collecting) };
         self.f.resumable = f.frame.is_some() && self.defers.resumable.contains(&id);
         // The runtime's own allocations can start a collection, which writes globals of these packages.
         let own = |p: &str| matches!(p, "runtime" | "sync" | "internal/sync" | "unique" | "weak") || p.starts_with("internal/runtime/") || p.starts_with("runtime/");
