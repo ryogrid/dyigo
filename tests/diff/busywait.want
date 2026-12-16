@@ -1,0 +1,4 @@
+exit 0
+global ok
+field ok
+1000

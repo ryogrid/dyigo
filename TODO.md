@@ -191,7 +191,7 @@ Open items of part 1, with the places they belong to:
 - [ ] `fixedbugs/issue46725.go`: LLVM keeps a large result of a `//go:noinline` function in a slot of
       the frame, which the conservative scan sees. It passed while `//go:noinline` was ignored. See
       `clear_dead` in `crates/emit/src/lib.rs`
-- [ ] `fmt` allocates a third more than gc in `BenchmarkScanRecursiveInt`; not examined
+- [x] `fmt` allocates a third more than gc in `BenchmarkScanRecursiveInt`: now the same (O4 item 6)
 - [ ] Compile time: code generation from TIR is a third of a build with all objects in the cache, and
       sequential (`Emit::program`); only putting modules together is parallel
 - [ ] The cache: a package's module contains only the functions that a program reaches, so few modules
@@ -469,8 +469,10 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
 5. [ ] **Compile time**: the inlining limits, and code generation from TIR in parallel.
    Step 1 done (design/o4/05-compile-time.md): the limit of text that LLVM compiles at once follows the available memory; goopg
    without a cache 138 to 100 s, peak memory 4.4 to 7.3 GB.
-6. [ ] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
-7. [ ] **R4: plain loads and stores that race** (`Emit::load`, `Emit::store`).
+6. [x] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
+   Solved meanwhile: 1592 allocations per operation in both, dyigo 15.6 ms against gc's 18.2.
+7. [ ] **R4: plain loads and stores that race** (WIP on this branch: built and measured, goopg the same instructions; the full
+   check `target/ck2.sh` remains, then merge) (`Emit::load`, `Emit::store`).
 8. [ ] **Compatibility**: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
    inlined calls in heap profiles; profiles of contention of the runtime's locks; CPU profiles and the execution tracer; the rest of cgo
    (`SetCgoTraceback`, `c-archive`, `c-shared`); DWARF.

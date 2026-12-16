@@ -494,6 +494,11 @@ impl Emit {
                 self.label(&top);
                 self.stmts(body);
                 self.label(&format!("L{label}.cont"));
+                if post.is_empty() {
+                    // Loops of the form `for cond {}` read memory again in each round, as gc's code does, so that waiting for a
+                    // variable that another goroutine sets ends (risk R4, design/o4/07-racy-accesses.md). No instruction.
+                    self.emit("call void asm sideeffect \"\", \"~{memory}\"()");
+                }
                 self.stmts(post);
                 self.br(&top);
                 self.label(&format!("L{label}.brk"));
