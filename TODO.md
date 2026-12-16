@@ -509,7 +509,8 @@ Designed in [design/goasm/](design/goasm/README.md), reviewed; not started. gc's
 of its objects to ELF, ABI0 wrappers and entries, the stack checks against dyigo's `g`. Phases (design/goasm/05):
 
 0. [ ] Verify assumptions: gc's prologue against `rt_tls_g` (growth past 64 KiB, preemption), alignment of `DATA` tables.
-1. [ ] Converter `crates/goobj`: reader of go1.27.4 objects, ELF writer, names, relocations, sections, DWARF units for names.
+1. [x] Converter `crates/goobj`: reader of go1.27.4 objects, ELF writer, names, relocations, sections. Checked on a sample and on
+   the assembly of crypto/sha256, sha512, aes/gcm, nistec and math/big. DWARF units for names: with phase 4.
 2. [ ] Build path: `.s` files in the loader, symbol ABIs, bodyless functions defined in assembly, the assembler in the driver, cache.
 3. [ ] Calls into assembly: ABI0 layout, wrappers, `rt_call_abi0`.
 4. [ ] Runtime entries and stack checks: `memmove`, `morestack_noctxt`, `morestack`, the TLS relocation.
