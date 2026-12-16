@@ -1,6 +1,6 @@
 # O4.1 Hashes with AES
 
-Status: design, to be reviewed. Item 1 of "O4" in TODO.md.
+Status: dropped after review: gc's AES hash costs as much per transaction as dyigo's portable one (see "Review"). Item 1 of "O4" in TODO.md.
 
 ## Now
 
@@ -41,3 +41,16 @@ page), int32, int64 and struct keys, `maphash` values compared for equality of e
 lookups of many keys (no excess collisions: the number of probes is not observable, so only results); `hash/maphash` tests of the
 library; the map tests of `runtime` and `internal/runtime/maps`. `GODEBUG` has no switch for the hash; a run on a processor without AES
 cannot be had, so the fallback path is tested at `-march=v1`. Cycles of goopg under `pgbench -S`.
+
+## Review
+
+An agent compared the profiles of goopg under `pgbench -S` built by gc and by dyigo: gc spends 1.08 % of its cycles in `memHashAES` and
+0.14 % in `memHash32AES`/`memHash64AES`, dyigo 1.17 % in `memHashFallback`; per transaction that is about 4.05 and 4.09 thousand cycles.
+Nearly all keys are shorter than 16 bytes, where both are a short chain of dependent instructions (three `aesenc` against `mulx`). The
+only gain would be inlining the path for short keys into the map access, about 0.1 % of the cycles. Not built.
+
+It also found what the build would have had to get right, kept here for a later attempt: a load of 16 bytes past the end of a key is
+undefined behaviour in LLVM IR wherever it is (inline assembly or in-bounds loads of 8, 4 and 1 bytes instead); `-march=native` on
+machines with AVX-512 chooses level 4, whose features lack AES, so the choice of the file needs its own flag shared by lowering and
+emission; `checkMasksAndShiftsAlignment` must stay in the overlay; the Go bodies of `memHash*AES` must call the fallbacks directly, or
+they recurse through `MemHash`; a known-answer test against gc with the same key schedule.

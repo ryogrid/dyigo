@@ -453,8 +453,9 @@ The open items of the sections above that can be built, without those known to g
 profile; kernels of the collector for AVX-512: not on Zen 3; O3 item 6: nothing hot in goopg), by expected use, then those of
 compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an agent reviews before it is built.
 
-1. [ ] **Hashes with AES** for maps and `maphash`, as gc's assembly (`internal/runtime/maps/memhash_amd64.s`): `memHashFallback` is
+1. [-] **Hashes with AES** for maps and `maphash`, as gc's assembly (`internal/runtime/maps/memhash_amd64.s`): `memHashFallback` is
    1.2 % of the cycles of `pgbench -S`.
+   Dropped after review (design/o4/01-aes-hashes.md): gc's AES hash costs the same per transaction; keys are short.
 2. [ ] **`crypto/sha256` and others with the instructions of the processor** (SHA-NI, AES-NI for `crypto/aes`).
 3. [ ] **Devirtualisation by the flow of types** through fields and variables (`crates/inline/src/devirt.rs`).
 4. [ ] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
