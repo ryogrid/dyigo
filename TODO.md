@@ -456,10 +456,13 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
 1. [-] **Hashes with AES** for maps and `maphash`, as gc's assembly (`internal/runtime/maps/memhash_amd64.s`): `memHashFallback` is
    1.2 % of the cycles of `pgbench -S`.
    Dropped after review (design/o4/01-aes-hashes.md): gc's AES hash costs the same per transaction; keys are short.
-2. [ ] **`crypto/sha256` and others with the instructions of the processor** (SHA-NI, AES-NI for `crypto/aes`).
+2. [x] **`crypto/sha256` and others with the instructions of the processor** (SHA-NI, AES-NI for `crypto/aes`).
    Step 1 done (design/o4/02-crypto-instructions.md): SHA-256 and SHA-1 with SHA-NI in the Rust runtime; 8 KiB: 393 to 2192 MB/s
-   (gc 2342), SHA-1 878 to 2190 (gc 2478). Step 2, AES and GCM: design/o4/02b-aes-gcm.md.
-3. [ ] **Devirtualisation by the flow of types** through fields and variables (`crates/inline/src/devirt.rs`).
+   (gc 2342), SHA-1 878 to 2190 (gc 2478). Step 2 done (design/o4/02b-aes-gcm.md): AES, CTR and GCM with AES-NI and PCLMULQDQ; AES-GCM of 8 KiB 182 to
+   4350 MB/s (gc 6700), CTR 6500 (gc 11150); `crypto/tls` prefers AES-GCM again. Open: interleaving as gc's assembly for the rest.
+3. [-] **Devirtualisation by the flow of types** through fields and variables (`crates/inline/src/devirt.rs`).
+   Dropped after review (design/o4/03-devirt-by-flow.md): all interface calls of goopg are under 1 % of `pgbench -S`, and the hot ones are
+   trees that flow does not narrow. `MAX` of 4 candidates instead of 3 to be measured.
 4. [ ] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
 5. [ ] **Compile time**: the inlining limits, and code generation from TIR in parallel.
 6. [ ] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
