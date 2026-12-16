@@ -1,0 +1,11 @@
+{
+  "id": "page-6.7-a1",
+  "kind": "page",
+  "title": "write page: Statements, Range and Returns",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-6.7-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/6-Type-Checker-types2/6.7-Statements-Range-and-Returns.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

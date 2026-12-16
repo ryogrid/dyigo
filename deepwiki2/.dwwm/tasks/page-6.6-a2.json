@@ -1,0 +1,11 @@
+{
+  "id": "page-6.6-a2",
+  "kind": "page",
+  "title": "write page: Calls and Builtin Functions",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-6.6-a2.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/6-Type-Checker-types2/6.6-Calls-and-Builtin-Functions.md"
+  },
+  "attempt": 2,
+  "issued_at": "2026-12-16T12:48:16Z"
+}

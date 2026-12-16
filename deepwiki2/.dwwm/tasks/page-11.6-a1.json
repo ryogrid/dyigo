@@ -1,0 +1,11 @@
+{
+  "id": "page-11.6-a1",
+  "kind": "page",
+  "title": "write page: Defers, Variable Lifetimes and Liveness",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-11.6-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/11-Code-Generation-emit/11.6-Defers-Variable-Lifetimes-and-Liveness.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

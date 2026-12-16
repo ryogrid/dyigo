@@ -1,0 +1,11 @@
+{
+  "id": "page-3.4-a1",
+  "kind": "page",
+  "title": "write page: Linking the Executable",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-3.4-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/3-The-dyigo-Command-Driver/3.4-Linking-the-Executable.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

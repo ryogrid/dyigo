@@ -1,0 +1,11 @@
+{
+  "id": "page-11.2-a1",
+  "kind": "page",
+  "title": "write page: Modules, Static Data and Read-Only Globals",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-11.2-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/11-Code-Generation-emit/11.2-Modules-Static-Data-and-Read-Only-Globals.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

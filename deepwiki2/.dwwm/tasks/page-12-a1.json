@@ -1,0 +1,11 @@
+{
+  "id": "page-12-a1",
+  "kind": "page",
+  "title": "write page: LLVM Backend",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-12-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/12-LLVM-Backend.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

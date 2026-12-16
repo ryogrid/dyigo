@@ -1,0 +1,526 @@
+{
+  "pages": [
+    {
+      "id": "1",
+      "file": "1-Overview.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "2",
+      "file": "2-Workspace-and-Build-Configuration.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3",
+      "file": "3-The-dyigo-Command-Driver.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4",
+      "file": "4-Syntax-Scanner-AST-and-Parser.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5",
+      "file": "5-Package-Loading.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6",
+      "file": "6-Type-Checker-types2.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "7",
+      "file": "7-gc-Compatibility-Checks-gccheck.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8",
+      "file": "8-Typed-Intermediate-Representation-TIR.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9",
+      "file": "9-Lowering-to-TIR.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10",
+      "file": "10-TIR-Optimizations.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11",
+      "file": "11-Code-Generation-emit.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "12",
+      "file": "12-LLVM-Backend.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13",
+      "file": "13-Runtime-crates-rt.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14",
+      "file": "14-Standard-Library-Overlay.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "15",
+      "file": "15-Official-Test-Runner-dyigo-testdir.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "16",
+      "file": "16-Glossary.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.1",
+      "file": "3-The-dyigo-Command-Driver/3.1-Command-Line-Interface-and-Options.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.2",
+      "file": "3-The-dyigo-Command-Driver/3.2-Front-End-Pipeline-Load-Check-Lower.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.3",
+      "file": "3-The-dyigo-Command-Driver/3.3-Object-Generation-Caching-and-Parallelism.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.4",
+      "file": "3-The-dyigo-Command-Driver/3.4-Linking-the-Executable.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.5",
+      "file": "3-The-dyigo-Command-Driver/3.5-The-dyigo-test-Subcommand.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.6",
+      "file": "3-The-dyigo-Command-Driver/3.6-go-embed-Resolution.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.7",
+      "file": "3-The-dyigo-Command-Driver/3.7-Go-Assembly-Integration.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "3.8",
+      "file": "3-The-dyigo-Command-Driver/3.8-Compiler-Memory-Allocator.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4.1",
+      "file": "4-Syntax-Scanner-AST-and-Parser/4.1-Scanner-and-Source-Positions.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4.2",
+      "file": "4-Syntax-Scanner-AST-and-Parser/4.2-Syntax-Tree-and-Printer.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "4.3",
+      "file": "4-Syntax-Scanner-AST-and-Parser/4.3-Parser-and-Branch-Checks.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.1",
+      "file": "5-Package-Loading/5.1-Loader-and-Package-Discovery.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.2",
+      "file": "5-Package-Loading/5.2-Modules-Vendoring-and-the-Module-Cache.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.3",
+      "file": "5-Package-Loading/5.3-Build-Tags-and-File-Selection.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "5.4",
+      "file": "5-Package-Loading/5.4-cgo-Package-Processing.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.1",
+      "file": "6-Type-Checker-types2/6.1-Checker-Core-Objects-and-Scopes.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.2",
+      "file": "6-Type-Checker-types2/6.2-Declarations-Resolution-and-Initialization-Order.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.3",
+      "file": "6-Type-Checker-types2/6.3-Type-Representation-and-Predicates.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.4",
+      "file": "6-Type-Checker-types2/6.4-Type-Expressions-Signatures-and-Method-Lookup.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.5",
+      "file": "6-Type-Checker-types2/6.5-Expressions-Operands-and-Assignments.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.6",
+      "file": "6-Type-Checker-types2/6.6-Calls-and-Builtin-Functions.md",
+      "status": "done",
+      "attempts": 2
+    },
+    {
+      "id": "6.7",
+      "file": "6-Type-Checker-types2/6.7-Statements-Range-and-Returns.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "6.8",
+      "file": "6-Type-Checker-types2/6.8-Generics-Instantiation-Inference-and-Unification.md",
+      "status": "done",
+      "attempts": 2
+    },
+    {
+      "id": "6.9",
+      "file": "6-Type-Checker-types2/6.9-Constant-Values-and-Representation.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "7.1",
+      "file": "7-gc-Compatibility-Checks-gccheck/7.1-Directives-Linknames-and-Embed-Patterns.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "7.2",
+      "file": "7-gc-Compatibility-Checks-gccheck/7.2-Type-Size-and-Frame-Limits.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.1",
+      "file": "8-Typed-Intermediate-Representation-TIR/8.1-Program-Functions-and-Statements.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.2",
+      "file": "8-Typed-Intermediate-Representation-TIR/8.2-Interned-Concrete-Types.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "8.3",
+      "file": "8-Typed-Intermediate-Representation-TIR/8.3-Traversal-and-Call-Graph-Components.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.1",
+      "file": "9-Lowering-to-TIR/9.1-Lowering-Driver-and-Package-Functions.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.2",
+      "file": "9-Lowering-to-TIR/9.2-Type-Translation-and-Method-Sets.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.3",
+      "file": "9-Lowering-to-TIR/9.3-Expressions-and-Builtins.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.4",
+      "file": "9-Lowering-to-TIR/9.4-Calls-Closures-go-and-defer.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.5",
+      "file": "9-Lowering-to-TIR/9.5-Statements-and-Range-over-Func.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "9.6",
+      "file": "9-Lowering-to-TIR/9.6-Static-Initialization-and-Linknames.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.1",
+      "file": "10-TIR-Optimizations/10.1-Inlining.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.2",
+      "file": "10-TIR-Optimizations/10.2-Devirtualization.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.3",
+      "file": "10-TIR-Optimizations/10.3-Bounds-Check-Free-Loop-Splitting.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.4",
+      "file": "10-TIR-Optimizations/10.4-Escape-Analysis.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.5",
+      "file": "10-TIR-Optimizations/10.5-Caller-Allocated-Result-Variants.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.6",
+      "file": "10-TIR-Optimizations/10.6-Profile-Guided-Optimization.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.1",
+      "file": "11-Code-Generation-emit/11.1-Emitter-Core-and-Function-State.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.2",
+      "file": "11-Code-Generation-emit/11.2-Modules-Static-Data-and-Read-Only-Globals.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.3",
+      "file": "11-Code-Generation-emit/11.3-Expression-Emission.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.4",
+      "file": "11-Code-Generation-emit/11.4-Statement-and-Control-Flow-Emission.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.5",
+      "file": "11-Code-Generation-emit/11.5-Runtime-Calls-Allocation-and-Write-Barriers.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.6",
+      "file": "11-Code-Generation-emit/11.6-Defers-Variable-Lifetimes-and-Liveness.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.7",
+      "file": "11-Code-Generation-emit/11.7-Type-Descriptors-and-Itabs.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "11.8",
+      "file": "11-Code-Generation-emit/11.8-Dynamic-Calls-for-reflect.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "12.1",
+      "file": "12-LLVM-Backend/12.1-LLVM-Interface-and-Target-Levels.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "12.2",
+      "file": "12-LLVM-Backend/12.2-Post-Optimization-Passes-Late-Changes-and-Keep-Alive.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.1",
+      "file": "13-Runtime-crates-rt/13.1-Runtime-Entry-OS-Services-and-Printing.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.2",
+      "file": "13-Runtime-crates-rt/13.2-Scheduler-Data-Structures.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.3",
+      "file": "13-Runtime-crates-rt/13.3-Goroutine-Scheduler.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.4",
+      "file": "13-Runtime-crates-rt/13.4-Goroutine-Stacks-and-Context-Switches.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.5",
+      "file": "13-Runtime-crates-rt/13.5-Defer-Panic-and-Recover.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.6",
+      "file": "13-Runtime-crates-rt/13.6-Garbage-Collector-Integration.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.7",
+      "file": "13-Runtime-crates-rt/13.7-Symbol-Tables-and-Tracebacks.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.8",
+      "file": "13-Runtime-crates-rt/13.8-Signal-Handling.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.9",
+      "file": "13-Runtime-crates-rt/13.9-Network-Poller-Timers-and-Tracing-Stubs.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.10",
+      "file": "13-Runtime-crates-rt/13.10-cgo-Calls-Between-Go-and-C.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.11",
+      "file": "13-Runtime-crates-rt/13.11-Runtime-Types-Interfaces-Maps-and-Strings.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.12",
+      "file": "13-Runtime-crates-rt/13.12-Accelerated-Primitives-Crypto-CRC-Memory-and-Randomness.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.1",
+      "file": "14-Standard-Library-Overlay/14.1-Overlay-Mechanism-and-MANIFEST.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.2",
+      "file": "14-Standard-Library-Overlay/14.2-Assembly-Replacements-in-Crypto-and-Hashing.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "14.3",
+      "file": "14-Standard-Library-Overlay/14.3-CPU-Detection-ABI-and-System-Call-Shims.md",
+      "status": "done",
+      "attempts": 2
+    },
+    {
+      "id": "14.4",
+      "file": "14-Standard-Library-Overlay/14.4-Testing-Package-Support.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "15.1",
+      "file": "15-Official-Test-Runner-dyigo-testdir/15.1-Test-Selection-and-Recipes.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "15.2",
+      "file": "15-Official-Test-Runner-dyigo-testdir/15.2-Running-Tests-and-errorcheck-Verification.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "15.3",
+      "file": "15-Official-Test-Runner-dyigo-testdir/15.3-Type-Checker-Test-Suites.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "15.4",
+      "file": "15-Official-Test-Runner-dyigo-testdir/15.4-Regular-Expression-Matcher.md",
+      "status": "done",
+      "attempts": 1
+    }
+  ]
+}
