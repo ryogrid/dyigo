@@ -457,6 +457,8 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
    1.2 % of the cycles of `pgbench -S`.
    Dropped after review (design/o4/01-aes-hashes.md): gc's AES hash costs the same per transaction; keys are short.
 2. [ ] **`crypto/sha256` and others with the instructions of the processor** (SHA-NI, AES-NI for `crypto/aes`).
+   Step 1 done (design/o4/02-crypto-instructions.md): SHA-256 and SHA-1 with SHA-NI in the Rust runtime; 8 KiB: 393 to 2192 MB/s
+   (gc 2342), SHA-1 878 to 2190 (gc 2478). Step 2, AES and GCM: design/o4/02b-aes-gcm.md.
 3. [ ] **Devirtualisation by the flow of types** through fields and variables (`crates/inline/src/devirt.rs`).
 4. [ ] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
 5. [ ] **Compile time**: the inlining limits, and code generation from TIR in parallel.

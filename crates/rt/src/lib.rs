@@ -26,6 +26,7 @@ pub mod panic;
 pub mod print;
 pub mod proc;
 pub mod runtime2;
+pub mod sha;
 pub mod signal;
 pub mod stack;
 pub mod strings;
