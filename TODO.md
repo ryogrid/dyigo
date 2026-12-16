@@ -10,7 +10,7 @@ As asked on 2026-12-16; earlier open items keep their place after these.
 
 1. **S1 Goroutine stacks** (below, analysis/reduce-goroutine-stack): O3 dense slots with overflow segments, then O1 shrinking in
    place at collections. In progress.
-2. **M7 cgo in the standard library** (`net`, `os/user`): the files that import "C", as gc builds them with cgo.
+2. [x] **M7 cgo in the standard library** (`net`, `os/user`): the files that import "C", as gc builds them with cgo.
 3. **M7 the rest of the cgo contract**: `runtime.SetCgoTraceback`, forwarding of signals to handlers of C, `runtime/cgo/*.c`
    (the failing tests of `crash_cgo_test.go`, such as `TestCgoSigfwd`).
 4. Then the open items as before: B1-7 (P-256, peak memory; bent again for the suites that build now, and the report), O4 item 7
@@ -656,7 +656,12 @@ Open items:
 
 - [ ] Export data, so that packages can be checked and lowered separately (needed by
       the `compile` tool protocol)
-- [ ] cgo in the standard library (`net`, `os/user`): next after S1 (see "Order of work"); SWIG later
+- [x] cgo in the standard library (`net`, `os/user`): `overlay/MANIFEST` permits their files that import "C"; ten tests of cgo
+      now pass (`TestCgoLookup*`, `TestForceCgoDNS`, ...), seven of os/user's pure Go implementation are not built any more,
+      as with gc. `CGO_ENABLED=0` and the tags `netgo`, `osusergo` select the Go implementations.
+      (`fixedbugs/issue9110.go`, which sleeps 1 ms between steps, failed once in that check under load and passed when
+      repeated, 48 times in parallel as well.)
+- [ ] SWIG
 - [ ] Complete cgo contract (the failing tests of `crash_cgo_test.go`): `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals:
       after the item above
 - [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`

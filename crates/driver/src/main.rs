@@ -35,8 +35,9 @@ flags:
   -tags=a,b            additional build tags
   -I path=dir|a.go,..  where to find the package of an import path
 
-Packages outside of the standard library may import \"C\", unless CGO_ENABLED=0. The
-environment variables of cmd/go for this (CC, CGO_CFLAGS, ...) have their meaning.";
+Packages may import \"C\" (in the standard library net and os/user, as with gc), unless CGO_ENABLED=0
+or, for those two, the tags netgo and osusergo. The environment variables of cmd/go for this (CC,
+CGO_CFLAGS, ...) have their meaning.";
 
 #[global_allocator]
 static POOL: pool::Pool = pool::Pool;

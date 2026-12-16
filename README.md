@@ -91,7 +91,8 @@ For use rather than development, `cargo build --release` gives a compiler in
 `-O0` compiles without optimisation; `dyigo` alone lists all commands and flags.
 
 Programs may contain `import "C"`. That needs the tool `cgo` of go1.27.4, which
-`tools/build-oracle.sh` builds (with an installed Go), or which `DYIGO_CGO` names.
+`tools/build-oracle.sh` builds (with an installed Go), or which `DYIGO_CGO` names. As with gc, `net` and `os/user` then use
+libc's resolver and user lookups; `CGO_ENABLED=0` or the tags `netgo` and `osusergo` select their Go implementations.
 
 ## Testing
 

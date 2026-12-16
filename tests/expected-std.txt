@@ -2969,6 +2969,7 @@ net TestAcceptTimeoutMustNotReturn
 net TestAcceptTimeoutMustReturn
 net TestAddrList
 net TestAddrListPartition
+net TestAddrLookupOrder
 net TestAllocs
 net TestAvoidDNSName
 net TestBuffers_WriteTo
@@ -2976,6 +2977,12 @@ net TestBuffers_consume
 net TestBuffers_read
 net TestCIDRMask
 net TestCVE202133195
+net TestCgoLookupIP
+net TestCgoLookupIPWithCancel
+net TestCgoLookupPTR
+net TestCgoLookupPTRWithCancel
+net TestCgoLookupPort
+net TestCgoLookupPortWithCancel
 net TestCloseError
 net TestCloseRead
 net TestCloseUnblocksRead
@@ -2983,6 +2990,7 @@ net TestCloseUnblocksReadUDP
 net TestCloseWrite
 net TestClosingListener
 net TestConcurrentSetDeadline
+net TestConfHostLookupOrder
 net TestConnAndListener
 net TestConnAndPacketConn
 net TestConnClose
@@ -3039,6 +3047,7 @@ net TestFileError
 net TestFileFdBlocks
 net TestFileListener
 net TestFilePacketConn
+net TestForceCgoDNS
 net TestForceGoDNS
 net TestGoLookupIPCNAMEOrderHostsAliasesDNSFilesMode
 net TestGoLookupIPCNAMEOrderHostsAliasesFilesDNSMode
@@ -3532,17 +3541,11 @@ os/signal TestStop
 os/signal TestStress
 os/signal TestTime
 os/user TestCurrent
-os/user TestFindGroupId
-os/user TestFindGroupName
 os/user TestGroupIds
-os/user TestInvalidUserId
-os/user TestListGroups
 os/user TestLookup
 os/user TestLookupGroup
 os/user TestLookupId
-os/user TestLookupUser
-os/user TestLookupUserId
-os/user TestLookupUserPopulatesAllFields
+os/user TestNegativeUid
 path ExampleBase
 path ExampleClean
 path ExampleDir
