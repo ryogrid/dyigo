@@ -1,6 +1,7 @@
 # Reducing the memory of goroutine stacks
 
-Status: analysis and proposal, nothing implemented. Date of the measurements: 2026-12-16, at commit `1bcf467`.
+Status: analysis and proposal. O3 is implemented (see "Result of O3" at the end); the others are not. Date of the measurements: 2026-12-16, at
+commit `1bcf467`.
 
 dyigo cannot move a goroutine's stack (no stack maps from LLVM, and conservative scanning). So each goroutine gets a fixed
 range of address space, and the stack can only grow in place. This note measures what that costs in memory compared with gc. It
@@ -273,3 +274,25 @@ GOAMD64=v3 go build -o /tmp/st-gc analysis/reduce-goroutine-stack/stackmem.go &&
 benchmark --endpoints=127.0.0.1:23790 --conns=50 --clients=1000 put --key-size=8 --total=100000 --val-size=256
 # and sample VmRSS and VmPTE in /proc/PID/status, and the Rss of the 64 TiB mapping in /proc/PID/smaps
 ```
+
+## Result of O3
+
+Implemented as described in section 5, with slots of 512 KiB (four per 2 MiB window, 256 KiB of slack below the guard) and
+overflow segments of 256 MiB (16 MiB after the first 64 Ki) below all slots. Details are in design/04-runtime.md ("Stacks").
+
+| stackmem | RSS / goroutine | Page tables / goroutine |
+|---|---|---|
+| 100 000 goroutines, depth 0: before | 4.6 KiB | 4.7 KiB |
+| after O3 | 4.7 KiB | 1.0 KiB |
+| gc | 2.7 KiB | 0.005 KiB |
+
+- **RSS.** It does not change: page tables are outside RSS, and the floor of one page per stack stays (O4). O1 is the
+  option for RSS.
+- **Hot splits.** In the worst case, a loop at the boundary that calls a checked function, each call takes 11 ns
+  instead of 4.7 ns.
+- **Polls.** Loops of functions without checks that run in the slack of a full slot ask `newstack` on every round. The
+  guard stays where it is, so that checked functions still go to the segment.
+- **Checks.** ck2 (ratchets of test/, std and gc's run tests, GC stress) passes. goopg's instructions and cycles per
+  transaction are unchanged.
+- **Found on the way.** Moving the guard down for such polls let checked recursion stay in the slot until it overflowed
+  (path/filepath, encoding/json and fmt tests with the debug runtime).

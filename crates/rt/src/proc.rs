@@ -1672,6 +1672,7 @@ pub unsafe extern "C" fn rt_gdestroy(gp: *mut G) {
     }
     (*mp).lockedg = null_mut();
     dropg();
+    stack::release(gp);
     reset(gp);
     gfput((*mp).p, gp);
     if locked {

@@ -170,6 +170,9 @@ func scanstack(gp *g, gcw *gcWork) int64 {
 		sp = gp.sched.sp
 	}
 	scannedSize := gp.stack.hi - sp
+	// The part of its slot below which the goroutine runs on its segment (crates/rt/src/stack.rs).
+	baseLo, baseHi := rt_stack_base(gp)
+	scannedSize += baseHi - baseLo
 
 	// Keep statistics for initial stack size calculation.
 	p := getg().m.p.ptr()
@@ -177,11 +180,13 @@ func scanstack(gp *g, gcw *gcWork) int64 {
 	p.scannedStacks++
 
 	if useCheckmark {
-		scanMarked(sp, scannedSize, gcw)
+		scanMarked(sp, gp.stack.hi-sp, gcw)
+		scanMarked(baseLo, baseHi-baseLo, gcw)
 		scanMarked(uintptr(unsafe.Pointer(gp)), gsize, gcw)
 		return 0
 	}
-	scanConservative(sp, scannedSize, nil, gcw, nil)
+	scanConservative(sp, gp.stack.hi-sp, nil, gcw, nil)
+	scanConservative(baseLo, baseHi-baseLo, nil, gcw, nil)
 	scanConservative(uintptr(unsafe.Pointer(gp)), gsize, nil, gcw, nil)
 	return int64(scannedSize)
 }
@@ -203,6 +208,9 @@ func scanMarked(b, n uintptr, gcw *gcWork) {
 		greyobject(span.base()+idx*span.elemsize, b, i, span, gcw, idx)
 	}
 }
+
+//go:linkname rt_stack_base rt_stack_base
+func rt_stack_base(gp *g) (uintptr, uintptr)
 
 //go:cgo_import_static rt_gsize
 //go:linkname gsize rt_gsize

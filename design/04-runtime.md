@@ -84,23 +84,43 @@ Consequences:
 
 ### Stacks
 
-All stacks are in one `MAP_NORESERVE` mapping without guard pages, so
-`vm.max_map_count` does not matter. The first 64k goroutines get 256 MB of address space each,
-later ones 16 MB, which leaves room for 3 million. gc allows 1 GB: a program that recurses
-deeper than the reservation overflows earlier. This deviation is accepted and the
-message is the same.
+All stacks are in one `MAP_NORESERVE` mapping without guard pages, so `vm.max_map_count` does not matter
+(`crates/rt/src/stack.rs`; the analysis is in analysis/reduce-goroutine-stack, option O3).
 
-Below the guard are 512 KB for code without checks: functions of `rt`, of libc, and those that LLVM
-inserts. They cost address space only.
+**Slots.** Each goroutine has a slot of 512 KB, four in each 2 MB window, so that they share its page of page tables:
+about 1 KB of page tables per goroutine instead of 5. The goroutine with index `i` in `allgs` keeps slot `i` for ever.
+The guard is not at the real end. A new goroutine may use 64 KB, and `newstack` doubles that as `stack.go` does, up to
+256 KB. The other 256 KB below are for code without checks: functions of `rt`, of libc, and those that LLVM inserts.
+Nothing moves, but the runtime learns which stacks became large: it returns their memory when the goroutine has ended,
+and `debug.SetMaxStack` works. Stacks of dead goroutines are kept for reuse, up to 1000 in the global list after a
+collection.
 
-The guard is not at the real end. A new goroutine may use 64 KB, and `newstack` doubles that as
-`stack.go` does. Here nothing moves, but the runtime learns which stacks became large: it returns
-their memory when the goroutine has ended, and `debug.SetMaxStack` works. Stacks of dead
-goroutines are kept for reuse, up to 1000 in the global list after a collection.
+**Overflow segments.** A function whose frame does not fit into the slot any more runs on an overflow segment of
+256 MB (16 MB after the first 64k), as with segmented stacks. LLVM's split-stack prologue follows that ABI: `__morestack`
+gets the size of the frame in r10 and the size of the arguments on the stack in r11. When `newstack` decides to
+switch, it returns the top of the segment. `__morestack` then:
+1. copies the arguments there;
+2. stores the address of the frame record that it made in the slot in `G::seg_ret`;
+3. jumps to the body with a return address that leads to `rt_unsplit`.
 
-A parked goroutine costs one page of stack, one of page tables (no two stacks are within 2 MB) and
-about 500 bytes. A million of them take 4.3 GiB of resident memory and 3.9 GiB of page
-tables, against 2.6 GiB in gc. Transparent huge pages are disabled for stacks.
+`rt_unsplit` switches back and returns to the caller with the results in their registers.
+
+The segment stays with the goroutine until it ends, so a call that crosses the boundary again and again costs a switch,
+about 7 ns, but no allocation. All segments are below all slots, so frames made later are always at lower addresses,
+as on one stack. `panic.rs` (younger callbacks and panics) and `symtab.rs` (walks over frame pointers) rely on that.
+
+Parts that know about the two ranges:
+- the collector scans `[seg_ret, slot top)` as well (`rt_stack_base`);
+- walks may go up to the top of the slot;
+- a recovery into a frame in the slot goes back there first (`stack::resume`);
+- when a goroutine ends, its segment goes back to a free list, `stack::release`.
+
+Only `__morestack` switches. `rt_poll` and the morestack of Go assembly cannot, as they are not at the beginning of a
+function. If such a caller finds the slot full, it may use half of the slack.
+
+A parked goroutine costs one page of stack, about 1 KB of page tables and about 500 bytes. 100 000 of them take
+470 MB of resident memory and 100 MB of page tables, against 270 MB and 0.5 MB in gc. Transparent huge pages are
+disabled for stacks.
 
 ### System calls and C
 
@@ -147,9 +167,9 @@ it was found at:
 - open: results that are returned through memory, which the caller's frame keeps. This is why
   `//go:noinline` is honoured only in the runtime (`fixedbugs/issue46725.go`).
 
-**Tried and rejected**: none of the stack layouts considered lets two goroutines share a page of page
+**Tried and rejected** at first: none of the stack layouts considered let two goroutines share a page of page
 tables, as each stack grows down from the end of its own range. Smaller ranges would do, for shallower
-recursion.
+recursion. That is now done, with overflow segments for deeper recursion (above).
 
 ## Runtime services
 

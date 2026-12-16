@@ -58,6 +58,7 @@ pub const WAIT_MUTEX: std::ops::RangeInclusive<u8> = 22..=24;
 pub const stackPreempt: usize = -1314isize as usize;
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Stack {
     pub lo: usize,
     pub hi: usize,
@@ -147,6 +148,15 @@ pub struct G {
     pub system: bool,
     /// Part of the stack that may be used without asking, see `stack::newstack`.
     pub stack_size: usize,
+    /// The overflow segment of the goroutine, if its own slot became too small (crates/rt/src/stack.rs); kept until it ends.
+    pub seg: Stack,
+    /// What `stack_size` was on the segment when the goroutine last left it.
+    pub seg_size: usize,
+    /// While the goroutine runs on its segment: its slot, `stack_size` there, and the stack pointer of the frame record
+    /// that `__morestack` left in the slot, from which it returns. `seg_ret` is 0 otherwise.
+    pub base: Stack,
+    pub base_size: usize,
+    pub seg_ret: usize,
     /// Signal, code, address and pc of the fault that raised the current panic.
     pub signal: [usize; 4],
     /// The innermost call from C to Go.

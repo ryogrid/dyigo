@@ -222,6 +222,7 @@ unsafe fn unwind(mut p: Panic) -> ! {
             if (*f).regs[7] == 0 {
                 crate::fatal("recovery into a frame without checkpoint");
             }
+            crate::stack::resume(f as usize);
             rt_resume(f);
         }
     }

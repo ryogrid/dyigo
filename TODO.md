@@ -530,7 +530,7 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
 
 Analysis and options in [analysis/reduce-goroutine-stack](analysis/reduce-goroutine-stack/README.md).
 
-1. [ ] O3: slots of 512 KiB, four per 2 MiB window (page tables 5 → 1 KiB per goroutine); a function whose frame does not fit
+1. [x] O3: slots of 512 KiB, four per 2 MiB window (page tables 5 → 1 KiB per goroutine); a function whose frame does not fit
    runs on an overflow segment (`__morestack`, `rt_unsplit`); segments below all slots. Callers that cannot switch (polls in
    functions without checks, Go assembly) may use the slot down to 64 KiB above its end. Checks: ck2, runtime tests, goopg, etcd.
 2. [ ] O1: at collections, give back memory below the stack pointer of stopped goroutines whose stacks were deep once.

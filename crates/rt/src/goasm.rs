@@ -11,10 +11,11 @@ use crate::runtime2::*;
 pub unsafe extern "C" fn rt_goasm_morestack(sp: usize) {
     let gp = getg();
     if gp.is_null() || (*gp).stackguard0 == stackPreempt || (*gp).preempt {
-        return crate::stack::newstack(0, sp);
+        crate::stack::newstack(0, sp, false);
+        return;
     }
     let guard = (*gp).stackguard0;
-    crate::stack::newstack(sp.saturating_sub(guard) + 1, sp);
+    crate::stack::newstack(sp.saturating_sub(guard) + 1, sp, false);
 }
 
 std::arch::global_asm!(
