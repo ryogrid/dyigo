@@ -485,7 +485,7 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
    Solved meanwhile: 1592 allocations per operation in both, dyigo 15.6 ms against gc's 18.2.
 7. [x] **R4: plain loads and stores that race** (design/o4/07-racy-accesses.md): a compiler barrier on the back edge of loops without
    post statement, so that waits for a variable that another goroutine sets end, as with gc (tests/diff/busywait.go). goopg the same.
-8. [ ] **Compatibility**: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
+8. [ ] **Compatibility** (design/o4/08-compatibility.md, reviewed; A to E in order, F to H assessed): method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
    inlined calls in heap profiles; profiles of contention of the runtime's locks; CPU profiles and the execution tracer; the rest of cgo
    (`SetCgoTraceback`, `c-archive`, `c-shared`); DWARF.
 
