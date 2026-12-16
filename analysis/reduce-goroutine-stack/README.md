@@ -1,6 +1,6 @@
 # Reducing the memory of goroutine stacks
 
-Status: analysis and proposal. O3 is implemented (see "Result of O3" at the end); the others are not. Date of the measurements: 2026-12-16, at
+Status: analysis and proposal. O3 and O1 are implemented (see "Result of O3" and "Result of O1" at the end); the others are not. Date of the measurements: 2026-12-16, at
 commit `1bcf467`.
 
 dyigo cannot move a goroutine's stack (no stack maps from LLVM, and conservative scanning). So each goroutine gets a fixed
@@ -296,3 +296,31 @@ overflow segments of 256 MiB (16 MiB after the first 64 Ki) below all slots. Det
   transaction are unchanged.
 - **Found on the way.** Moving the guard down for such polls let checked recursion stay in the slot until it overflowed
   (path/filepath, encoding/json and fmt tests with the debug runtime).
+
+## Result of O1
+
+`stack::rt_shrink_stack`, called from `scanstack` for stopped goroutines that are not in a system call, unless
+`GODEBUG=gcshrinkstackoff=1`. It makes three changes to O1 as described in section 5:
+
+- **It skips goroutines that ran since the last collection.** The scheduler counts the runs of each goroutine
+  (`G::runs`), and a stack shrinks only when the count is the same as at the previous scan. Busy goroutines would touch
+  the pages again soon, and each `madvise` interrupts the other threads to flush their TLBs. A parked goroutine
+  therefore shrinks at the second collection after it parked.
+- **It also frees the segment** of a goroutine that has gone back to its slot (O3).
+- **It does not need the low-water mark.** After a shrink, pages below the new guard and slack are only touched again if
+  the stack grows, and that raises `stack_size`. A stack that never grows is covered by `free`, which since O3 drops the
+  whole slot.
+
+| stackmem, 10 000 goroutines | RSS / goroutine before | after O1 | gc |
+|---|---|---|---|
+| depth 0 | 4.8 KiB | 4.8 KiB | 2.9 KiB |
+| depth 1000 (about 100 KiB once) | 96.8 KiB | 20.8 KiB | 99.7 KiB |
+| depth 5000 (into the segment) | 476.8 KiB | 20.8 KiB | 477.1 KiB |
+
+The remaining 20.8 KiB is the part in use, the 16 KiB margin below the stack pointer, and the floor.
+
+**Cost.** In goopg under `pgbench -S` with 100 clients, stacks shrank twice in a run of 8 s. Instructions per transaction
+are unchanged. The cycles differ by 0.5 %, while two copies of the same binary differed by 4 % in the same run.
+
+The test `tests/diff/gcoff.go` (collections forced by a memory limit) fails in about one of five runs under load, with
+and without O1.

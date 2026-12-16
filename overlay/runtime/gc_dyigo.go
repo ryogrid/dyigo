@@ -187,6 +187,11 @@ func scanstack(gp *g, gcw *gcWork) int64 {
 	}
 	scanConservative(sp, gp.stack.hi-sp, nil, gcw, nil)
 	scanConservative(baseLo, baseHi-baseLo, nil, gcw, nil)
+	// Gives back memory below the stack pointer of goroutines whose stacks were deep once (shrinkstack). Not while the
+	// thread of a system call or of C may use the stack below syscallsp.
+	if debug.gcshrinkstackoff == 0 && gp.syscallsp == 0 && readgstatus(gp)&^_Gscan != _Gsyscall {
+		rt_shrink_stack(gp, sp)
+	}
 	scanConservative(uintptr(unsafe.Pointer(gp)), gsize, nil, gcw, nil)
 	return int64(scannedSize)
 }
@@ -208,6 +213,9 @@ func scanMarked(b, n uintptr, gcw *gcWork) {
 		greyobject(span.base()+idx*span.elemsize, b, i, span, gcw, idx)
 	}
 }
+
+//go:linkname rt_shrink_stack rt_shrink_stack
+func rt_shrink_stack(gp *g, sp uintptr)
 
 //go:linkname rt_stack_base rt_stack_base
 func rt_stack_base(gp *g) (uintptr, uintptr)

@@ -974,6 +974,7 @@ unsafe fn execute(gp: *mut G, inherit_time: bool) -> ! {
     casgstatus(gp, Grunnable, Grunning);
     (*gp).waitsince = 0;
     (*gp).preempt = false;
+    (*gp).runs = (*gp).runs.wrapping_add(1);
     (*gp).stackguard0 = stack::guard(gp);
     if !inherit_time {
         (*(*mp).p).schedtick = (*(*mp).p).schedtick.wrapping_add(1);

@@ -157,6 +157,10 @@ pub struct G {
     pub base: Stack,
     pub base_size: usize,
     pub seg_ret: usize,
+    /// How often the scheduler has run the goroutine, and that number at the collector's last look at its stack
+    /// (`stack::rt_shrink_stack`).
+    pub runs: u32,
+    pub scan_runs: u32,
     /// Signal, code, address and pc of the fault that raised the current panic.
     pub signal: [usize; 4],
     /// The innermost call from C to Go.

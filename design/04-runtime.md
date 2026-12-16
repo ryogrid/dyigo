@@ -118,6 +118,15 @@ Parts that know about the two ranges:
 Only `__morestack` switches. `rt_poll` and the morestack of Go assembly cannot, as they are not at the beginning of a
 function. If such a caller finds the slot full, it may use half of the slack.
 
+**Shrinking.** At collections, `scanstack` calls `stack::rt_shrink_stack` for stopped goroutines that are not in a
+system call, as gc's `shrinkstack` does. It acts if the goroutine has not run since the previous collection
+(`G::runs`), its stack had grown beyond 64 KB, and less than a quarter of it is in use. It then:
+- gives back with `madvise` everything below 16 KB under the stack pointer;
+- gives back the segment, if the goroutine has left it;
+- lowers `stack_size` to twice what is in use.
+
+Nothing moves; pages are read as zeros when they are used again. `GODEBUG=gcshrinkstackoff=1` turns it off.
+
 A parked goroutine costs one page of stack, about 1 KB of page tables and about 500 bytes. 100 000 of them take
 470 MB of resident memory and 100 MB of page tables, against 270 MB and 0.5 MB in gc. Transparent huge pages are
 disabled for stacks.

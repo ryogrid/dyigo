@@ -221,7 +221,7 @@ unsafe fn enter_segment(gp: *mut G, frame: usize, max: usize) -> usize {
     (*gp).base = (*gp).stack;
     (*gp).base_size = (*gp).stack_size;
     (*gp).stack = (*gp).seg;
-    (*gp).stack_size = (*gp).seg_size;
+    (*gp).stack_size = (*gp).seg_size.max(INITIAL);
     // `__morestack` sets it, but it must not be 0 meanwhile.
     (*gp).seg_ret = (*gp).base.hi;
     let top = (*gp).seg.hi - TOP;
@@ -267,6 +267,47 @@ pub unsafe fn resume(at: usize) {
         update_guard(gp);
     }
 }
+/// Gives back the memory below the stack pointer `sp` of `gp`, which is stopped, if the part of its stack in use has
+/// become much smaller than what it may use, as `shrinkstack` of stack.go (analysis/reduce-goroutine-stack, O1). Nothing
+/// moves: the pages are read as zeros when they are used again. Called by the collector while it has `gp` with `_Gscan`.
+#[no_mangle]
+pub unsafe extern "C" fn rt_shrink_stack(gp: *mut G, sp: usize) {
+    // Only goroutines that have not run since the last collection: those that run would soon touch the pages again, and
+    // each madvise interrupts the other threads of the process to flush their TLBs (2 % more cycles in goopg).
+    if std::mem::replace(&mut (*gp).scan_runs, (*gp).runs) != (*gp).runs {
+        return;
+    }
+    // A segment that the goroutine has left holds nothing.
+    let seg = (*gp).seg;
+    if seg.hi != 0 && !on_segment(gp) && (*gp).seg_size > 0 {
+        let low = (seg.hi - (*gp).seg_size - SLACK).max(seg.lo);
+        libc::madvise(low as _, seg.hi - low, libc::MADV_DONTNEED);
+        (*gp).seg_size = 0;
+    }
+    let (lo, hi) = ((*gp).stack.lo, (*gp).stack.hi);
+    let used = hi - sp;
+    if (*gp).stack_size <= INITIAL || used * 4 >= (*gp).stack_size || !(lo..hi).contains(&sp) {
+        return;
+    }
+    let slack = if on_segment(gp) { SLACK } else { SLOT_SLACK };
+    let low = (hi - (*gp).stack_size - slack).max(lo);
+    // rt_clear_below writes 16 KB below the stack pointer.
+    let high = (sp - (16 << 10)) & !4095;
+    if high < low + (64 << 10) {
+        return;
+    }
+    libc::madvise(low as _, high - low, libc::MADV_DONTNEED);
+    (*gp).stack_size = (used * 2).next_power_of_two().max(INITIAL);
+    if (*gp).stackguard0 != stackPreempt {
+        // The thread's copy is set from it when the goroutine goes on.
+        (*gp).stackguard0 = guard(gp);
+    }
+    let pp = (*(*getg()).m).p;
+    if !pp.is_null() {
+        proc::add_scannable(pp, gp, total(gp));
+    }
+}
+
 /// The part of the slot that is in use while `gp` runs on its segment, or (0, 0).
 #[no_mangle]
 pub unsafe extern "C" fn rt_stack_base(gp: *const G) -> crate::types::Pair {

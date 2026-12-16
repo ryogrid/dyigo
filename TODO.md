@@ -533,7 +533,9 @@ Analysis and options in [analysis/reduce-goroutine-stack](analysis/reduce-gorout
 1. [x] O3: slots of 512 KiB, four per 2 MiB window (page tables 5 → 1 KiB per goroutine); a function whose frame does not fit
    runs on an overflow segment (`__morestack`, `rt_unsplit`); segments below all slots. Callers that cannot switch (polls in
    functions without checks, Go assembly) may use the slot down to 64 KiB above its end. Checks: ck2, runtime tests, goopg, etcd.
-2. [ ] O1: at collections, give back memory below the stack pointer of stopped goroutines whose stacks were deep once.
+2. [x] O1: at collections, give back memory below the stack pointer of stopped goroutines whose stacks were deep once, and
+   segments they have left; only goroutines that have not run since the previous collection. RSS after a burst of 100 KiB: 97 →
+   21 KiB per goroutine. Open: `tests/diff/gcoff.go` fails in about one of five runs under load (before O1 as well).
 3. [ ] O2 (free slots of dead goroutines: whole windows, PT_RECLAIM) does not fit slots that share windows; reconsider.
 
 ## A1 Go assembly in packages outside the standard library
