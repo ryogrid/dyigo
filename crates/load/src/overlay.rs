@@ -21,6 +21,8 @@ use std::path::Path;
 pub struct Rule {
     pub noarch: bool,
     pub cgo: bool,
+    /// A package of the standard library whose assembly is assembled (design/goasm), without the tag purego.
+    pub asm: bool,
     /// The name of a constant and the file with its value.
     pub string: Option<(String, String)>,
     pub only: Option<Vec<String>>,
@@ -41,6 +43,7 @@ impl Rules {
                 match (w, &mut rule.only) {
                     ("noarch", None) => rule.noarch = true,
                     ("cgo", None) => rule.cgo = true,
+                    ("asm", None) => rule.asm = true,
                     ("string", None) => rule.string = words.next().zip(words.next()).map(|(x, f)| (x.into(), f.into())),
                     ("only", None) => rule.only = Some(vec![]),
                     (f, Some(v)) => v.push(f.into()),

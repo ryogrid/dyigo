@@ -20,7 +20,7 @@ pub fn collect(packages: &[dyigo_load::Package]) {
     list.clear();
     // Packages that the overlay adapts (golang.org/x/sys/unix, x/sys/cpu) have their assembly replaced there.
     let adapted = |p: &dyigo_load::Package| overlay().join(&p.path).is_dir();
-    for p in packages.iter().filter(|p| !p.in_std && !p.asm_files.is_empty() && !adapted(p)) {
+    for p in packages.iter().filter(|p| (!p.in_std && !adapted(p) || p.std_asm) && !p.asm_files.is_empty()) {
         // cmd/go assembles package main with -p main.
         let path = if p.name == "main" { "main".to_string() } else { p.path.clone() };
         list.push(AsmPackage { path, files: p.asm_files.clone() });

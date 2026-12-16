@@ -522,8 +522,9 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    when the destination is 8 to 24 bytes past the source modulo 64; copies of 2 KiB to 512 KiB use an AVX2 loop
    (crates/rt/src/memmove.rs). And calls of nosplit functions are no safe points (`gc-leaf-function`): a loop that only copied
    kept a collection in its mark phase for seconds. [x] `reflect.Value.Call`: 564 → 107 ns (gc 200 ns); `reflect.Value.call`
-   kept every variable in memory because it calls runtime.GC under `callGC`, which only reflect's tests set. Open: P-256 without
-   assembly; peak memory (+39 %; in etcd mostly the DWARF read for the memory profile, and stacks: S1); bent again for the suites
+   kept every variable in memory because it calls runtime.GC under `callGC`, which only reflect's tests set. [x] P-256 with gc's
+   assembly: the rule `asm` of overlay/MANIFEST assembles a package of the standard library (crypto/internal/fips140/nistec) without
+   the tag purego; key generation and ECDH 108 → 62 µs (gc 53). Open: peak memory (+39 %; in etcd mostly the DWARF read for the memory profile, and stacks: S1); bent again for the suites
    that build now (wazero, hugo, minio, ...), and the report updated.
 
 ## S1 Goroutine stacks

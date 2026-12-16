@@ -53,6 +53,8 @@ pub struct Package {
     /// E.g. "go1.27"; empty permits everything. Files may have their own version.
     pub go_version: String,
     pub in_std: bool,
+    /// Of the standard library, but with its assembly (the rule "asm" of overlay/MANIFEST).
+    pub std_asm: bool,
     /// Import paths as written, and the paths of the packages they denote. Without
     /// "unsafe" and imports that failed.
     pub imports: BTreeMap<String, String>,
@@ -360,7 +362,7 @@ impl Loader {
     fn parse_package(&mut self, f: Found, out: &mut Program, tests: Option<&mut test::Tests>) -> Result<Package, String> {
         let mut p = Package {
             path: f.path, dir: PathBuf::new(), name: String::new(), files: vec![], file_names: vec![], asm_files: vec![],
-            cgo: None, go_version: f.go_version, in_std: f.in_std, imports: BTreeMap::new(),
+            cgo: None, go_version: f.go_version, in_std: f.in_std, std_asm: false, imports: BTreeMap::new(),
         };
         // Files that import "C", and those in other languages.
         let (mut cgo_files, mut others) = (vec![], vec![]);
@@ -396,7 +398,8 @@ impl Loader {
                 // Assembly of packages outside the standard library is assembled (design/goasm), so they get theirs, as with gc;
                 // the standard library and the packages the overlay adapts keep their portable code. DYIGO_PUREGO=1: as before.
                 let adapted = self.overlay.as_ref().is_some_and(|o| o.join(name).is_dir());
-                if !p.in_std && !adapted && std::env::var_os("DYIGO_PUREGO").is_none() {
+                p.std_asm = p.in_std && rule.asm && std::env::var_os("DYIGO_PUREGO").is_none();
+                if (!p.in_std && !adapted || p.std_asm) && std::env::var_os("DYIGO_PUREGO").is_none() {
                     tags.set("purego", false);
                     tags.set("noasm", false);
                 }

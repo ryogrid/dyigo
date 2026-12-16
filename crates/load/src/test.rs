@@ -43,7 +43,7 @@ impl Loader {
         }
         let mut main = Package {
             path: format!("{}.test", p.path), dir: p.dir.clone(), name: "main".into(), files: vec![], file_names: vec![], asm_files: vec![], cgo: None,
-            go_version: format!("go1.{}", tags::RELEASE), in_std: p.in_std, imports: BTreeMap::new(),
+            go_version: format!("go1.{}", tags::RELEASE), in_std: p.in_std, std_asm: false, imports: BTreeMap::new(),
         };
         let import_path = if p.path == "command-line-arguments" { "" } else { &p.path };
         let module = self.module.as_ref().filter(|_| !p.in_std).map_or("", |m| &m.path);
@@ -70,7 +70,7 @@ impl Loader {
                 }
                 let x = tests.external.get_or_insert_with(|| Package {
                     path: format!("{}_test", p.path), dir: p.dir.clone(), name: String::new(), files: vec![], file_names: vec![],
-                    asm_files: vec![], cgo: None, go_version: p.go_version.clone(), in_std: p.in_std, imports: BTreeMap::new(),
+                    asm_files: vec![], cgo: None, go_version: p.go_version.clone(), in_std: p.in_std, std_asm: false, imports: BTreeMap::new(),
                 });
                 self.add_file(x, path, file);
             }

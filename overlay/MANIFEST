@@ -15,5 +15,8 @@ cmd/cgo/internal/...: cgo
 
 # As gc builds them with cgo: the resolver of libc (getaddrinfo, getnameinfo, res_search) and the lookups of users and
 # groups of libc (getpwnam_r, getgrouplist), which follow nsswitch.conf.
+# Assembly as with gc (design/goasm): P-256.
+crypto/internal/fips140/nistec: asm
+
 net: cgo
 os/user: cgo
