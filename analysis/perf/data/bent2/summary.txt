@@ -1,0 +1,27 @@
+                B/op:  63 benchmarks, geomean other/base 0.958
+                MB/s:  10 benchmarks, geomean other/base 1.007
+           allocs/op:  63 benchmarks, geomean other/base 0.847
+               ns/op:  99 benchmarks, geomean other/base 0.815
+time: 99 benchmarks, other faster by >5 %: 75, slower by >5 %: 13
+fastest:
+    0.09  github.com/ethereum/go-ethereum/whisper/whisperv6 BenchmarkDecryptionSymInvalid
+    0.32  github.com/Workiva/go-datastructures/trie/yfast BenchmarkIterator
+    0.34  zombiezen.com/go/capnproto2 BenchmarkUnmarshal_Reuse
+    0.47  zombiezen.com/go/capnproto2 BenchmarkGrowth_MultiSegment
+    0.47  github.com/Workiva/go-datastructures/bitarray BenchmarkCompressedIntersects
+    0.54  git.sr.ht/~nelsam/gxui/interval BenchmarkGeneral
+    0.60  google.golang.org/protobuf/internal/encoding/json BenchmarkBool
+    0.63  go.uber.org/thriftrw/gen BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode
+    0.64  google.golang.org/protobuf/proto BenchmarkEqualWithDeeplyNestedIdenticalPtr
+    0.64  google.golang.org/protobuf/internal/benchmarks/micro BenchmarkExtension/Get/Set
+slowest:
+    1.07  github.com/gohugoio/hugo/hugolib BenchmarkCreateShortcodePlaceholders
+    1.08  google.golang.org/protobuf/reflect/protoreflect BenchmarkValue/Interface
+    1.10  github.com/minio/minio/cmd BenchmarkAppendMsgBucketStats
+    1.11  github.com/minio/minio/cmd BenchmarkMarshalMsgBatchJobReplicateFlags
+    1.17  github.com/minio/minio/cmd BenchmarkUnmarshalBucketStats
+    1.18  github.com/minio/minio/cmd BenchmarkUnmarshalReplicationMRFStats
+    1.18  github.com/ethereum/go-ethereum/crypto/ecies BenchmarkGenSharedKeyP256
+    1.25  github.com/minio/minio/cmd BenchmarkAppendMsgBatchJobExpire
+    1.34  github.com/rcrowley/go-metrics BenchmarkHistogram
+    1.57  github.com/cespare/xxhash/v2 BenchmarkDigestBytes/100B

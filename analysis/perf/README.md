@@ -3,7 +3,93 @@
 December 2026. The suites `bent` and `sweet` of [golang/benchmarks](https://github.com/golang/benchmarks), built by the official
 compiler with `GOAMD64=v3` and by dyigo (target level `zen3`, see below), run alternately on the same machine.
 
-## Summary
+## Second run (after the follow-up work)
+
+Run on 2026-12-17 with dyigo at commit `395448a`, on the same machine, toolchain and benchmark commit as the first run below.
+bent: 6 rounds, alternating; sweet: 6 runs. Data in [data/bent2](data/bent2/) and [data/sweet2](data/sweet2/).
+
+| Suite | Benchmarks compared | Time, geometric mean of dyigo / gc | dyigo faster by > 5 % | dyigo slower by > 5 % | Peak RSS, dyigo / gc |
+|---|---|---|---|---|---|
+| bent | 99, from all 47 suites | **0.815** | 75 | 13 | — |
+| sweet | 8 benchmarks of 7 programs (with tile38) | **0.947** | 4 | 1 (EtcdPut, not significant: p = 0.39) | 1.20 |
+
+**Building.** dyigo now builds everything that gc builds here: all 47 bent suites and all seven sweet programs that run on this
+machine. tile38 builds because Go assembly in third-party packages is supported (design/goasm).
+
+### Changes since the first run
+
+These are recorded in TODO.md (B1 item 7, S1 and M7):
+
+- Go assembly in third-party packages. Such packages no longer get the tags `purego` and `noasm`.
+- P-256 uses gc's assembly (the rule `asm` of overlay/MANIFEST).
+- `crypto/rand` reads through the vDSO's `getrandom`.
+- Copies of 2 KiB to 512 KiB use an AVX2 loop instead of glibc's `rep movsb`, which is slow on Zen 3 at some offsets.
+- Calls of nosplit functions no longer count as safe points.
+- `reflect.Value.call` keeps its variables in registers.
+- The symbol table gives back the pages of the executable that it read.
+- Goroutine stacks:
+  - they share page tables, with overflow segments for deep recursion;
+  - stacks of parked goroutines shrink at collections;
+  - analysis in [../reduce-goroutine-stack](../reduce-goroutine-stack/README.md).
+- A workaround for a crash of LLVM 18's pass of implicit checks of nil: each module is compiled in a process of its own, and
+  compiled again without that pass after a crash.
+
+### The losses of the first run
+
+| Benchmark | First run | Second run | Cause and fix |
+|---|---|---|---|
+| uuid New | 5.84 | **0.91** | `crypto/rand` through the vDSO |
+| ecies GenSharedKeyP256 | 2.09 | **1.18** | P-256 with gc's assembly; the rest of the gap is not examined |
+| sarama ZstdMemoryConsumption | 1.78 | **1.03** | klauspost/compress with its assembly |
+| goawk NativeFunc | 1.36 | **0.68** | `reflect.Value.Call` 5 times as fast |
+| sweet BiogoIgor | 1.59 | **0.86** | `memmove` and the safe points of copy loops |
+| go-metrics Histogram | 1.36 | 1.34 | not examined |
+| protoreflect Value/Interface | 1.09 | 1.08 | not examined |
+| tally TimerReport | 1.06 | 1.06 | not examined |
+
+**A new loss.** xxhash `DigestBytes/100B` takes 25.7 ns, against gc's 16.4 ns:
+
+- In the first run, the package's pure Go code took 3.94 ns, a quarter of gc's time.
+- With the tag `purego` gone, dyigo now calls the package's assembly, through a thunk of the ABI0 calling convention for each
+  call.
+- For small inputs, the code LLVM makes from the Go version is better than gc's assembly. Assembly should therefore be a choice
+  per package, not the rule.
+
+**sweet times.**
+
+| Benchmark | dyigo / gc |
+|---|---|
+| biogo-igor | 0.86 |
+| markdown | 0.87 |
+| gopher-lua | 0.91 |
+| etcd STM | 0.93 |
+| tile38 | 0.95 |
+| biogo-krishna | 0.98 |
+| bleve-index | 0.99 |
+| etcd Put | 1.12 (within the noise) |
+
+tile38's latencies at p50, p90 and p99 are 2 to 8 % lower.
+
+**sweet memory.** Peak RSS is 1.20 of gc's, against 1.39 before.
+
+| Program | Peak RSS, dyigo / gc |
+|---|---|
+| biogo-krishna | 1.00 |
+| tile38 | 1.01 |
+| biogo-igor | 1.07 |
+| gopher-lua | 1.18 |
+| bleve-index | 1.20 |
+| markdown | 1.26 |
+| etcd | 1.46–1.51 |
+
+- The large heaps (biogo-krishna and tile38, 4 GiB) are the same as gc's.
+- The rest is a fixed overhead of some megabytes, plus memory per goroutine:
+  - the binary's code, which is larger;
+  - libc;
+  - the runtime's metadata;
+  - a page of stack per goroutine against 2 to 8 KiB with gc.
+
+## Summary (first run)
 
 | Suite | Benchmarks compared | Time, geometric mean of dyigo / gc | dyigo faster by > 5 % | dyigo slower by > 5 % |
 |---|---|---|---|---|
@@ -148,8 +234,9 @@ Details: [data/bent/build-failures.txt](data/bent/build-failures.txt), [data/swe
 
 ## Follow-up work (TODO.md)
 
-`crypto/rand` through the vDSO's `getrandom`; P-256 without assembly; `reflect.Value.Call`; biogo-igor's `memmove`; peak memory; Go
-assembly in third-party packages (design/goasm).
+After the first run: `crypto/rand` through the vDSO's `getrandom`, P-256 without assembly, `reflect.Value.Call`, biogo-igor's `memmove`,
+peak memory, Go assembly in third-party packages (design/goasm); all done, see "Second run". After the second run: the choice between
+a package's assembly and its Go version (xxhash), go-metrics' Histogram, the rest of the gap of P-256 in ecies, and memory per goroutine.
 
 ## Reproducing
 
@@ -158,10 +245,11 @@ assembly in third-party packages (design/goasm).
     python3 analysis/perf/scripts/bent.py get       # then build, then run 6; results in target/gobench/work/results.{gc,dy}.txt
     python3 analysis/perf/scripts/bent.py build
     python3 analysis/perf/scripts/bent.py run 6
+    BENT_ONLY=dy python3 analysis/perf/scripts/bent.py build    # second run: rebuild dyigo's binaries only
     sed -E 's/^(cpu: .*[^ ]) *@ [0-9.]+MHz *$/\1/' results.dy.txt > dy.txt     # only for builds before the cpu.Name fix
     (cd target/gobench/benchmarks/sweet && go build ./cmd/sweet && ./sweet get)
     # a GOROOT for dyigo: DYROOT/bin/go runs analysis/perf/scripts/dyigo-goroot-go.sh;
     # sweet-config.toml with <dyigo> replaced by the absolute path of this tree
-    ./sweet run -count 6 -run biogo-igor,biogo-krishna,bleve-index,etcd,gopher-lua,markdown config.toml
+    ./sweet run -count 6 -run biogo-igor,biogo-krishna,bleve-index,etcd,gopher-lua,markdown config.toml   # second run: also tile38
     cat results/*/gc-v3.results > gc.txt; cat results/*/dyigo.results > dy.txt
     benchstat gc.txt dy.txt; python3 analysis/perf/scripts/summary.py gc.txt dy.txt

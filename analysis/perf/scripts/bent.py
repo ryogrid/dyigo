@@ -53,6 +53,9 @@ def build(todo):
             ("gc", [GO, "test", "-vet=off", "-c", "-o", os.path.join(WORK, "bin", name + ".gc")] + flags + [s["Repo"]], env(GOAMD64="v3")),
             ("dy", [DYIGO, "test", "-c", "-o", os.path.join(WORK, "bin", name + ".dy")] + flags + [s["Repo"]], env()),
         ]:
+            # BENT_ONLY=dy or gc: build only that one.
+            if os.environ.get("BENT_ONLY", kind) != kind:
+                continue
             t = time.time()
             r = subprocess.run(cmd, cwd=d, env=e, capture_output=True, text=True)
             msg = "ok" if r.returncode == 0 else "FAIL"

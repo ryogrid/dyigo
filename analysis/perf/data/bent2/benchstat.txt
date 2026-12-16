@@ -1,0 +1,967 @@
+goos: linux
+goarch: amd64
+pkg: git.sr.ht/~nelsam/gxui/interval
+cpu: AMD Ryzen 7 5700X 8-Core Processor             
+           │   gc2.txt    │              dy2.txt               │
+           │    sec/op    │   sec/op     vs base               │
+General-16   172.55n ± 1%   93.18n ± 1%  -46.00% (p=0.002 n=6)
+
+           │  gc2.txt   │              dy2.txt              │
+           │    B/op    │   B/op     vs base                │
+General-16   32.00 ± 0%   0.00 ± 0%  -100.00% (p=0.002 n=6)
+
+           │  gc2.txt   │              dy2.txt               │
+           │ allocs/op  │ allocs/op   vs base                │
+General-16   2.000 ± 0%   0.000 ± 0%  -100.00% (p=0.002 n=6)
+
+pkg: github.com/IBM/sarama
+                                  │   gc2.txt   │              dy2.txt               │
+                                  │   sec/op    │   sec/op     vs base               │
+ZstdMemoryConsumption/no_drain-16   302.9µ ± 6%   310.5µ ± 6%        ~ (p=0.132 n=6)
+_getMetricNameForTopic-16           55.17n ± 6%   48.21n ± 7%  -12.62% (p=0.002 n=6)
+geomean                             4.088µ        3.869µ        -5.35%
+
+                                  │   gc2.txt    │                 dy2.txt                 │
+                                  │     B/op     │     B/op       vs base                  │
+ZstdMemoryConsumption/no_drain-16   8.688Ki ± 5%   26.273Ki ± 4%  +202.39% (p=0.002 n=6)
+_getMetricNameForTopic-16             16.00 ± 0%      16.00 ± 0%         ~ (p=1.000 n=6) ¹
+geomean                               377.3           656.1        +73.89%
+¹ all samples are equal
+
+                                  │  gc2.txt   │              dy2.txt               │
+                                  │ allocs/op  │ allocs/op   vs base                │
+ZstdMemoryConsumption/no_drain-16   4.000 ± 0%   4.000 ± 0%       ~ (p=1.000 n=6) ¹
+_getMetricNameForTopic-16           1.000 ± 0%   1.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                             2.000        2.000       +0.00%
+¹ all samples are equal
+
+pkg: github.com/Masterminds/semver/v3
+                            │   gc2.txt   │              dy2.txt               │
+                            │   sec/op    │   sec/op     vs base               │
+ValidateVersionRangeFail-16   333.6n ± 3%   308.2n ± 1%   -7.60% (p=0.002 n=6)
+CoerceNewVersionSimple-16     93.84n ± 6%   67.98n ± 2%  -27.55% (p=0.002 n=6)
+CheckVersionRange-16          30.32n ± 5%   22.34n ± 4%  -26.32% (p=0.002 n=6)
+geomean                       98.27n        77.64n       -20.99%
+
+                            │    gc2.txt    │               dy2.txt               │
+                            │     B/op      │    B/op     vs base                 │
+ValidateVersionRangeFail-16    189.0 ± 0%     189.0 ± 0%        ~ (p=1.000 n=6) ¹
+CoerceNewVersionSimple-16     128.00 ± 0%     80.00 ± 0%  -37.50% (p=0.002 n=6)
+CheckVersionRange-16           0.000 ± 0%     0.000 ± 0%        ~ (p=1.000 n=6) ¹
+geomean                                   ²               -14.50%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                            │   gc2.txt    │               dy2.txt               │
+                            │  allocs/op   │ allocs/op   vs base                 │
+ValidateVersionRangeFail-16   7.000 ± 0%     7.000 ± 0%        ~ (p=1.000 n=6) ¹
+CoerceNewVersionSimple-16     2.000 ± 0%     1.000 ± 0%  -50.00% (p=0.002 n=6)
+CheckVersionRange-16          0.000 ± 0%     0.000 ± 0%        ~ (p=1.000 n=6) ¹
+geomean                                  ²               -20.63%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/Workiva/go-datastructures/augmentedtree
+            │   gc2.txt    │              dy2.txt               │
+            │    sec/op    │   sec/op     vs base               │
+AddItems-16   113.25µ ± 2%   76.42µ ± 1%  -32.52% (p=0.002 n=6)
+
+            │   gc2.txt    │              dy2.txt               │
+            │     B/op     │     B/op      vs base              │
+AddItems-16   62.50Ki ± 0%   62.50Ki ± 0%  -0.00% (p=0.015 n=6)
+
+            │   gc2.txt   │            dy2.txt             │
+            │  allocs/op  │  allocs/op   vs base           │
+AddItems-16   1.000k ± 0%   1.000k ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/Workiva/go-datastructures/bitarray
+                        │   gc2.txt   │              dy2.txt               │
+                        │   sec/op    │   sec/op     vs base               │
+CompressedIntersects-16   29.23n ± 1%   13.77n ± 0%  -52.87% (p=0.002 n=6)
+
+                        │  gc2.txt   │              dy2.txt              │
+                        │    B/op    │   B/op     vs base                │
+CompressedIntersects-16   16.00 ± 0%   0.00 ± 0%  -100.00% (p=0.002 n=6)
+
+                        │  gc2.txt   │              dy2.txt               │
+                        │ allocs/op  │ allocs/op   vs base                │
+CompressedIntersects-16   1.000 ± 0%   0.000 ± 0%  -100.00% (p=0.002 n=6)
+
+pkg: github.com/Workiva/go-datastructures/btree/palm
+           │   gc2.txt   │              dy2.txt               │
+           │   sec/op    │   sec/op     vs base               │
+BulkGet-16   425.7µ ± 4%   363.2µ ± 2%  -14.68% (p=0.002 n=6)
+
+           │   gc2.txt    │            dy2.txt            │
+           │     B/op     │     B/op      vs base         │
+BulkGet-16   160.0Ki ± 0%   160.0Ki ± 0%  ~ (p=1.000 n=6)
+
+           │  gc2.txt   │            dy2.txt            │
+           │ allocs/op  │ allocs/op   vs base           │
+BulkGet-16   3.000 ± 0%   3.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/Workiva/go-datastructures/queue
+                 │   gc2.txt   │              dy2.txt              │
+                 │   sec/op    │   sec/op     vs base              │
+PriorityQueue-16   386.2n ± 1%   370.3n ± 1%  -4.10% (p=0.002 n=6)
+
+                 │  gc2.txt   │           dy2.txt           │
+                 │    B/op    │    B/op     vs base         │
+PriorityQueue-16   75.00 ± 1%   74.50 ± 2%  ~ (p=0.433 n=6)
+
+                 │  gc2.txt   │            dy2.txt            │
+                 │ allocs/op  │ allocs/op   vs base           │
+PriorityQueue-16   2.000 ± 0%   2.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/Workiva/go-datastructures/rangetree
+                                  │   gc2.txt   │              dy2.txt               │
+                                  │   sec/op    │   sec/op     vs base               │
+ImmutableInsertSecondDimension-16   12.15m ± 2%   10.81m ± 5%  -10.98% (p=0.002 n=6)
+Apply-16                            9.972µ ± 5%   7.424µ ± 5%  -25.55% (p=0.002 n=6)
+geomean                             348.0µ        283.3µ       -18.59%
+
+                                  │    gc2.txt     │               dy2.txt                │
+                                  │      B/op      │     B/op      vs base                │
+ImmutableInsertSecondDimension-16   26.84Mi ± 0%     26.83Mi ± 0%  -0.01% (p=0.002 n=6)
+Apply-16                              0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                          ²                 -0.01%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                                  │    gc2.txt    │               dy2.txt               │
+                                  │   allocs/op   │  allocs/op   vs base                │
+ImmutableInsertSecondDimension-16   400.0k ± 0%     400.0k ± 0%  -0.00% (p=0.002 n=6)
+Apply-16                             0.000 ± 0%      0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                         ²                -0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
+                                       │   gc2.txt   │              dy2.txt               │
+                                       │   sec/op    │   sec/op     vs base               │
+MultiDimensionInsertAtZeroDimension-16   1.526m ± 1%   1.055m ± 3%  -30.90% (p=0.002 n=6)
+
+                                       │   gc2.txt    │               dy2.txt               │
+                                       │     B/op     │     B/op      vs base               │
+MultiDimensionInsertAtZeroDimension-16   816.8Ki ± 0%   658.8Ki ± 0%  -19.35% (p=0.002 n=6)
+
+                                       │    gc2.txt    │              dy2.txt              │
+                                       │   allocs/op   │ allocs/op   vs base               │
+MultiDimensionInsertAtZeroDimension-16   10013.00 ± 0%   11.00 ± 0%  -99.89% (p=0.002 n=6)
+
+pkg: github.com/Workiva/go-datastructures/rtree/hilbert
+                    │   gc2.txt   │              dy2.txt               │
+                    │   sec/op    │   sec/op     vs base               │
+BulkUpdatePoints-16   210.8µ ± 1%   177.5µ ± 1%  -15.81% (p=0.002 n=6)
+
+                    │   gc2.txt    │              dy2.txt               │
+                    │     B/op     │     B/op      vs base              │
+BulkUpdatePoints-16   134.3Ki ± 0%   134.2Ki ± 0%  -0.02% (p=0.002 n=6)
+
+                    │   gc2.txt   │            dy2.txt             │
+                    │  allocs/op  │  allocs/op   vs base           │
+BulkUpdatePoints-16   2.650k ± 0%   2.650k ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/Workiva/go-datastructures/set
+          │   gc2.txt   │              dy2.txt               │
+          │   sec/op    │   sec/op     vs base               │
+Clear-16    26.54n ± 4%   22.58n ± 4%  -14.92% (p=0.002 n=6)
+Exists-16   14.13n ± 4%   10.87n ± 5%  -23.07% (p=0.002 n=6)
+geomean     19.37n        15.67n       -19.10%
+
+          │   gc2.txt    │              dy2.txt               │
+          │     B/op     │    B/op     vs base                │
+Clear-16    48.00 ± 0%     48.00 ± 0%       ~ (p=1.000 n=6) ¹
+Exists-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+          │   gc2.txt    │              dy2.txt               │
+          │  allocs/op   │ allocs/op   vs base                │
+Clear-16    1.000 ± 0%     1.000 ± 0%       ~ (p=1.000 n=6) ¹
+Exists-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/Workiva/go-datastructures/tree/avl
+                   │   gc2.txt   │           dy2.txt            │
+                   │   sec/op    │   sec/op     vs base         │
+ImmutableInsert-16   569.2n ± 4%   561.8n ± 5%  ~ (p=0.513 n=6)
+
+                   │   gc2.txt    │              dy2.txt               │
+                   │     B/op     │     B/op      vs base              │
+ImmutableInsert-16   1.022Ki ± 0%   1.010Ki ± 1%  -1.19% (p=0.002 n=6)
+
+                   │  gc2.txt   │             dy2.txt              │
+                   │ allocs/op  │ allocs/op   vs base              │
+ImmutableInsert-16   22.00 ± 0%   21.00 ± 0%  -4.55% (p=0.002 n=6)
+
+pkg: github.com/Workiva/go-datastructures/trie/yfast
+            │   gc2.txt    │              dy2.txt               │
+            │    sec/op    │   sec/op     vs base               │
+Iterator-16   1669.5n ± 0%   529.0n ± 0%  -68.31% (p=0.002 n=6)
+
+            │  gc2.txt   │            dy2.txt            │
+            │    B/op    │    B/op     vs base           │
+Iterator-16   40.00 ± 0%   40.00 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+            │  gc2.txt   │            dy2.txt            │
+            │ allocs/op  │ allocs/op   vs base           │
+Iterator-16   2.000 ± 0%   2.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/benhoyt/goawk/interp
+                        │   gc2.txt   │              dy2.txt               │
+                        │   sec/op    │   sec/op     vs base               │
+BuiltinGsubAmpersand-16   9.923µ ± 3%   8.927µ ± 6%  -10.04% (p=0.002 n=6)
+RepeatNew-16              58.94n ± 3%   63.01n ± 2%   +6.91% (p=0.002 n=6)
+NativeFunc-16             4.557µ ± 4%   3.093µ ± 2%  -32.13% (p=0.002 n=6)
+RecursiveFunc-16          6.428µ ± 3%   6.574µ ± 1%   +2.28% (p=0.009 n=6)
+SimpleBuiltins-16         453.5n ± 3%   387.9n ± 2%  -14.47% (p=0.002 n=6)
+geomean                   1.507µ        1.347µ       -10.60%
+
+                        │    gc2.txt     │                dy2.txt                │
+                        │      B/op      │     B/op      vs base                 │
+BuiltinGsubAmpersand-16   11.87Ki ± 0%     11.84Ki ± 0%   -0.19% (p=0.002 n=6)
+RepeatNew-16                0.000 ± 0%       0.000 ± 0%        ~ (p=1.000 n=6) ¹
+NativeFunc-16             1.164Ki ± 0%     1.555Ki ± 0%  +33.56% (p=0.002 n=6)
+RecursiveFunc-16          3.406Ki ± 0%     3.406Ki ± 0%        ~ (p=1.000 n=6) ¹
+SimpleBuiltins-16           0.000 ± 0%       0.000 ± 0%        ~ (p=1.000 n=6) ¹
+geomean                                ²                  +5.92%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                        │   gc2.txt    │              dy2.txt               │
+                        │  allocs/op   │ allocs/op   vs base                │
+BuiltinGsubAmpersand-16   147.0 ± 0%     147.0 ± 0%       ~ (p=1.000 n=6) ¹
+RepeatNew-16              0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+NativeFunc-16             99.00 ± 0%     99.00 ± 0%       ~ (p=1.000 n=6) ¹
+RecursiveFunc-16          109.0 ± 0%     109.0 ± 0%       ~ (p=1.000 n=6) ¹
+SimpleBuiltins-16         0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                              ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/bits-and-blooms/bitset
+                                             │   gc2.txt    │              dy2.txt               │
+                                             │    sec/op    │   sec/op     vs base               │
+BitSetExtractDeposit/size=64/fn=DepositTo-16   13.705n ± 5%   9.341n ± 5%  -31.85% (p=0.002 n=6)
+
+                                             │  gc2.txt   │            dy2.txt            │
+                                             │    B/op    │    B/op     vs base           │
+BitSetExtractDeposit/size=64/fn=DepositTo-16   0.000 ± 0%   0.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                                             │  gc2.txt   │            dy2.txt            │
+                                             │ allocs/op  │ allocs/op   vs base           │
+BitSetExtractDeposit/size=64/fn=DepositTo-16   0.000 ± 0%   0.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/cespare/xxhash/v2
+                    │   gc2.txt   │              dy2.txt               │
+                    │   sec/op    │   sec/op     vs base               │
+DigestBytes/100B-16   16.36n ± 1%   25.69n ± 5%  +57.03% (p=0.002 n=6)
+
+                    │  gc2.txt   │            dy2.txt            │
+                    │    B/op    │    B/op     vs base           │
+DigestBytes/100B-16   0.000 ± 0%   0.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                    │  gc2.txt   │            dy2.txt            │
+                    │ allocs/op  │ allocs/op   vs base           │
+DigestBytes/100B-16   0.000 ± 0%   0.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                    │   gc2.txt    │               dy2.txt               │
+                    │     B/s      │     B/s       vs base               │
+DigestBytes/100B-16   5.692Gi ± 1%   3.626Gi ± 5%  -36.31% (p=0.002 n=6)
+
+pkg: github.com/dustin/go-broadcast
+                    │   gc2.txt   │              dy2.txt               │
+                    │   sec/op    │   sec/op     vs base               │
+DirectSend-16         237.6n ± 3%   193.3n ± 3%  -18.64% (p=0.002 n=6)
+ParallelBrodcast-16   402.4n ± 1%   320.5n ± 2%  -20.33% (p=0.002 n=6)
+geomean               309.2n        248.9n       -19.49%
+
+                    │   gc2.txt    │              dy2.txt               │
+                    │     B/op     │    B/op     vs base                │
+DirectSend-16         0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+ParallelBrodcast-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                          ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                    │   gc2.txt    │              dy2.txt               │
+                    │  allocs/op   │ allocs/op   vs base                │
+DirectSend-16         0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+ParallelBrodcast-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                          ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/dustin/go-humanize
+              │   gc2.txt   │               dy2.txt               │
+              │   sec/op    │    sec/op     vs base               │
+Commaf-16       148.3n ± 5%   120.5n ±  4%  -18.77% (p=0.002 n=6)
+ParseSI-16      261.5n ± 2%   209.1n ± 10%  -20.02% (p=0.002 n=6)
+BigCommas-16    243.7n ± 4%   229.0n ±  4%   -6.01% (p=0.002 n=6)
+ParseBytes-16   59.34n ± 2%   50.42n ±  5%  -15.02% (p=0.002 n=6)
+geomean         153.9n        130.6n        -15.13%
+
+              │   gc2.txt   │               dy2.txt               │
+              │    B/op     │    B/op     vs base                 │
+Commaf-16       136.00 ± 0%   88.00 ± 0%  -35.29% (p=0.002 n=6)
+ParseSI-16      128.00 ± 0%   64.00 ± 0%  -50.00% (p=0.002 n=6)
+BigCommas-16    128.00 ± 0%   48.00 ± 0%  -62.50% (p=0.002 n=6)
+ParseBytes-16    8.000 ± 0%   8.000 ± 0%        ~ (p=1.000 n=6) ¹
+geomean          64.98        38.35       -40.98%
+¹ all samples are equal
+
+              │  gc2.txt   │               dy2.txt               │
+              │ allocs/op  │ allocs/op   vs base                 │
+Commaf-16       4.000 ± 0%   2.000 ± 0%  -50.00% (p=0.002 n=6)
+ParseSI-16      2.000 ± 0%   1.000 ± 0%  -50.00% (p=0.002 n=6)
+BigCommas-16    9.000 ± 0%   6.000 ± 0%  -33.33% (p=0.002 n=6)
+ParseBytes-16   1.000 ± 0%   1.000 ± 0%        ~ (p=1.000 n=6) ¹
+geomean         2.913        1.861       -36.11%
+¹ all samples are equal
+
+pkg: github.com/ericlagergren/decimal_benchmarks
+                                   │   gc2.txt    │              dy2.txt               │
+                                   │    sec/op    │   sec/op     vs base               │
+Pi/foo=go-inf/prec=100-16             50.29µ ± 3%   45.37µ ± 4%   -9.77% (p=0.002 n=6)
+Mandelbrot_decimal_GDA_9-16            1.360 ± 5%    1.180 ± 7%  -13.22% (p=0.002 n=6)
+Pi/foo=apmckinlay/prec=19-16         1213.0n ± 4%   896.9n ± 7%  -26.06% (p=0.002 n=6)
+Pi/foo=cockroachdb/apd/prec=100-16    3.081m ± 3%   3.073m ± 5%        ~ (p=0.589 n=6)
+geomean                               711.0µ        619.8µ       -12.83%
+
+                                   │     gc2.txt     │                dy2.txt                │
+                                   │      B/op       │     B/op       vs base                │
+Pi/foo=go-inf/prec=100-16            58.11Ki ±  0%     54.88Ki ±  0%  -5.55% (p=0.002 n=6)
+Mandelbrot_decimal_GDA_9-16            128.0 ± 12%       128.0 ± 12%       ~ (p=1.000 n=6)
+Pi/foo=apmckinlay/prec=19-16           0.000 ±  0%       0.000 ±  0%       ~ (p=1.000 n=6) ¹
+Pi/foo=cockroachdb/apd/prec=100-16   245.3Ki ±  0%     238.1Ki ±  0%  -2.96% (p=0.002 n=6)
+geomean                                            ²                  -2.15%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                                   │    gc2.txt     │               dy2.txt                │
+                                   │   allocs/op    │  allocs/op    vs base                │
+Pi/foo=go-inf/prec=100-16            1.735k ±  0%     1.664k ±  0%  -4.09% (p=0.002 n=6)
+Mandelbrot_decimal_GDA_9-16           2.000 ± 50%      2.000 ± 50%       ~ (p=1.000 n=6)
+Pi/foo=apmckinlay/prec=19-16          0.000 ±  0%      0.000 ±  0%       ~ (p=1.000 n=6) ¹
+Pi/foo=cockroachdb/apd/prec=100-16   4.731k ±  0%     4.369k ±  0%  -7.65% (p=0.002 n=6)
+geomean                                           ²                 -2.99%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/ethereum/go-ethereum/consensus/ethash
+                                       │   gc2.txt   │              dy2.txt              │
+                                       │   sec/op    │   sec/op     vs base              │
+DifficultyCalculator/u256-homestead-16   48.28n ± 4%   51.39n ± 3%  +6.44% (p=0.002 n=6)
+
+                                       │  gc2.txt   │            dy2.txt            │
+                                       │    B/op    │    B/op     vs base           │
+DifficultyCalculator/u256-homestead-16   64.00 ± 0%   64.00 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                                       │  gc2.txt   │            dy2.txt            │
+                                       │ allocs/op  │ allocs/op   vs base           │
+DifficultyCalculator/u256-homestead-16   2.000 ± 0%   2.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/ethereum/go-ethereum/crypto/ecies
+                    │   gc2.txt   │              dy2.txt               │
+                    │   sec/op    │   sec/op     vs base               │
+GenSharedKeyP256-16   42.23µ ± 3%   49.95µ ± 0%  +18.27% (p=0.002 n=6)
+
+                    │  gc2.txt   │              dy2.txt              │
+                    │    B/op    │    B/op     vs base               │
+GenSharedKeyP256-16   720.0 ± 0%   256.0 ± 0%  -64.44% (p=0.002 n=6)
+
+                    │   gc2.txt   │              dy2.txt              │
+                    │  allocs/op  │ allocs/op   vs base               │
+GenSharedKeyP256-16   12.000 ± 0%   6.000 ± 0%  -50.00% (p=0.002 n=6)
+
+pkg: github.com/ethereum/go-ethereum/trie
+                         │   gc2.txt   │              dy2.txt               │
+                         │   sec/op    │   sec/op     vs base               │
+DecodeShortNodeUnsafe-16   82.27n ± 4%   68.09n ± 2%  -17.24% (p=0.002 n=6)
+
+                         │  gc2.txt   │            dy2.txt            │
+                         │    B/op    │    B/op     vs base           │
+DecodeShortNodeUnsafe-16   109.0 ± 0%   109.0 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                         │  gc2.txt   │            dy2.txt            │
+                         │ allocs/op  │ allocs/op   vs base           │
+DecodeShortNodeUnsafe-16   3.000 ± 0%   3.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+                         │   gc2.txt    │              dy2.txt               │
+                         │    sec/op    │   sec/op     vs base               │
+DecryptionSymInvalid-16    68.495n ± 5%   6.221n ± 2%  -90.92% (p=0.002 n=6)
+DecryptionAsymInvalid-16    90.68µ ± 3%   91.31µ ± 3%        ~ (p=0.485 n=6)
+geomean                     2.492µ        753.7n       -69.76%
+
+                         │   gc2.txt    │                 dy2.txt                  │
+                         │     B/op     │     B/op      vs base                    │
+DecryptionSymInvalid-16      224.0 ± 0%       0.0 ± 0%  -100.00% (p=0.002 n=6)
+DecryptionAsymInvalid-16   2.967Ki ± 1%   2.931Ki ± 0%    -1.23% (p=0.002 n=6)
+geomean                      825.0                      ?                      ¹ ²
+¹ summaries must be >0 to compute geomean
+² ratios must be >0 to compute geomean
+
+                         │  gc2.txt   │                dy2.txt                 │
+                         │ allocs/op  │ allocs/op   vs base                    │
+DecryptionSymInvalid-16    1.000 ± 0%   0.000 ± 0%  -100.00% (p=0.002 n=6)
+DecryptionAsymInvalid-16   45.00 ± 0%   44.00 ± 0%    -2.22% (p=0.002 n=6)
+geomean                    6.708                    ?                      ¹ ²
+¹ summaries must be >0 to compute geomean
+² ratios must be >0 to compute geomean
+
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+                 │   gc2.txt    │              dy2.txt               │
+                 │    sec/op    │   sec/op     vs base               │
+Huffman-16         1078.5µ ± 2%   859.4µ ± 2%  -20.31% (p=0.002 n=6)
+BWTSmallBlock-16    24.22m ± 2%   22.11m ± 2%   -8.70% (p=0.002 n=6)
+ANS0-16             1.196m ± 2%   1.083m ± 3%   -9.50% (p=0.002 n=6)
+CM-16               27.36m ± 5%   22.61m ± 4%  -17.37% (p=0.002 n=6)
+geomean             5.408m        4.644m       -14.12%
+
+                 │   gc2.txt    │              dy2.txt               │
+                 │     B/op     │     B/op      vs base              │
+Huffman-16         662.7Ki ± 0%   661.8Ki ± 0%  -0.14% (p=0.009 n=6)
+BWTSmallBlock-16   3.797Mi ± 0%   3.795Mi ± 0%  -0.05% (p=0.002 n=6)
+ANS0-16            651.0Ki ± 0%   650.7Ki ± 0%  -0.05% (p=0.002 n=6)
+CM-16              2.700Mi ± 0%   2.692Mi ± 0%  -0.31% (p=0.002 n=6)
+geomean            1.433Mi        1.431Mi       -0.14%
+
+                 │   gc2.txt   │               dy2.txt               │
+                 │  allocs/op  │  allocs/op   vs base                │
+Huffman-16          38.00 ± 0%    38.00 ± 0%       ~ (p=1.000 n=6) ¹
+BWTSmallBlock-16    27.00 ± 0%    27.00 ± 0%       ~ (p=1.000 n=6) ¹
+ANS0-16             57.50 ± 4%    57.50 ± 1%       ~ (p=1.000 n=6)
+CM-16              4.647k ± 0%   4.647k ± 0%       ~ (p=1.000 n=6) ¹
+geomean             128.7         128.7       +0.00%
+¹ all samples are equal
+
+pkg: github.com/gohugoio/hugo/helpers
+                 │   gc2.txt   │              dy2.txt               │
+                 │   sec/op    │   sec/op     vs base               │
+RelURL-16          213.1n ± 2%   198.4n ± 1%   -6.90% (p=0.002 n=6)
+AbsURL/absurl-16   3.591n ± 8%   2.471n ± 1%  -31.17% (p=0.002 n=6)
+geomean            27.66n        22.14n       -19.95%
+
+                 │   gc2.txt    │              dy2.txt               │
+                 │     B/op     │    B/op     vs base                │
+RelURL-16          184.0 ± 0%     184.0 ± 0%       ~ (p=1.000 n=6) ¹
+AbsURL/absurl-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                       ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                 │   gc2.txt    │              dy2.txt               │
+                 │  allocs/op   │ allocs/op   vs base                │
+RelURL-16          4.000 ± 0%     4.000 ± 0%       ~ (p=1.000 n=6) ¹
+AbsURL/absurl-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                       ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/gohugoio/hugo/hugolib
+                               │   gc2.txt   │              dy2.txt              │
+                               │   sec/op    │   sec/op     vs base              │
+CreateShortcodePlaceholders-16   36.44n ± 3%   39.05n ± 6%  +7.15% (p=0.002 n=6)
+
+                               │  gc2.txt   │            dy2.txt            │
+                               │    B/op    │    B/op     vs base           │
+CreateShortcodePlaceholders-16   48.00 ± 0%   48.00 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                               │  gc2.txt   │            dy2.txt            │
+                               │ allocs/op  │ allocs/op   vs base           │
+CreateShortcodePlaceholders-16   1.000 ± 0%   1.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: github.com/google/uuid
+                      │   gc2.txt   │              dy2.txt               │
+                      │   sec/op    │   sec/op     vs base               │
+UUID_UnmarshalJSON-16   278.9n ± 4%   252.0n ± 3%   -9.65% (p=0.002 n=6)
+UUID_MarshalJSON-16     200.1n ± 5%   166.4n ± 5%  -16.84% (p=0.002 n=6)
+New-16                  59.93n ± 5%   54.51n ± 5%   -9.05% (p=0.002 n=6)
+geomean                 149.6n        131.7n       -11.92%
+
+                      │   gc2.txt    │              dy2.txt               │
+                      │     B/op     │    B/op     vs base                │
+UUID_UnmarshalJSON-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UUID_MarshalJSON-16     96.00 ± 0%     96.00 ± 0%       ~ (p=1.000 n=6) ¹
+New-16                  16.00 ± 0%     16.00 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                            ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                      │   gc2.txt    │              dy2.txt               │
+                      │  allocs/op   │ allocs/op   vs base                │
+UUID_UnmarshalJSON-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UUID_MarshalJSON-16     2.000 ± 0%     2.000 ± 0%       ~ (p=1.000 n=6) ¹
+New-16                  1.000 ± 0%     1.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                            ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/minio/minio/cmd
+                                    │   gc2.txt   │              dy2.txt               │
+                                    │   sec/op    │   sec/op     vs base               │
+MarshalMsgBatchJobReplicateFlags-16   59.26n ± 5%   65.66n ± 4%  +10.81% (p=0.002 n=6)
+UnmarshalReplicationMRFStats-16       25.04n ± 4%   29.51n ± 1%  +17.83% (p=0.002 n=6)
+DecodeBatchJobKeyRotateV1-16          297.0n ± 5%   282.4n ± 3%   -4.88% (p=0.026 n=6)
+AppendMsgBucketStats-16               89.05n ± 5%   97.98n ± 7%  +10.03% (p=0.002 n=6)
+EncodedataUsageCacheInfo-16           31.15n ± 0%   26.44n ± 6%  -15.11% (p=0.002 n=6)
+UnmarshalBatchJobKeyRotateV1-16       161.7n ± 5%   148.7n ± 1%   -8.04% (p=0.002 n=6)
+AppendMsgBatchJobExpire-16            31.57n ± 4%   39.46n ± 4%  +24.98% (p=0.002 n=6)
+DecodeBucketStats-16                  584.7n ± 3%   528.3n ± 6%   -9.65% (p=0.002 n=6)
+UnmarshalBucketStats-16               271.3n ± 3%   318.3n ± 5%  +17.32% (p=0.002 n=6)
+geomean                               99.88n        103.8n        +3.92%
+
+                                    │   gc2.txt    │              dy2.txt               │
+                                    │     B/op     │    B/op     vs base                │
+MarshalMsgBatchJobReplicateFlags-16   208.0 ± 0%     208.0 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalReplicationMRFStats-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+DecodeBatchJobKeyRotateV1-16          0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+AppendMsgBucketStats-16               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+EncodedataUsageCacheInfo-16           0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalBatchJobKeyRotateV1-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+AppendMsgBatchJobExpire-16            0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+DecodeBucketStats-16                  0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalBucketStats-16               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                          ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                                    │   gc2.txt    │              dy2.txt               │
+                                    │  allocs/op   │ allocs/op   vs base                │
+MarshalMsgBatchJobReplicateFlags-16   1.000 ± 0%     1.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalReplicationMRFStats-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+DecodeBatchJobKeyRotateV1-16          0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+AppendMsgBucketStats-16               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+EncodedataUsageCacheInfo-16           0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalBatchJobKeyRotateV1-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+AppendMsgBatchJobExpire-16            0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+DecodeBucketStats-16                  0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalBucketStats-16               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                          ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                                │   gc2.txt    │               dy2.txt               │
+                                │     B/s      │     B/s       vs base               │
+UnmarshalReplicationMRFStats-16   2.083Gi ± 4%   1.767Gi ± 1%  -15.15% (p=0.002 n=6)
+DecodeBatchJobKeyRotateV1-16      738.7Mi ± 6%   776.7Mi ± 3%   +5.14% (p=0.026 n=6)
+AppendMsgBucketStats-16           4.759Gi ± 5%   4.325Gi ± 6%   -9.12% (p=0.002 n=6)
+EncodedataUsageCacheInfo-16       1.705Gi ± 0%   2.008Gi ± 6%  +17.79% (p=0.002 n=6)
+UnmarshalBatchJobKeyRotateV1-16   1.325Gi ± 6%   1.440Gi ± 1%   +8.76% (p=0.002 n=6)
+AppendMsgBatchJobExpire-16        2.773Gi ± 4%   2.219Gi ± 4%  -19.98% (p=0.002 n=6)
+DecodeBucketStats-16              742.2Mi ± 3%   821.4Mi ± 6%  +10.67% (p=0.002 n=6)
+UnmarshalBucketStats-16           1.562Gi ± 3%   1.331Gi ± 5%  -14.78% (p=0.002 n=6)
+geomean                           1.633Gi        1.584Gi        -3.00%
+
+pkg: github.com/rcrowley/go-metrics
+             │   gc2.txt   │              dy2.txt               │
+             │   sec/op    │   sec/op     vs base               │
+Timer-16       162.5n ± 2%   169.3n ± 4%   +4.22% (p=0.004 n=6)
+Histogram-16   12.79n ± 3%   17.09n ± 3%  +33.67% (p=0.002 n=6)
+geomean        45.57n        53.79n       +18.03%
+
+             │   gc2.txt    │              dy2.txt               │
+             │     B/op     │    B/op     vs base                │
+Timer-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Histogram-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                   ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+             │   gc2.txt    │              dy2.txt               │
+             │  allocs/op   │ allocs/op   vs base                │
+Timer-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Histogram-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                   ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: github.com/tetratelabs/wazero/internal/integration_test/bench
+                                    │   gc2.txt   │
+                                    │   sec/op    │
+Compilation/without_extern_cache-16   9.619m ± 5%
+
+                                    │   gc2.txt    │
+                                    │     B/op     │
+Compilation/without_extern_cache-16   2.166Mi ± 0%
+
+                                    │   gc2.txt   │
+                                    │  allocs/op  │
+Compilation/without_extern_cache-16   4.676k ± 0%
+
+pkg: github.com/uber-go/tally/v4
+                              │   gc2.txt   │              dy2.txt              │
+                              │   sec/op    │   sec/op     vs base              │
+TimerReport-16                  60.72n ± 1%   64.47n ± 1%  +6.18% (p=0.002 n=6)
+ScopeTaggedCachedSubscopes-16   489.5n ± 7%   466.3n ± 3%  -4.74% (p=0.002 n=6)
+geomean                         172.4n        173.4n       +0.57%
+
+                              │   gc2.txt    │              dy2.txt               │
+                              │     B/op     │    B/op     vs base                │
+TimerReport-16                  0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+ScopeTaggedCachedSubscopes-16   592.0 ± 0%     592.0 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                    ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                              │   gc2.txt    │              dy2.txt               │
+                              │  allocs/op   │ allocs/op   vs base                │
+TimerReport-16                  0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+ScopeTaggedCachedSubscopes-16   3.000 ± 0%     3.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                    ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: gitlab.com/golang-commonmark/markdown
+                    │   gc2.txt   │              dy2.txt               │
+                    │   sec/op    │   sec/op     vs base               │
+RenderSpecNoHTML-16   3.606m ± 2%   2.793m ± 5%  -22.55% (p=0.002 n=6)
+
+                    │   gc2.txt    │              dy2.txt               │
+                    │     B/op     │     B/op      vs base              │
+RenderSpecNoHTML-16   2.759Mi ± 0%   2.678Mi ± 0%  -2.93% (p=0.002 n=6)
+
+                    │   gc2.txt   │              dy2.txt              │
+                    │  allocs/op  │  allocs/op   vs base              │
+RenderSpecNoHTML-16   19.62k ± 0%   18.14k ± 0%  -7.57% (p=0.002 n=6)
+
+pkg: go.uber.org/thriftrw/gen
+                                                      │   gc2.txt    │              dy2.txt               │
+                                                      │    sec/op    │   sec/op     vs base               │
+RoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16    530.8n ± 4%   334.9n ± 6%  -36.90% (p=0.002 n=6)
+RoundTrip/ContainersOfContainers/Encode-16              12.175µ ± 5%   9.383µ ± 2%  -22.94% (p=0.002 n=6)
+RoundTrip/ContainersOfContainers/Decode-16               27.25µ ± 5%   23.87µ ± 2%  -12.40% (p=0.002 n=6)
+geomean                                                  5.605µ        4.217µ       -24.76%
+
+                                                      │   gc2.txt    │               dy2.txt                │
+                                                      │     B/op     │     B/op      vs base                │
+RoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16     48.00 ± 0%     48.00 ± 0%       ~ (p=1.000 n=6) ¹
+RoundTrip/ContainersOfContainers/Encode-16              1.274Ki ± 0%   1.274Ki ± 0%       ~ (p=1.000 n=6) ¹
+RoundTrip/ContainersOfContainers/Decode-16              13.74Ki ± 0%   13.74Ki ± 0%       ~ (p=0.065 n=6)
+geomean                                                   958.9          958.8       -0.01%
+¹ all samples are equal
+
+                                                      │  gc2.txt   │              dy2.txt               │
+                                                      │ allocs/op  │ allocs/op   vs base                │
+RoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16   9.000 ± 0%   9.000 ± 0%       ~ (p=1.000 n=6) ¹
+RoundTrip/ContainersOfContainers/Encode-16              18.00 ± 0%   18.00 ± 0%       ~ (p=1.000 n=6) ¹
+RoundTrip/ContainersOfContainers/Decode-16              201.0 ± 0%   201.0 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                                 31.93        31.93       +0.00%
+¹ all samples are equal
+
+pkg: go.uber.org/zap/zapcore
+                        │   gc2.txt   │              dy2.txt               │
+                        │   sec/op    │   sec/op     vs base               │
+JSONLogMarshalerFunc-16   424.2n ± 3%   327.4n ± 2%  -22.82% (p=0.002 n=6)
+
+                        │   gc2.txt    │              dy2.txt               │
+                        │     B/op     │     B/op      vs base              │
+JSONLogMarshalerFunc-16   1.313Ki ± 0%   1.312Ki ± 0%  -0.07% (p=0.002 n=6)
+
+                        │  gc2.txt   │            dy2.txt            │
+                        │ allocs/op  │ allocs/op   vs base           │
+JSONLogMarshalerFunc-16   5.000 ± 0%   5.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: gonum.org/v1/gonum/graph/community
+                                                   │   gc2.txt   │              dy2.txt               │
+                                                   │   sec/op    │   sec/op     vs base               │
+NewUndirectedLayers/graphSize=1000,numGraphs=10-16   965.1µ ± 2%   820.5µ ± 3%  -14.99% (p=0.002 n=6)
+NewDirectedLayers/graphSize=10,numGraphs=1-16        716.5n ± 4%   602.8n ± 2%  -15.87% (p=0.002 n=6)
+NewDirectedLayers/graphSize=1000,numGraphs=1-16      84.25µ ± 5%   69.79µ ± 3%  -17.16% (p=0.002 n=6)
+geomean                                              38.77µ        32.56µ       -16.01%
+
+                                                   │   gc2.txt    │               dy2.txt                │
+                                                   │     B/op     │     B/op      vs base                │
+NewUndirectedLayers/graphSize=1000,numGraphs=10-16   729.2Ki ± 0%   729.1Ki ± 0%  -0.00% (p=0.002 n=6)
+NewDirectedLayers/graphSize=10,numGraphs=1-16          728.0 ± 0%     728.0 ± 0%       ~ (p=1.000 n=6) ¹
+NewDirectedLayers/graphSize=1000,numGraphs=1-16      72.92Ki ± 0%   72.91Ki ± 0%  -0.00% (p=0.015 n=6)
+geomean                                              33.56Ki        33.56Ki       -0.00%
+¹ all samples are equal
+
+                                                   │  gc2.txt   │              dy2.txt               │
+                                                   │ allocs/op  │ allocs/op   vs base                │
+NewUndirectedLayers/graphSize=1000,numGraphs=10-16   230.0 ± 0%   230.0 ± 0%       ~ (p=1.000 n=6) ¹
+NewDirectedLayers/graphSize=10,numGraphs=1-16        6.000 ± 0%   6.000 ± 0%       ~ (p=1.000 n=6) ¹
+NewDirectedLayers/graphSize=1000,numGraphs=1-16      23.00 ± 0%   23.00 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                              31.66        31.66       +0.00%
+¹ all samples are equal
+
+pkg: gonum.org/v1/gonum/graph/topo
+                             │   gc2.txt   │              dy2.txt               │
+                             │   sec/op    │   sec/op     vs base               │
+SortStabilizedPath_100000-16   85.51m ± 4%   75.21m ± 4%  -12.05% (p=0.002 n=6)
+
+                             │   gc2.txt    │            dy2.txt            │
+                             │     B/op     │     B/op      vs base         │
+SortStabilizedPath_100000-16   44.36Mi ± 0%   44.36Mi ± 0%  ~ (p=0.390 n=6)
+
+                             │   gc2.txt   │            dy2.txt             │
+                             │  allocs/op  │  allocs/op   vs base           │
+SortStabilizedPath_100000-16   500.6k ± 0%   500.6k ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: gonum.org/v1/gonum/graph/traverse
+                                 │   gc2.txt   │              dy2.txt               │
+                                 │   sec/op    │   sec/op     vs base               │
+WalkAllDepthFirstGnp_100_half-16   217.4µ ± 4%   191.5µ ± 3%  -11.90% (p=0.002 n=6)
+
+                                 │   gc2.txt    │            dy2.txt            │
+                                 │     B/op     │     B/op      vs base         │
+WalkAllDepthFirstGnp_100_half-16   62.11Ki ± 2%   62.65Ki ± 1%  ~ (p=0.240 n=6)
+
+                                 │   gc2.txt   │           dy2.txt            │
+                                 │  allocs/op  │  allocs/op   vs base         │
+WalkAllDepthFirstGnp_100_half-16   5.049k ± 3%   5.119k ± 2%  ~ (p=0.195 n=6)
+
+pkg: gonum.org/v1/gonum/lapack/gonum
+                                          │   gc2.txt    │              dy2.txt               │
+                                          │    sec/op    │   sec/op     vs base               │
+Dgeev/Circulant5-16                         11.528µ ± 4%   8.995µ ± 2%  -21.97% (p=0.002 n=6)
+Dlantb/FrobeniusLowerNonUnitN=10000K=2-16    72.17µ ± 3%   59.08µ ± 5%  -18.14% (p=0.002 n=6)
+geomean                                      28.84µ        23.05µ       -20.08%
+
+                                          │   gc2.txt    │                dy2.txt                 │
+                                          │     B/op     │    B/op     vs base                    │
+Dgeev/Circulant5-16                         120.0 ± 0%       0.0 ± 0%  -100.00% (p=0.002 n=6)
+Dlantb/FrobeniusLowerNonUnitN=10000K=2-16   0.000 ± 0%     0.000 ± 0%         ~ (p=1.000 n=6) ¹
+geomean                                                ²               ?                      ² ³
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+³ ratios must be >0 to compute geomean
+
+                                          │   gc2.txt    │                dy2.txt                 │
+                                          │  allocs/op   │ allocs/op   vs base                    │
+Dgeev/Circulant5-16                         5.000 ± 0%     0.000 ± 0%  -100.00% (p=0.002 n=6)
+Dlantb/FrobeniusLowerNonUnitN=10000K=2-16   0.000 ± 0%     0.000 ± 0%         ~ (p=1.000 n=6) ¹
+geomean                                                ²               ?                      ² ³
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+³ ratios must be >0 to compute geomean
+
+pkg: gonum.org/v1/gonum/mat
+                                     │   gc2.txt    │              dy2.txt               │
+                                     │    sec/op    │   sec/op     vs base               │
+Pool100by100Uncleared-16                12.49n ± 0%   12.14n ± 2%   -2.76% (p=0.002 n=6)
+AddScaledVec10Inc1-16                  113.20n ± 5%   98.08n ± 1%  -13.36% (p=0.002 n=6)
+MarshalToVecDense10-16                  262.8n ± 7%   211.4n ± 3%  -19.58% (p=0.002 n=6)
+CholeskyFactorize/n=10-16               2.195µ ± 7%   1.585µ ± 4%  -27.79% (p=0.002 n=6)
+TriMulDiag/BenchmarkTriMulDiag100-16    30.27µ ± 1%   21.46µ ± 4%  -29.09% (p=0.002 n=6)
+CholeskyInverseTo/n=100-16              180.6µ ± 1%   140.4µ ± 1%  -22.26% (p=0.002 n=6)
+UnmarshalVecDense10-16                  183.8n ± 2%   124.6n ± 1%  -32.16% (p=0.002 n=6)
+geomean                                 971.9n        762.5n       -21.54%
+
+                                     │   gc2.txt    │              dy2.txt               │
+                                     │     B/op     │    B/op     vs base                │
+Pool100by100Uncleared-16               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+AddScaledVec10Inc1-16                  96.00 ± 0%     96.00 ± 0%       ~ (p=1.000 n=6) ¹
+MarshalToVecDense10-16                 152.0 ± 0%     152.0 ± 0%       ~ (p=1.000 n=6) ¹
+CholeskyFactorize/n=10-16              72.00 ± 0%     72.00 ± 0%       ~ (p=1.000 n=6) ¹
+TriMulDiag/BenchmarkTriMulDiag100-16   96.00 ± 0%     96.00 ± 0%       ~ (p=1.000 n=6) ¹
+CholeskyInverseTo/n=100-16             0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalVecDense10-16                 176.0 ± 0%     176.0 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                           ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                                     │   gc2.txt    │              dy2.txt               │
+                                     │  allocs/op   │ allocs/op   vs base                │
+Pool100by100Uncleared-16               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+AddScaledVec10Inc1-16                  4.000 ± 0%     4.000 ± 0%       ~ (p=1.000 n=6) ¹
+MarshalToVecDense10-16                 4.000 ± 0%     4.000 ± 0%       ~ (p=1.000 n=6) ¹
+CholeskyFactorize/n=10-16              3.000 ± 0%     3.000 ± 0%       ~ (p=1.000 n=6) ¹
+TriMulDiag/BenchmarkTriMulDiag100-16   4.000 ± 0%     4.000 ± 0%       ~ (p=1.000 n=6) ¹
+CholeskyInverseTo/n=100-16             0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+UnmarshalVecDense10-16                 3.000 ± 0%     3.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                           ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: google.golang.org/protobuf/encoding
+              │   gc2.txt   │              dy2.txt               │
+              │   sec/op    │   sec/op     vs base               │
+TextDecode-16   20.83m ± 1%   18.14m ± 0%  -12.94% (p=0.002 n=6)
+
+              │   gc2.txt    │               dy2.txt               │
+              │     B/op     │     B/op      vs base               │
+TextDecode-16   6.613Mi ± 0%   5.749Mi ± 0%  -13.06% (p=0.002 n=6)
+
+              │   gc2.txt   │              dy2.txt               │
+              │  allocs/op  │  allocs/op   vs base               │
+TextDecode-16   279.0k ± 0%   230.8k ± 0%  -17.28% (p=0.002 n=6)
+
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+                             │   gc2.txt   │              dy2.txt               │
+                             │   sec/op    │   sec/op     vs base               │
+Extension/Get/Set-16           70.78n ± 2%   45.64n ± 5%  -35.53% (p=0.002 n=6)
+EmptyMessage/Wire/Marshal-16   3.999n ± 1%   3.420n ± 1%  -14.48% (p=0.002 n=6)
+geomean                        16.82n        12.49n       -25.74%
+
+                             │   gc2.txt    │              dy2.txt               │
+                             │     B/op     │    B/op     vs base                │
+Extension/Get/Set-16           0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+EmptyMessage/Wire/Marshal-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                   ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                             │   gc2.txt    │              dy2.txt               │
+                             │  allocs/op   │ allocs/op   vs base                │
+Extension/Get/Set-16           0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+EmptyMessage/Wire/Marshal-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                   ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: google.golang.org/protobuf/internal/encoding/json
+        │   gc2.txt   │              dy2.txt               │
+        │   sec/op    │   sec/op     vs base               │
+Int-16    132.9n ± 0%   137.4n ± 3%   +3.35% (p=0.002 n=6)
+Bool-16   36.38n ± 3%   21.98n ± 2%  -39.59% (p=0.002 n=6)
+geomean   69.54n        54.95n       -20.98%
+
+        │   gc2.txt    │              dy2.txt               │
+        │     B/op     │    B/op     vs base                │
+Int-16    48.00 ± 0%     48.00 ± 0%       ~ (p=1.000 n=6) ¹
+Bool-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean              ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+        │   gc2.txt    │              dy2.txt               │
+        │  allocs/op   │ allocs/op   vs base                │
+Int-16    2.000 ± 0%     2.000 ± 0%       ~ (p=1.000 n=6) ¹
+Bool-16   0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean              ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: google.golang.org/protobuf/proto
+                                                                          │   gc2.txt   │              dy2.txt               │
+                                                                          │   sec/op    │   sec/op     vs base               │
+EqualWithDeeplyNestedEqual-16                                               35.80µ ± 6%   30.28µ ± 2%  -15.43% (p=0.002 n=6)
+Decode/required_group_set_(*required_opaque.Group)-16                       33.43n ± 6%   22.72n ± 2%  -32.01% (p=0.002 n=6)
+Decode/basic_scalar_types_(*test.TestAllTypes)-16                           269.7n ± 5%   198.8n ± 3%  -26.26% (p=0.002 n=6)
+EqualWithDeeplyNestedIdenticalPtr-16                                        3.714n ± 5%   2.389n ± 2%  -35.67% (p=0.002 n=6)
+Decode/field_type_mismatch_(*test3.TestAllTypes)-16                         211.2n ± 5%   149.2n ± 8%  -29.40% (p=0.002 n=6)
+Decode/just_at_recursion_limit_(*test3.TestAllTypes)-16                     429.6n ± 3%   305.4n ± 6%  -28.91% (p=0.002 n=6)
+Decode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16   57.89n ± 2%   44.38n ± 5%  -23.33% (p=0.002 n=6)
+geomean                                                                     180.7n        131.0n       -27.53%
+
+                                                                          │    gc2.txt     │               dy2.txt                │
+                                                                          │      B/op      │     B/op      vs base                │
+EqualWithDeeplyNestedEqual-16                                                 0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/required_group_set_(*required_opaque.Group)-16                         96.00 ± 0%       96.00 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/basic_scalar_types_(*test.TestAllTypes)-16                           1.250Ki ± 0%     1.250Ki ± 0%       ~ (p=1.000 n=6) ¹
+EqualWithDeeplyNestedIdenticalPtr-16                                          0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/field_type_mismatch_(*test3.TestAllTypes)-16                         1.133Ki ± 0%     1.133Ki ± 0%       ~ (p=1.000 n=6) ¹
+Decode/just_at_recursion_limit_(*test3.TestAllTypes)-16                     2.320Ki ± 0%     2.320Ki ± 0%       ~ (p=1.000 n=6) ¹
+Decode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16     156.0 ± 0%       156.0 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                                                                  ²                 +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                                                                          │   gc2.txt    │              dy2.txt               │
+                                                                          │  allocs/op   │ allocs/op   vs base                │
+EqualWithDeeplyNestedEqual-16                                               0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/required_group_set_(*required_opaque.Group)-16                       2.000 ± 0%     2.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/basic_scalar_types_(*test.TestAllTypes)-16                           18.00 ± 0%     18.00 ± 0%       ~ (p=1.000 n=6) ¹
+EqualWithDeeplyNestedIdenticalPtr-16                                        0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/field_type_mismatch_(*test3.TestAllTypes)-16                         2.000 ± 0%     2.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/just_at_recursion_limit_(*test3.TestAllTypes)-16                     4.000 ± 0%     4.000 ± 0%       ~ (p=1.000 n=6) ¹
+Decode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16   4.000 ± 0%     4.000 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                                                                                ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+pkg: google.golang.org/protobuf/reflect/protoreflect
+                   │   gc2.txt   │              dy2.txt              │
+                   │   sec/op    │   sec/op     vs base              │
+Value/Interface-16   13.75n ± 2%   14.88n ± 1%  +8.29% (p=0.002 n=6)
+
+                   │  gc2.txt   │            dy2.txt            │
+                   │    B/op    │    B/op     vs base           │
+Value/Interface-16   16.00 ± 0%   16.00 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                   │  gc2.txt   │            dy2.txt            │
+                   │ allocs/op  │ allocs/op   vs base           │
+Value/Interface-16   1.000 ± 0%   1.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: k8s.io/client-go/tools/cache
+                                 │   gc2.txt   │              dy2.txt               │
+                                 │   sec/op    │   sec/op     vs base               │
+EachListItemWithAlloc/PodList-16   44.17µ ± 8%   39.63µ ± 8%  -10.28% (p=0.015 n=6)
+
+                                 │   gc2.txt    │             dy2.txt             │
+                                 │     B/op     │     B/op      vs base           │
+EachListItemWithAlloc/PodList-16   125.0Ki ± 0%   125.0Ki ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+                                 │  gc2.txt   │            dy2.txt            │
+                                 │ allocs/op  │ allocs/op   vs base           │
+EachListItemWithAlloc/PodList-16   100.0 ± 0%   100.0 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: k8s.io/client-go/util/workqueue
+                          │   gc2.txt   │              dy2.txt               │
+                          │   sec/op    │   sec/op     vs base               │
+DelayingQueue_AddAfter-16   2.917µ ± 4%   2.340µ ± 6%  -19.78% (p=0.002 n=6)
+
+                          │  gc2.txt   │           dy2.txt           │
+                          │    B/op    │    B/op     vs base         │
+DelayingQueue_AddAfter-16   378.5 ± 2%   375.0 ± 3%  ~ (p=0.314 n=6)
+
+                          │  gc2.txt   │            dy2.txt            │
+                          │ allocs/op  │ allocs/op   vs base           │
+DelayingQueue_AddAfter-16   3.000 ± 0%   3.000 ± 0%  ~ (p=1.000 n=6) ¹
+¹ all samples are equal
+
+pkg: zombiezen.com/go/capnproto2
+                       │   gc2.txt    │              dy2.txt               │
+                       │    sec/op    │   sec/op     vs base               │
+Unmarshal_Reuse-16       211.25n ± 3%   72.59n ± 3%  -65.64% (p=0.002 n=6)
+Growth_MultiSegment-16    8.201m ± 3%   3.831m ± 3%  -53.28% (p=0.002 n=6)
+geomean                   41.62µ        16.68µ       -59.93%
+
+                       │    gc2.txt     │               dy2.txt                │
+                       │      B/op      │     B/op      vs base                │
+Unmarshal_Reuse-16         0.000 ± 0%       0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Growth_MultiSegment-16   1.572Mi ± 0%     1.572Mi ± 0%  -0.00% (p=0.002 n=6)
+geomean                               ²                 -0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                       │   gc2.txt    │              dy2.txt               │
+                       │  allocs/op   │ allocs/op   vs base                │
+Unmarshal_Reuse-16       0.000 ± 0%     0.000 ± 0%       ~ (p=1.000 n=6) ¹
+Growth_MultiSegment-16   21.00 ± 0%     21.00 ± 0%       ~ (p=1.000 n=6) ¹
+geomean                             ²               +0.00%               ²
+¹ all samples are equal
+² summaries must be >0 to compute geomean
+
+                       │   gc2.txt    │               dy2.txt                │
+                       │     B/s      │     B/s       vs base                │
+Growth_MultiSegment-16   121.9Mi ± 3%   261.0Mi ± 3%  +114.06% (p=0.002 n=6)

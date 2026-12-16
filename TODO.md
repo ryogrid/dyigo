@@ -512,7 +512,7 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    `memmove` at 30 %), peak RSS 1.39. bent re-run with one run per pattern (the first run grouped patterns and lost sub-benchmarks):
    85 benchmarks, time 0.80, 67 faster, 7 slower.
 6. [x] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
-7. [ ] Follow-up from the report: [x] LLVM 18 crashed in its pass of implicit checks of nil (alias analysis of a memory operand
+7. [x] Follow-up from the report: [x] LLVM 18 crashed in its pass of implicit checks of nil (alias analysis of a memory operand
    without value) on modules of go-sql-driver/mysql and hugo: each module is now compiled in a process of its own and, after a crash,
    again without implicit checks (`compile_apart`); functions from which frame barriers were dropped keep explicit checks. Turning
    the pass off everywhere would cost 1.2 % of the instructions of `pgbench -S`. Cold build of goopg 93 s, peak memory 4.1 GB
@@ -524,8 +524,10 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    kept a collection in its mark phase for seconds. [x] `reflect.Value.Call`: 564 → 107 ns (gc 200 ns); `reflect.Value.call`
    kept every variable in memory because it calls runtime.GC under `callGC`, which only reflect's tests set. [x] P-256 with gc's
    assembly: the rule `asm` of overlay/MANIFEST assembles a package of the standard library (crypto/internal/fips140/nistec) without
-   the tag purego; key generation and ECDH 108 → 62 µs (gc 53). Open: peak memory (+39 %; in etcd mostly the DWARF read for the memory profile, and stacks: S1); bent again for the suites
-   that build now (wazero, hugo, minio, ...), and the report updated.
+   the tag purego; key generation and ECDH 108 → 62 µs (gc 53). [x] bent and sweet again (analysis/perf, "Second run"): bent
+   99 benchmarks of all 47 suites, time 0.815; sweet 8 benchmarks of 7 programs with tile38, time 0.947, peak RSS 1.20 (was 1.39).
+8. [ ] After the second run: assembly or the Go version per package (xxhash's DigestBytes/100B 25.7 ns with its assembly, 3.9 ns with
+   its Go version, gc 16.4); go-metrics Histogram (1.34); the rest of P-256 in ecies (1.18); memory per goroutine (etcd 1.5).
 
 ## S1 Goroutine stacks
 
