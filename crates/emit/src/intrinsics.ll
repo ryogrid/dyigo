@@ -576,6 +576,12 @@ define void @"internal/runtime/sys.PrefetchStreamed"(ptr nest %c, i64 %p) {
 }
 
 define void @"runtime.memmove"(ptr nest %c, ptr %to, ptr %from, i64 %n) {
+  %large = icmp uge i64 %n, 2048
+  br i1 %large, label %rt, label %libc
+rt:
+  call void @rt_memmove(ptr %to, ptr %from, i64 %n)
+  ret void
+libc:
   call void @llvm.memmove.p0.p0.i64(ptr %to, ptr %from, i64 %n, i1 false)
   ret void
 }

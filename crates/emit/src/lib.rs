@@ -370,7 +370,10 @@ impl Emit {
         let (params, results) = (tys(&f.params), tys(&f.results));
         let key = f.symbol.clone();
         let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
-        let decl = format!("{CC} {} {symbol}(ptr nest{}{}) nounwind\n", self.llty_results(&results), self.out_params(&results, |_| String::new()), p.concat());
+        // A nosplit function does not check the stack guard, so a call of it is no safe point: loops that call nothing else need
+        // their poll, or a collection waits for them (forEachP) with the write barrier on.
+        let leaf = if f.nosplit { " \"gc-leaf-function\"" } else { "" };
+        let decl = format!("{CC} {} {symbol}(ptr nest{}{}) nounwind{leaf}\n", self.llty_results(&results), self.out_params(&results, |_| String::new()), p.concat());
         if let Some(entry) = &f.abi0_entry {
             self.abi0_entry(entry, &symbol);
         }
@@ -481,7 +484,7 @@ impl Emit {
             attributes = attributes.replace(" \"disable-tail-calls\"=\"true\"", "");
         }
         if f.nosplit {
-            attributes = attributes.replace(" \"split-stack\"", "");
+            attributes = attributes.replace(" \"split-stack\"", "") + " \"gc-leaf-function\"";
         }
         // As in the oracle, loops of the runtime are not preempted: it relies on that (isAsyncSafePoint).
         let gc = if f.nosplit || in_runtime(&f.package) { "" } else { GC };

@@ -19,6 +19,7 @@ pub mod chacha8;
 pub mod crc32;
 pub mod gc;
 pub mod getrandom;
+pub mod memmove;
 pub mod goasm;
 pub mod iface;
 pub mod level;

@@ -686,7 +686,7 @@ impl Emit {
                 } else {
                     let n = self.val(&format!("call i64 @llvm.smin.i64(i64 {dn}, i64 {sn})"));
                     let bytes = self.val(&format!("mul nuw i64 {n}, {size}"));
-                    self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {dp}, ptr {sp}, i64 {bytes}, i1 false)"));
+                    self.emit(&format!("call void @\"runtime.memmove\"(ptr nest null, ptr {dp}, ptr {sp}, i64 {bytes})"));
                     n
                 };
                 self.set_dst(*dst, &n);
@@ -971,7 +971,7 @@ impl Emit {
             self.typed_copy(el, &to, &extra, src, &extra);
         } else if let Some(src) = src {
             let n = self.val(&format!("mul i64 {extra}, {size}"));
-            self.emit(&format!("call void @llvm.memmove.p0.p0.i64(ptr {to}, ptr {src}, i64 {n}, i1 false)"));
+            self.emit(&format!("call void @\"runtime.memmove\"(ptr nest null, ptr {to}, ptr {src}, i64 {n})"));
         }
         if late {
             vals = elems.iter().map(|a| self.expr(a)).collect();

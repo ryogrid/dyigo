@@ -506,7 +506,10 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    the pass off everywhere would cost 1.2 % of the instructions of `pgbench -S`. Cold build of goopg 93 s, peak memory 4.1 GB
    instead of 7.3. [x] Packages outside the standard library are built without the tags `purego` and `noasm`, so with their
    assembly as with gc (klauspost/compress, snappy, xxhash, x/crypto pass their tests); `DYIGO_PUREGO=1` restores them. [x] `crypto/rand` reads through the vDSO's getrandom
-   (crates/rt/src/getrandom.rs, a state per thread): 164 ns per 16-byte read, as gc (167 ns). Open: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
+   (crates/rt/src/getrandom.rs, a state per thread): 164 ns per 16-byte read, as gc (167 ns). [x] biogo-igor (1.59 → 0.86): glibc's `rep movsb` runs at 4 GB/s on Zen 3
+   when the destination is 8 to 24 bytes past the source modulo 64; copies of 2 KiB to 512 KiB use an AVX2 loop
+   (crates/rt/src/memmove.rs). And calls of nosplit functions are no safe points (`gc-leaf-function`): a loop that only copied
+   kept a collection in its mark phase for seconds. Open: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
    `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
 
 ## A1 Go assembly in packages outside the standard library

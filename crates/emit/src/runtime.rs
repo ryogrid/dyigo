@@ -34,8 +34,9 @@ pub const RUNTIME: &str = r#"
 @rt_zerobase = external global i64
 @rt_small_ints = external constant [256 x i64]
 declare void @rt_start(ptr, i32, ptr) noreturn
-declare i8 @rt_eq(ptr, ptr, ptr) memory(read) nounwind
-declare i8 @rt_iface_eq(ptr, ptr, ptr, ptr) memory(read) nounwind
+declare i8 @rt_eq(ptr, ptr, ptr) memory(read) nounwind "gc-leaf-function"
+declare i8 @rt_iface_eq(ptr, ptr, ptr, ptr) memory(read) nounwind "gc-leaf-function"
+declare void @rt_memmove(ptr, ptr, i64) memory(argmem: readwrite) nounwind willreturn "gc-leaf-function"
 declare void @rt_go(ptr)
 declare void @rt_go_system(ptr)
 declare preserve_allcc void @rt_gcwb1(ptr) nounwind
@@ -67,10 +68,10 @@ declare void @rt_print_lock()
 declare void @rt_print_unlock()
 declare void @rt_print_iface(ptr, ptr)
 declare void @rt_print_slice(ptr, i64, i64)
-declare i32 @rt_strcmp(ptr nocapture, i64, ptr nocapture, i64) memory(argmem: read) willreturn nounwind
+declare i32 @rt_strcmp(ptr nocapture, i64, ptr nocapture, i64) memory(argmem: read) willreturn nounwind "gc-leaf-function"
 declare i32 @memcmp(ptr nocapture, ptr nocapture, i64) memory(argmem: read) willreturn nounwind
 declare {double, double} @rt_complex_div(double, double, double, double)
-declare i64 @rt_decode_rune(ptr nocapture, i64, i64) memory(argmem: read) willreturn nounwind
+declare i64 @rt_decode_rune(ptr nocapture, i64, i64) memory(argmem: read) willreturn nounwind "gc-leaf-function"
 declare void @rt_entersyscall()
 declare preserve_allcc void @rt_clear_stack()
 declare void @rt_entersyscallblock()
