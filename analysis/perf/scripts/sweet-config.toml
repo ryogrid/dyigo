@@ -1,0 +1,9 @@
+# Configuration of sweet for the comparison (paths relative to the dyigo tree; sweet wants absolute ones, so substitute them).
+[[config]]
+  name = "gc-v3"
+  goroot = "<dyigo>/target/oracle"
+  envbuild = ["GOAMD64=v3"]
+
+[[config]]
+  name = "dyigo"
+  goroot = "<dyigo>/target/gobench/dyroot"   # bin/go is scripts/dyigo-goroot-go.sh

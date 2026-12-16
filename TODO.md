@@ -487,7 +487,10 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    dependencies' go.mod files for their tests, minimal version selection with pruning; import paths ending in "/"); the other
    8 need assembly of their packages (wazero, snappy, siphash, gnark-crypto, klauspost/compress). Script:
    analysis/perf/scripts/bent.py.
-3. [ ] bent: run both alternately on a quiet machine, several rounds; compare with benchstat.
+3. [x] bent: run both alternately on a quiet machine, several rounds; compare with benchstat. 6 rounds, 60 benchmarks built by both:
+   time geomean dyigo/gc 0.832, 47 faster by more than 5 %, 6 slower (uuid.New 5.8x: crypto/rand without vgetrandom;
+   ECDH P-256 2.1x: no assembly; reflect calls in goawk 1.31x; go-metrics histogram 1.34x). dyigo prints "cpu: ... @ N MHz",
+   unlike gc: to fix. Data in analysis/perf/data/bent.
 4. [ ] sweet: fetch its assets; build its programs with both compilers (sweet builds with a toolchain; dyigo needs its own way in).
 5. [ ] sweet: run both, several rounds; compare.
 6. [ ] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
