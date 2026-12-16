@@ -1,6 +1,7 @@
 //! The `dyigo` command.
 
 mod embed;
+mod goasm;
 mod pool;
 mod test;
 
@@ -372,6 +373,7 @@ fn check(o: &Options, build: bool) -> (Checker, Vec<dyigo_lower::Package>, Vec<c
     let std_files: Vec<_> = program.packages.iter().filter(|p| p.in_std).flat_map(|p| &p.files).map(|f| (f.pos, f.eof + 1)).collect();
     // Errors found by the parser end the compilation after the type checker.
     let builds: Vec<_> = program.packages.iter_mut().filter_map(|p| p.cgo.take()).collect();
+    goasm::collect(&program.packages);
     let (clean, count) = (errs.is_empty(), program.packages.len());
     for (i, p) in program.packages.into_iter().enumerate() {
         c.conf.go_version = p.go_version.clone();
@@ -453,8 +455,10 @@ fn front_end(o: &Options) -> (dyigo_emit::Modules, Vec<cgo::Build>) {
     let known = dyigo_emit::intrinsic_names(o.level);
     let source = c.source.clone();
     let profile = o.profile().filter(|_| o.opt != dyigo_llvm::OptLevel::None);
-    match dyigo_lower::lower(&mut c, &pkgs, &known, o.library.is_some()) {
+    let asm = goasm::definitions(o).unwrap_or_else(|e| fail(e));
+    match dyigo_lower::lower(&mut c, &pkgs, &known, &asm, o.library.is_some()) {
         Ok(mut p) => {
+            goasm::variables(&p);
             free_front_end(c, pkgs);
             pool::release();
             time("lower");
@@ -714,6 +718,7 @@ fn link(o: &Options, modules: &dyigo_emit::Modules, builds: &[cgo::Build], out: 
     }
     objs.extend(foreign.into_iter().map(|c| c.out));
     objs.extend(builds.iter().flat_map(|b| b.objects.iter().cloned()));
+    objs.extend(goasm::assemble(o, dir)?);
     // The runtime library is installed next to the compiler.
     let rt = std::env::var_os("DYIGO_RT").map(PathBuf::from).unwrap_or_else(|| {
         std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("libdyigo_rt.a"))).unwrap_or_default()

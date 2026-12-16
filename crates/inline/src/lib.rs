@@ -439,7 +439,7 @@ impl Inliner<'_> {
         let copy = Func {
             symbol, name, wrapper: x.wrapper, package: to.package.clone(), pos: x.pos, end: x.end, params: vec![], results: vec![], captures: vec![],
             body: vec![], frame: None, token: None, external: false, unused: false, noinline: x.noinline, nosplit: x.nosplit, c_frame: false, outer: Some(outer), noescape: false,
-            uintptr_escapes: false, wrapper_of: x.wrapper_of,
+            uintptr_escapes: false, wrapper_of: x.wrapper_of, abi0: None, abi0_entry: None,
         };
         self.funcs.push(copy);
         self.costs.push(None);

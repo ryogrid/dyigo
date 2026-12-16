@@ -8,6 +8,7 @@ license-file.workspace = true
 dyigo-pgo = { path = "../pgo" }
 dyigo-syntax = { path = "../syntax" }
 dyigo-load = { path = "../load" }
+dyigo-goobj = { path = "../goobj" }
 dyigo-types2 = { path = "../types2" }
 dyigo-lower = { path = "../lower" }
 dyigo-gccheck = { path = "../gccheck" }

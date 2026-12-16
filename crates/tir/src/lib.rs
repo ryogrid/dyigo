@@ -35,6 +35,8 @@ pub struct Program {
     pub globals: Vec<Global>,
     /// Initialises all packages and calls main.main.
     pub start: FuncId,
+    /// Globals that assembly uses: assembly may write them (design/goasm/04).
+    pub asm_globals: Vec<GlobalId>,
     /// Method sets of the types whose values can be in interfaces, in the order
     /// of `types::method_order`.
     pub methods: dyigo_syntax::hash::HashMap<Ty, Vec<IfaceMethod>>,
@@ -155,6 +157,12 @@ pub struct Func {
     pub outer: Option<FuncId>,
     /// `//go:noescape`, for external functions.
     pub noescape: bool,
+    /// For a function without body that calls assembly (design/goasm/03): the ABI0 symbol and the size of its argument area, which
+    /// its only parameter points to.
+    pub abi0: Option<(String, u64)>,
+    /// For the body of an ABI0 entry of a Go function that assembly calls (design/goasm/03): the entry's symbol. Its only parameter
+    /// points to the caller's argument area.
+    pub abi0_entry: Option<String>,
     /// `//go:uintptrescapes`
     pub uintptr_escapes: bool,
     /// For method wrappers: the method behind it, to forward the handshake.

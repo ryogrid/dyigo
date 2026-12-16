@@ -6,6 +6,8 @@ use dyigo_tir::*;
 /// The symbols of the read-only globals.
 pub(crate) fn find(p: &Program, funcs: &[Func]) -> HashSet<String> {
     let mut written: HashSet<GlobalId> = HashSet::default();
+    // Assembly may write them, and may define them with DATA (design/goasm/04).
+    written.extend(p.asm_globals.iter().copied());
     fn root(e: &Expr) -> Option<GlobalId> {
         match &e.kind {
             ExprKind::Global(g) => Some(*g),

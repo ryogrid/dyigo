@@ -30,6 +30,13 @@ pub struct Package {
     pub embeds: Vec<(Pos, Vec<(String, Vec<u8>)>)>,
 }
 
+/// The functions that the program's assembly defines, and the symbols it refers to ("path.name", design/goasm).
+#[derive(Default)]
+pub struct Assembly {
+    pub defs: dyigo_syntax::hash::HashSet<String>,
+    pub refs: Vec<String>,
+}
+
 pub type TE = dyigo_tir::Expr;
 pub type Tv = t2::TypeAndValue;
 
@@ -89,6 +96,8 @@ pub struct Lower<'a> {
     c: &'a mut Checker,
     /// Functions without body that code generation implements.
     known: &'a dyigo_syntax::hash::HashSet<String>,
+    /// What the program's assembly defines and uses (design/goasm).
+    asm: &'a Assembly,
     p: Program,
     errors: Vec<Error>,
     env: Rc<Env>,
@@ -141,9 +150,9 @@ struct GoFile {
 
 /// Lowers a program. `packages` are in dependency order; the last one is main, or a `library`
 /// of which all functions are wanted.
-pub fn lower(c: &mut Checker, packages: &[Package], known: &dyigo_syntax::hash::HashSet<String>, library: bool) -> Result<Program, Vec<Error>> {
+pub fn lower(c: &mut Checker, packages: &[Package], known: &dyigo_syntax::hash::HashSet<String>, asm: &Assembly, library: bool) -> Result<Program, Vec<Error>> {
     let mut l = Lower {
-        c, known, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::default(), type_cache: HashMap::default(),
+        c, known, asm, p: Program::default(), errors: vec![], env: Rc::default(), env_keys: HashMap::default(), type_cache: HashMap::default(),
         named: HashMap::default(), named_info: vec![], symbols: HashMap::default(), closure_counts: HashMap::default(), package_order: HashMap::default(), statics: 0, decls: HashMap::default(), init_numbers: HashMap::default(), instances: HashMap::default(), queue: vec![],
         globals: HashMap::default(), iface_queue: vec![], type_gens: HashMap::default(), live: Default::default(), direct_methods: HashMap::default(), links: Default::default(), package: String::new(), fx: vec![], vars: HashMap::default(), var_depths: vec![], at: 0, next_label: 0,
     };
@@ -219,6 +228,7 @@ impl Lower<'_> {
             self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(m), args: vec![], link: Link::Known });
         }
         self.leave();
+        self.asm_references(packages);
 
         // Functions reachable from there, and methods reachable through interfaces.
         loop {
@@ -475,7 +485,10 @@ impl Lower<'_> {
                 self.p.funcs[id as usize].external = true;
                 // Implemented by the runtime library or by an intrinsic?
                 let s = self.p.funcs[id as usize].symbol.clone();
-                if !s.starts_with("rt_") && !self.known.contains(&s) {
+                if self.asm.defs.contains(&s) {
+                    self.p.funcs[id as usize].external = false;
+                    self.abi0_call(id, &s);
+                } else if !s.starts_with("rt_") && !self.known.contains(&s) {
                     self.unsupported(d.name.pos, &format!("function {s} is not implemented"));
                 }
             }
@@ -483,6 +496,115 @@ impl Lower<'_> {
         self.leave();
         self.at = 0;
         self.env = saved;
+    }
+
+    /// The body of a function that assembly implements (design/goasm/03): its arguments go into an area laid out as gc's stack ABI,
+    /// ABI0, a thunk calls the assembly with that area as its arguments, and the results come from the area.
+    fn abi0_call(&mut self, id: FuncId, symbol: &str) {
+        let (params, results) = (self.p.funcs[id as usize].params.clone(), self.p.funcs[id as usize].results.clone());
+        let tys = |vs: &[VarId], l: &Lower| -> Vec<Ty> { vs.iter().map(|v| l.p.vars[*v as usize].ty).collect() };
+        let (pt, rt) = (tys(&params, self), tys(&results, self));
+        let (area_ty, size) = self.abi0_area(&pt, &rt);
+        let first = pt.len() + 1;
+        let area = self.new_var("area", area_ty);
+        self.push(Stmt::Declare(area, TE::zero(area_ty)));
+        for (i, v) in params.iter().enumerate() {
+            let (a, x) = (self.var(area), self.var(*v));
+            let place = TE::new(x.ty, ExprKind::Field(Box::new(a), i));
+            self.push(Stmt::Assign(Some(place), x));
+        }
+        // The thunk: one parameter, the area; it does not keep it.
+        let thunk = self.new_func(&format!("{symbol}.abi0call"), &format!("{symbol}.abi0call"));
+        let ptr = Basic::UnsafePointer.ty();
+        self.p.vars.push(Var { name: "area".into(), ty: ptr, owner: thunk, addr_taken: false, captured: false, reassigned: false, changed: false, heap: false });
+        self.var_depths.push(0);
+        let t = &mut self.p.funcs[thunk as usize];
+        t.params = vec![self.p.vars.len() as VarId - 1];
+        (t.external, t.noescape, t.nosplit, t.abi0) = (true, true, true, Some((format!("{symbol}.abi0"), size)));
+        self.p.vars[area as usize].addr_taken = true;
+        let a = self.var(area);
+        let addr = TE::new(self.p.types.ptr(area_ty), ExprKind::Addr(Box::new(a)));
+        let arg = TE::new(ptr, ExprKind::Convert(Box::new(addr)));
+        self.push(Stmt::Call { dsts: vec![], callee: Callee::Static(thunk), args: vec![arg], link: Link::Known });
+        for (j, v) in results.iter().enumerate() {
+            let a = self.var(area);
+            let ty = self.p.vars[*v as usize].ty;
+            let value = TE::new(ty, ExprKind::Field(Box::new(a), first + j));
+            let place = self.var(*v);
+            self.push(Stmt::Assign(Some(place), value));
+        }
+        self.push(Stmt::Return);
+    }
+
+    /// What assembly refers to in Go: functions get an ABI0 entry, whose body is made here; variables are noted, since assembly may
+    /// write them (design/goasm/03, 04).
+    fn asm_references(&mut self, packages: &[Package]) {
+        for r in &self.asm.refs {
+            let Some((pkg, name)) = r.rsplit_once('.') else { continue };
+            let Some(p) = packages.iter().find(|p| self.c.package(p.id).path == pkg || pkg == "main" && self.c.package(p.id).name.as_str() == "main") else { continue };
+            let scope = self.c.package(p.id).scope;
+            let o = self.c.scope_lookup(scope, name);
+            if o == ObjId::default() || self.asm.defs.contains(r) {
+                continue;
+            }
+            match self.c.obj(o).kind {
+                t2::ObjKind::Var { .. } => {
+                    let g = self.global(o);
+                    self.p.asm_globals.push(g);
+                }
+                t2::ObjKind::Func { .. } if self.c.sig(self.c.obj_type(o)).tparams.is_empty() => {
+                    let f = self.func_instance(o, vec![]);
+                    self.abi0_entry(f, o, r);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The body of the ABI0 entry of `f`: it reads the arguments from the caller's area, calls `f` and writes the results back.
+    fn abi0_entry(&mut self, f: FuncId, o: ObjId, symbol: &str) {
+        // From the signature: the function's own variables come with its body, later.
+        let sig = self.c.sig(self.c.obj_type(o)).clone();
+        let pt: Vec<Ty> = sig.params.iter().map(|p| { let t = self.c.obj_type(*p); self.to_c(t) }).collect();
+        let rt: Vec<Ty> = sig.results.iter().map(|p| { let t = self.c.obj_type(*p); self.to_c(t) }).collect();
+        let area_ty = self.abi0_area(&pt, &rt).0;
+        let id = self.new_func(&format!("{symbol}.abi0body"), &format!("{symbol}.abi0body"));
+        self.p.funcs[id as usize].abi0_entry = Some(format!("{symbol}.abi0"));
+        self.p.funcs[id as usize].noinline = true;
+        // Only assembly calls it.
+        self.p.called.push(id);
+        self.enter(id, false);
+        // The area's own pointer type, so that analyses see the writes through it.
+        let pty = self.p.types.ptr(area_ty);
+        let area = self.new_var("area", pty);
+        self.p.funcs[id as usize].params = vec![area];
+        let p = self.var(area);
+        let field = |_: &mut Lower, i: usize, t: Ty| TE::new(t, ExprKind::Field(Box::new(TE::new(area_ty, ExprKind::Deref(Box::new(p.clone())))), i));
+        let args: Vec<TE> = pt.iter().enumerate().map(|(i, t)| field(self, i, *t)).collect();
+        let dsts: Vec<VarId> = rt.iter().map(|t| self.dst(*t)).collect();
+        self.push(Stmt::Call { dsts: dsts.iter().map(|d| Some(*d)).collect(), callee: Callee::Static(f), args, link: Link::Known });
+        for (j, d) in dsts.iter().enumerate() {
+            let place = field(self, pt.len() + 1 + j, rt[j]);
+            let v = self.var(*d);
+            self.push(Stmt::Assign(Some(place), v));
+        }
+        self.push(Stmt::Return);
+        self.leave();
+    }
+
+    /// The type of an ABI0 argument area for parameters `pt` and results `rt`, laid out as gc's stack ABI: fields p0.., a field of
+    /// [0]uint64 that aligns the results to 8, r0..; and the size of the area.
+    fn abi0_area(&mut self, pt: &[Ty], rt: &[Ty]) -> (Ty, u64) {
+        let types = &mut self.p.types;
+        let align8 = types.mk(Kind::Array(0, Basic::Uint64.ty()));
+        let field = |name: String, ty| Field { name, ty, embedded: false, tag: String::new() };
+        let mut fields: Vec<Field> = pt.iter().enumerate().map(|(i, t)| field(format!("p{i}"), *t)).collect();
+        fields.push(field("_".into(), align8));
+        fields.extend(rt.iter().enumerate().map(|(i, t)| field(format!("r{i}"), *t)));
+        let t = types.mk(Kind::Struct(fields.clone()));
+        let (offs, _, _) = types.struct_layout(t);
+        let end = fields.iter().zip(&offs).map(|(f, o)| o + types.size_align(f.ty).0).max().unwrap_or(0);
+        (t, end.next_multiple_of(8))
     }
 
     /// Creates the parameter and result variables of the current function.

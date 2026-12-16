@@ -371,6 +371,13 @@ impl Emit {
         let key = f.symbol.clone();
         let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
         let decl = format!("{CC} {} {symbol}(ptr nest{}{}) nounwind\n", self.llty_results(&results), self.out_params(&results, |_| String::new()), p.concat());
+        if let Some(entry) = &f.abi0_entry {
+            self.abi0_entry(entry, &symbol);
+        }
+        if let Some((target, size)) = &f.abi0 {
+            self.abi0_thunk(&symbol, target, *size);
+            return;
+        }
         // Some functions with a Go body are better done by an instruction.
         if f.external || self.intrinsics.contains_key(&key) {
             self.externals.insert(key, format!("declare {decl}"));
@@ -551,6 +558,41 @@ impl Emit {
     /// The attributes of the result of an allocation.
     pub(crate) fn fresh_result(&self) -> &'static str {
         if self.f.attributed { "noalias nonnull" } else { "nonnull" }
+    }
+
+    /// The ABI0 entry `entry` of a Go function that assembly calls (design/goasm/03): the address of the caller's argument area
+    /// goes to `body`, which reads the arguments, calls and writes the results; the stack is aligned for it.
+    fn abi0_entry(&mut self, entry: &str, body: &str) {
+        let code = ["lea 8(%rsp), %rdi", "push %rbp", "mov %rsp, %rbp", "and $$-16, %rsp", "call ${0:P}", "mov %rbp, %rsp", "pop %rbp", "ret"].join("\\0A");
+        let entry = quoted(entry);
+        let text = format!("define hidden void {entry}() naked nounwind {{\n  call void asm sideeffect \"{code}\", \"s\"(ptr {body})\n  unreachable\n}}\n");
+        let decl = format!("declare void {entry}() nounwind\n");
+        self.defs.insert(units::key(&entry), units::Def::plain("data", &text, &decl));
+    }
+
+    /// The thunk that calls the assembly function `target` (ABI0) with the argument area that its parameter points to, `size` bytes
+    /// (design/goasm/03): it keeps the registers of the C ABI, which ABI0 code does not, copies the area onto the stack, where ABI0
+    /// expects the arguments, calls, and copies the results back.
+    fn abi0_thunk(&mut self, symbol: &str, target: &str, size: u64) {
+        let slot = size.next_multiple_of(8);
+        // 8 modulo 16 after six pushes, so that the callee starts as after a call from aligned code.
+        let reserve = (slot + 8).next_multiple_of(16) + 8;
+        let body = [
+            "push %rbp".to_string(), "mov %rsp, %rbp".into(), "push %rbx".into(), "push %r12".into(), "push %r13".into(), "push %r14".into(), "push %r15".into(),
+            format!("sub $${reserve}, %rsp"), format!("mov %rdi, {slot}(%rsp)"),
+            "mov %rdi, %rsi".into(), "mov %rsp, %rdi".into(), format!("mov $${size}, %rcx"), "rep movsb".into(),
+            "call ${0:P}".into(),
+            format!("mov {slot}(%rsp), %rdi"), "mov %rsp, %rsi".into(), format!("mov $${size}, %rcx"), "rep movsb".into(),
+            format!("add $${reserve}, %rsp"), "pop %r15".into(), "pop %r14".into(), "pop %r13".into(), "pop %r12".into(), "pop %rbx".into(), "pop %rbp".into(), "ret".into(),
+        ]
+        .join("\\0A");
+        let (name, target) = (target.to_string(), quoted(target));
+        self.externals.entry(name).or_insert_with(|| format!("declare void {target}()\n"));
+        let text = format!(
+            "define hidden {CC} void {symbol}(ptr nest %c, ptr %area) naked nounwind \"gc-leaf-function\" {{\n  call void asm sideeffect \"{body}\", \"s\"(ptr {target})\n  unreachable\n}}\n"
+        );
+        let decl = format!("declare hidden {CC} void {symbol}(ptr nest, ptr) nounwind\n");
+        self.defs.insert(units::key(symbol), units::Def::plain("data", &text, &decl));
     }
 
     /// Places the parameters and results as in the frame of an assembly function of gc:

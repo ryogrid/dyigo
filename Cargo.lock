@@ -24,6 +24,7 @@ dependencies = [
  "dyigo-emit",
  "dyigo-escape",
  "dyigo-gccheck",
+ "dyigo-goobj",
  "dyigo-inline",
  "dyigo-llvm",
  "dyigo-load",

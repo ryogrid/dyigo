@@ -1,0 +1,2 @@
+42 <nil>
+0 runtime error: invalid memory address or nil pointer dereference
