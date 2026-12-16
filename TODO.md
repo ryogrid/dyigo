@@ -500,7 +500,8 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    `memmove` at 30 %), peak RSS 1.39. bent re-run with one run per pattern (the first run grouped patterns and lost sub-benchmarks):
    85 benchmarks, time 0.80, 67 faster, 7 slower.
 6. [x] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
-7. [ ] Follow-up from the report: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
+7. [ ] Follow-up from the report: LLVM 18 crashes in code generation (`BasicAAResult::aliasCheck` from a machine function pass) on
+   modules of github.com/go-sql-driver/mysql and gohugoio/hugo/tpl/tplimpl (since before A1; `DYIGO_TRACE_MODULES` names the module); `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
    `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
 
 ## A1 Go assembly in packages outside the standard library
@@ -517,10 +518,11 @@ of its objects to ELF, ABI0 wrappers and entries, the stack checks against dyigo
 4. [x] Runtime entries and stack checks: `memmove`, `morestack_noctxt`, `morestack`, the TLS relocation. Faults in assembly
    panic as with gc; tracebacks name the Go declaration (no DWARF for assembly; not needed so far).
 5. [x] Calls from assembly: ABI0 entries, package variables used by assembly (tests/goasm/callback), `go_asm.h` (tests/goasm/header).
-6. [ ] Real packages: the tests of klauspost/cpuid/v2, twmb/murmur3, mmcloughlin/geohash, zeebo/xxh3, minio/sha256-simd,
+6. [x] Real packages: the tests of klauspost/cpuid/v2, twmb/murmur3, mmcloughlin/geohash, zeebo/xxh3, minio/sha256-simd,
    minio/md5-simd, dchest/siphash, klauspost/reedsolomon, minio/simdjson-go, gnark-crypto bls12-381 fp and fptower, wazero (root,
-   wazevo, spectest v1) pass under dyigo. Open: bent's and sweet's failed suites; the standard library's own assembly as a
-   conformance test.
+   wazevo, spectest v1) pass under dyigo. bent's wazero, hugo_helpers, ethereum_ethash and ethereum_trie and sweet's tile38 now build
+   and run; hugo_hugolib and minio stop at an older crash of LLVM (B1 item 7). Not done: the standard library's own assembly as a
+   conformance test, since it uses ABIInternal and the runtime's internals, outside the scope of ABI0 packages.
 
 ## M5 Scheduler port
 

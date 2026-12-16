@@ -700,6 +700,10 @@ fn link(o: &Options, modules: &dyigo_emit::Modules, builds: &[cgo::Build], out: 
         let t = std::time::Instant::now();
         let m = modules.make(*i);
         let name = m.name.clone();
+        // To find the module when LLVM crashes.
+        if std::env::var_os("DYIGO_TRACE_MODULES").is_some() {
+            eprintln!("  compiling module {name}");
+        }
         let r = object(o, m, cache.as_deref(), dir);
         // The modules that take long, and when they end: the last ones decide the time of the build.
         if times && t.elapsed().as_secs_f64() > 3.0 {
