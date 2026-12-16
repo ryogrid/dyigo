@@ -393,6 +393,13 @@ impl Loader {
                 if rule.noarch {
                     tags.set("amd64", false);
                 }
+                // Assembly of packages outside the standard library is assembled (design/goasm), so they get theirs, as with gc;
+                // the standard library and the packages the overlay adapts keep their portable code. DYIGO_PUREGO=1: as before.
+                let adapted = self.overlay.as_ref().is_some_and(|o| o.join(name).is_dir());
+                if !p.in_std && !adapted && std::env::var_os("DYIGO_PUREGO").is_none() {
+                    tags.set("purego", false);
+                    tags.set("noasm", false);
+                }
                 // The package, its own test files, and its external tests.
                 let mut parts: [Part; 3] = Default::default();
                 let mut first: Option<(String, String)> = None;
