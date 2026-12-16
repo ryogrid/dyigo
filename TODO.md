@@ -467,6 +467,8 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
 4. [x] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
    Already done by O2 item 2 (commit 6367a5c): the results are `noalias nonnull`; `allockind` crashes LLVM 18.
 5. [ ] **Compile time**: the inlining limits, and code generation from TIR in parallel.
+   Step 1 done (design/o4/05-compile-time.md): the limit of text that LLVM compiles at once follows the available memory; goopg
+   without a cache 138 to 100 s, peak memory 4.4 to 7.3 GB.
 6. [ ] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
 7. [ ] **R4: plain loads and stores that race** (`Emit::load`, `Emit::store`).
 8. [ ] **Compatibility**: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of

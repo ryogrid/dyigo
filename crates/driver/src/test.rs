@@ -177,6 +177,10 @@ impl Test {
         };
         let start = Instant::now();
         let mut c = Command::new(std::env::current_exe().unwrap_or_else(|e| fail(e)));
+        // Several builds run at the same time: each keeps the limit of LLVM's memory of a single one before design/o4/05.
+        if std::env::var_os("DYIGO_BUDGET_MB").is_none() {
+            c.env("DYIGO_BUDGET_MB", "100");
+        }
         c.args(["test", "-one", if self.mode == Mode::Check { "-c-check" } else { "-c" }]).args(&self.build_flags).arg("-o").arg(&exe).arg(path);
         let build = c.output().unwrap_or_else(|e| fail(e));
         let stderr = String::from_utf8_lossy(&build.stderr);

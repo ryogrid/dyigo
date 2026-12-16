@@ -604,10 +604,38 @@ struct Budget {
     freed: std::sync::Condvar,
 }
 impl Budget {
-    const LIMIT: usize = 100 << 20;
+    /// Half of the memory available when code generation starts (the least of the machine's and of the limits of the cgroups the
+    /// process is in), divided by 12, between 100 and 512 MB of text; `DYIGO_BUDGET_MB` sets it. A limit of 100 MB kept the processors
+    /// of a machine with 16 half idle while the large modules of goopg were compiled (design/o4/05-compile-time.md).
+    fn limit() -> usize {
+        static LIMIT: OnceLock<usize> = OnceLock::new();
+        *LIMIT.get_or_init(|| {
+            if let Some(mb) = std::env::var("DYIGO_BUDGET_MB").ok().and_then(|v| v.parse::<usize>().ok()) {
+                return mb << 20;
+            }
+            let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+            let kb = info.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.split_whitespace().next()?.parse::<usize>().ok()).unwrap_or(0);
+            let mut free = kb * 1024;
+            // cgroup v2: every level from the process's up to the root may have a limit.
+            let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+            if let Some(path) = cgroup.lines().find_map(|l| l.strip_prefix("0::")) {
+                let mut dir = PathBuf::from("/sys/fs/cgroup").join(path.trim_start_matches('/'));
+                loop {
+                    let read = |f: &str| std::fs::read_to_string(dir.join(f)).ok().and_then(|v| v.trim().parse::<usize>().ok());
+                    if let (Some(max), Some(cur)) = (read("memory.max"), read("memory.current")) {
+                        free = free.min(max.saturating_sub(cur));
+                    }
+                    if dir == Path::new("/sys/fs/cgroup") || !dir.pop() {
+                        break;
+                    }
+                }
+            }
+            (free / 2 / 12).clamp(100 << 20, 512 << 20)
+        })
+    }
     /// Waits until there is room, or nothing else is compiled.
     fn take(&self, size: usize) -> Part<'_> {
-        let mut used = self.freed.wait_while(self.used.lock().unwrap(), |used| *used > 0 && *used + size > Budget::LIMIT).unwrap();
+        let mut used = self.freed.wait_while(self.used.lock().unwrap(), |used| *used > 0 && *used + size > Budget::limit()).unwrap();
         *used += size;
         Part(self, size)
     }
@@ -661,11 +689,24 @@ fn link(o: &Options, modules: &dyigo_emit::Modules, builds: &[cgo::Build], out: 
     let mut order: Vec<_> = (0..modules.len()).collect();
     order.sort_by_key(|i| std::cmp::Reverse(modules.size(*i)));
     let budget = Budget::default();
+    let started = std::time::Instant::now();
+    let times = std::env::var_os("DYIGO_TIMES").is_some();
     let mut objs = parallel(&order, |i| {
         let _part = budget.take(modules.size(*i));
-        object(o, modules.make(*i), cache.as_deref(), dir)
+        let t = std::time::Instant::now();
+        let m = modules.make(*i);
+        let name = m.name.clone();
+        let r = object(o, m, cache.as_deref(), dir);
+        // The modules that take long, and when they end: the last ones decide the time of the build.
+        if times && t.elapsed().as_secs_f64() > 3.0 {
+            eprintln!("  module {name}: {} kB, {:.1} s, done at {:.1} s", modules.size(*i) >> 10, t.elapsed().as_secs_f64(), started.elapsed().as_secs_f64());
+        }
+        r
     })?;
     objs.sort();
+    if times {
+        eprintln!("  limit of text compiled at once: {} MB", Budget::limit() >> 20);
+    }
     time("compile");
     let foreign = builds.iter().map(|b| b.compile()).collect::<Result<Vec<_>, _>>()?.concat();
     for warnings in parallel(&foreign, |c| c.run())? {
