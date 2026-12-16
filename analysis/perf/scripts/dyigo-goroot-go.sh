@@ -10,6 +10,7 @@ if [ "$1" = build ]; then
   while [ $# -gt 0 ]; do
     case "$1" in
       -o) out=$2; shift 2 ;;
+      -o=*) out=${1#-o=}; shift ;;
       -tags|-ldflags|-gcflags|-asmflags|-pgo|-trimpath=*|-mod) shift 2 ;;
       -*) shift ;;
       *) pkgs="$pkgs $1"; shift ;;

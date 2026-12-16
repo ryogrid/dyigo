@@ -26,9 +26,10 @@ pub struct Tags(BTreeSet<String>);
 
 impl Default for Tags {
     /// linux/amd64 without cgo. Packages that contain assembly, above all crypto/..., have
-    /// another implementation for the tag purego.
+    /// another implementation for the tag purego; many others outside the standard library (klauspost/compress, snappy, ...)
+    /// for the tag noasm, which gc does not set but which means what dyigo needs.
     fn default() -> Tags {
-        let mut t: BTreeSet<String> = ["linux", "amd64", "gc", "unix", "amd64.v1", "purego"].map(String::from).into();
+        let mut t: BTreeSet<String> = ["linux", "amd64", "gc", "unix", "amd64.v1", "purego", "noasm"].map(String::from).into();
         t.extend((1..=RELEASE).map(|i| format!("go1.{i}")));
         t.extend(BASELINE.map(|e| format!("goexperiment.{e}")));
         Tags(t)
