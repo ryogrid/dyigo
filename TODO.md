@@ -369,7 +369,7 @@ invariant data of strings, which would be wrong (design/03).
 - [ ] Profiles: counts of functions and a summary for LLVM, so that it optimises cold code for size
 - [ ] Allocation functions are Go code now: LLVM does not know that their results alias nothing (`allocate` in `crates/emit/src/barrier.rs`)
 - [ ] `crypto/sha256` and others with the instructions of the processor; hashes of strings with AES
-- [ ] Versions of loops without checks of bounds
+- [x] Versions of loops without checks of bounds (commit 5a4a3a6, `crates/inline/src/bounds.rs`)
 - [ ] R4: plain loads and stores that race (`Emit::load`, `Emit::store`)
 
 ## O2 Optimisations at the level of Go
@@ -446,6 +446,24 @@ by cost. Each gets a design in [design/o3/](design/o3/) that an agent reviews be
 14. [x] **Appends of a spread may use the array in the frame** (found while reviewing 12): `append(s, xs...)` onto an empty slice
     that does not escape, when the length fits, as single appends do.
     Done (design/o3/14-spread-appends-in-frame.md), also in memory of the caller. `pgbench -S`: 490 to 475 objects per transaction.
+
+## O4 Open items of optimisation, then compatibility
+
+The open items of the sections above that can be built, without those known to gain nothing (profile counts for LLVM: only with a
+profile; kernels of the collector for AVX-512: not on Zen 3; O3 item 6: nothing hot in goopg), by expected use, then those of
+compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an agent reviews before it is built.
+
+1. [ ] **Hashes with AES** for maps and `maphash`, as gc's assembly (`internal/runtime/maps/memhash_amd64.s`): `memHashFallback` is
+   1.2 % of the cycles of `pgbench -S`.
+2. [ ] **`crypto/sha256` and others with the instructions of the processor** (SHA-NI, AES-NI for `crypto/aes`).
+3. [ ] **Devirtualisation by the flow of types** through fields and variables (`crates/inline/src/devirt.rs`).
+4. [ ] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
+5. [ ] **Compile time**: the inlining limits, and code generation from TIR in parallel.
+6. [ ] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
+7. [ ] **R4: plain loads and stores that race** (`Emit::load`, `Emit::store`).
+8. [ ] **Compatibility**: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
+   inlined calls in heap profiles; profiles of contention of the runtime's locks; CPU profiles and the execution tracer; the rest of cgo
+   (`SetCgoTraceback`, `c-archive`, `c-shared`); DWARF.
 
 ## M5 Scheduler port
 
