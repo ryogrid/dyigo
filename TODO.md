@@ -4,6 +4,18 @@ Tasks by milestone (see [design/08-roadmap.md](design/08-roadmap.md)). Take the
 first open item, tick it when its tests pass, and update the measurements.
 Split items that take more than a day.
 
+## Order of work
+
+As asked on 2026-12-16; earlier open items keep their place after these.
+
+1. **S1 Goroutine stacks** (below, analysis/reduce-goroutine-stack): O3 dense slots with overflow segments, then O1 shrinking in
+   place at collections. In progress.
+2. **M7 cgo in the standard library** (`net`, `os/user`): the files that import "C", as gc builds them with cgo.
+3. **M7 the rest of the cgo contract**: `runtime.SetCgoTraceback`, forwarding of signals to handlers of C, `runtime/cgo/*.c`
+   (the failing tests of `crash_cgo_test.go`, such as `TestCgoSigfwd`).
+4. Then the open items as before: B1-7 (P-256, peak memory; bent again for the suites that build now, and the report), O4 item 7
+   (R4, branch `wip/r4-busywait`), O4's items of compatibility.
+
 ## Measurements
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |
@@ -510,8 +522,19 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    when the destination is 8 to 24 bytes past the source modulo 64; copies of 2 KiB to 512 KiB use an AVX2 loop
    (crates/rt/src/memmove.rs). And calls of nosplit functions are no safe points (`gc-leaf-function`): a loop that only copied
    kept a collection in its mark phase for seconds. [x] `reflect.Value.Call`: 564 → 107 ns (gc 200 ns); `reflect.Value.call`
-   kept every variable in memory because it calls runtime.GC under `callGC`, which only reflect's tests set. Open: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
-   `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
+   kept every variable in memory because it calls runtime.GC under `callGC`, which only reflect's tests set. Open: P-256 without
+   assembly; peak memory (+39 %; in etcd mostly the DWARF read for the memory profile, and stacks: S1); bent again for the suites
+   that build now (wazero, hugo, minio, ...), and the report updated.
+
+## S1 Goroutine stacks
+
+Analysis and options in [analysis/reduce-goroutine-stack](analysis/reduce-goroutine-stack/README.md).
+
+1. [ ] O3: slots of 512 KiB, four per 2 MiB window (page tables 5 → 1 KiB per goroutine); a function whose frame does not fit
+   runs on an overflow segment (`__morestack`, `rt_unsplit`); segments below all slots. Callers that cannot switch (polls in
+   functions without checks, Go assembly) may use the slot down to 64 KiB above its end. Checks: ck2, runtime tests, goopg, etcd.
+2. [ ] O1: at collections, give back memory below the stack pointer of stopped goroutines whose stacks were deep once.
+3. [ ] O2 (free slots of dead goroutines: whole windows, PT_RECLAIM) does not fit slots that share windows; reconsider.
 
 ## A1 Go assembly in packages outside the standard library
 
@@ -631,8 +654,9 @@ Open items:
 
 - [ ] Export data, so that packages can be checked and lowered separately (needed by
       the `compile` tool protocol)
-- [ ] Complete cgo contract (the failing tests of `crash_cgo_test.go`): `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals
-- [ ] cgo in the standard library (`net`, `os/user`), SWIG
+- [ ] cgo in the standard library (`net`, `os/user`): next after S1 (see "Order of work"); SWIG later
+- [ ] Complete cgo contract (the failing tests of `crash_cgo_test.go`): `SetCgoTraceback`, `runtime/cgo/*.c`, forwarding of signals:
+      after the item above
 - [ ] Cache for the output of cgo and C compilers; inspection of linker inputs as in `cmd/go`
 - [ ] `c-archive`, `c-shared`
 - [ ] Official cgo tests; header and layout comparison
