@@ -1,0 +1,192 @@
+BenchmarkBiogoIgor-16 1 10676381648 ns/op 78113965 average-RSS-bytes 103510016 peak-RSS-bytes 70373009866752 peak-VM-bytes
+BenchmarkBiogoIgor-16 1 10503492478 ns/op 78120487 average-RSS-bytes 102760448 peak-RSS-bytes 70373008031744 peak-VM-bytes
+BenchmarkBiogoIgor-16 1 10434852822 ns/op 78060228 average-RSS-bytes 101556224 peak-RSS-bytes 70373007941632 peak-VM-bytes
+BenchmarkBiogoIgor-16 1 10338133830 ns/op 79063616 average-RSS-bytes 104816640 peak-RSS-bytes 70373008171008 peak-VM-bytes
+BenchmarkBiogoIgor-16 1 10432951803 ns/op 77622341 average-RSS-bytes 101842944 peak-RSS-bytes 70372930969600 peak-VM-bytes
+BenchmarkBiogoIgor-16 1 10367178810 ns/op 77689229 average-RSS-bytes 103866368 peak-RSS-bytes 70372866129920 peak-VM-bytes
+BenchmarkBiogoKrishna-16 1 10474347044 ns/op 3978985314 average-RSS-bytes 4420259840 peak-RSS-bytes 70377218420736 peak-VM-bytes
+BenchmarkBiogoKrishna-16 1 10687277255 ns/op 3985886922 average-RSS-bytes 4419158016 peak-RSS-bytes 70377074098176 peak-VM-bytes
+BenchmarkBiogoKrishna-16 1 10612051681 ns/op 3970109986 average-RSS-bytes 4419633152 peak-RSS-bytes 70377294589952 peak-VM-bytes
+BenchmarkBiogoKrishna-16 1 10523991069 ns/op 3979496769 average-RSS-bytes 4420120576 peak-RSS-bytes 70377295503360 peak-VM-bytes
+BenchmarkBiogoKrishna-16 1 10666451207 ns/op 3970659424 average-RSS-bytes 4420005888 peak-RSS-bytes 70377151508480 peak-VM-bytes
+BenchmarkBiogoKrishna-16 1 10484460889 ns/op 3973855232 average-RSS-bytes 4419592192 peak-RSS-bytes 70377074421760 peak-VM-bytes
+BenchmarkBleveIndexBatch100-16 1 2675641352 ns/op 282375246 average-RSS-bytes 336723968 peak-RSS-bytes 70373224370176 peak-VM-bytes
+BenchmarkBleveIndexBatch100-16 1 2632416086 ns/op 267011308 average-RSS-bytes 342896640 peak-RSS-bytes 70373289275392 peak-VM-bytes
+BenchmarkBleveIndexBatch100-16 1 2634529102 ns/op 277423718 average-RSS-bytes 352202752 peak-RSS-bytes 70373224919040 peak-VM-bytes
+BenchmarkBleveIndexBatch100-16 1 2715625669 ns/op 276197224 average-RSS-bytes 352538624 peak-RSS-bytes 70373223129088 peak-VM-bytes
+BenchmarkBleveIndexBatch100-16 1 2679693678 ns/op 280702503 average-RSS-bytes 356937728 peak-RSS-bytes 70373291040768 peak-VM-bytes
+BenchmarkBleveIndexBatch100-16 1 2721064240 ns/op 280416711 average-RSS-bytes 333893632 peak-RSS-bytes 70373222834176 peak-VM-bytes
+BenchmarkEtcdPut-16 100000 83181178 ns/op 129434142 average-RSS-bytes 142532608 peak-RSS-bytes 70383093379072 peak-VM-bytes 67753922 p50-latency-ns 136287353 p90-latency-ns 634253856 p99-latency-ns 11976 ops/s
+BenchmarkEtcdSTM-16 100000 139690344 ns/op 149587372 average-RSS-bytes 163737600 peak-RSS-bytes 70383170400256 peak-VM-bytes 79884948 p50-latency-ns 311399372 p90-latency-ns 829594468 p99-latency-ns 7058 ops/s
+BenchmarkEtcdPut-16 100000 51699220 ns/op 130860189 average-RSS-bytes 139042816 peak-RSS-bytes 70383159754752 peak-VM-bytes 53556596 p50-latency-ns 73075590 p90-latency-ns 106556619 p99-latency-ns 19229 ops/s
+BenchmarkEtcdSTM-16 100000 137343781 ns/op 149990009 average-RSS-bytes 162181120 peak-RSS-bytes 70383095767040 peak-VM-bytes 79044238 p50-latency-ns 305701818 p90-latency-ns 826330671 p99-latency-ns 7180 ops/s
+BenchmarkEtcdPut-16 99999 56642475 ns/op 131585940 average-RSS-bytes 140013568 peak-RSS-bytes 70383094083584 peak-VM-bytes 56792984 p50-latency-ns 81300604 p90-latency-ns 106690039 p99-latency-ns 17586 ops/s
+BenchmarkEtcdSTM-16 100000 210626617 ns/op 141469705 average-RSS-bytes 156303360 peak-RSS-bytes 70383095947264 peak-VM-bytes 126396036 p50-latency-ns 474193808 p90-latency-ns 1296814133 p99-latency-ns 4671 ops/s
+BenchmarkEtcdPut-16 100000 51631998 ns/op 131738230 average-RSS-bytes 137510912 peak-RSS-bytes 70383159521280 peak-VM-bytes 52866265 p50-latency-ns 73886442 p90-latency-ns 100716900 p99-latency-ns 19250 ops/s
+BenchmarkEtcdSTM-16 100000 146279334 ns/op 142123312 average-RSS-bytes 156798976 peak-RSS-bytes 70383160246272 peak-VM-bytes 84547729 p50-latency-ns 325242592 p90-latency-ns 848132393 p99-latency-ns 6739 ops/s
+BenchmarkEtcdPut-16 100000 52056541 ns/op 130728090 average-RSS-bytes 139325440 peak-RSS-bytes 70383158857728 peak-VM-bytes 53541513 p50-latency-ns 73820409 p90-latency-ns 93146938 p99-latency-ns 19037 ops/s
+BenchmarkEtcdSTM-16 100000 143443565 ns/op 148174371 average-RSS-bytes 160018432 peak-RSS-bytes 70383095017472 peak-VM-bytes 81157191 p50-latency-ns 321606697 p90-latency-ns 874606548 p99-latency-ns 6844 ops/s
+BenchmarkEtcdPut-16 100000 51948523 ns/op 131127025 average-RSS-bytes 138948608 peak-RSS-bytes 70383159570432 peak-VM-bytes 53193784 p50-latency-ns 74502043 p90-latency-ns 102382364 p99-latency-ns 19074 ops/s
+BenchmarkEtcdSTM-16 100000 138886214 ns/op 149287841 average-RSS-bytes 160886784 peak-RSS-bytes 70383161249792 peak-VM-bytes 79558337 p50-latency-ns 308189246 p90-latency-ns 831489098 p99-latency-ns 7092 ops/s
+A 30.297
+T 30.151
+C 19.798
+G 19.755
+
+AA 9.177
+TA 9.133
+AT 9.131
+TT 9.091
+CA 6.002
+AC 6.001
+AG 5.987
+GA 5.984
+CT 5.971
+TC 5.971
+GT 5.957
+TG 5.956
+CC 3.917
+GC 3.910
+CG 3.909
+GG 3.903
+
+147166	GGT
+44658	GGTA
+4736	GGTATT
+BenchmarkGopherLuaKNucleotide-16 1 10014342748 ns/op 47946121 average-RSS-bytes 60334080 peak-RSS-bytes 70372249825280 peak-VM-bytes
+A 30.297
+T 30.151
+C 19.798
+G 19.755
+
+AA 9.177
+TA 9.133
+AT 9.131
+TT 9.091
+CA 6.002
+AC 6.001
+AG 5.987
+GA 5.984
+CT 5.971
+TC 5.971
+GT 5.957
+TG 5.956
+CC 3.917
+GC 3.910
+CG 3.909
+GG 3.903
+
+147166	GGT
+44658	GGTA
+4736	GGTATT
+BenchmarkGopherLuaKNucleotide-16 1 9789635556 ns/op 47828020 average-RSS-bytes 57065472 peak-RSS-bytes 70372249690112 peak-VM-bytes
+A 30.297
+T 30.151
+C 19.798
+G 19.755
+
+AA 9.177
+TA 9.133
+AT 9.131
+TT 9.091
+CA 6.002
+AC 6.001
+AG 5.987
+GA 5.984
+CT 5.971
+TC 5.971
+GT 5.957
+TG 5.956
+CC 3.917
+GC 3.910
+CG 3.909
+GG 3.903
+
+147166	GGT
+44658	GGTA
+4736	GGTATT
+BenchmarkGopherLuaKNucleotide-16 1 10105393587 ns/op 48128901 average-RSS-bytes 65703936 peak-RSS-bytes 70372392427520 peak-VM-bytes
+A 30.297
+T 30.151
+C 19.798
+G 19.755
+
+AA 9.177
+TA 9.133
+AT 9.131
+TT 9.091
+CA 6.002
+AC 6.001
+AG 5.987
+GA 5.984
+CT 5.971
+TC 5.971
+GT 5.957
+TG 5.956
+CC 3.917
+GC 3.910
+CG 3.909
+GG 3.903
+
+147166	GGT
+44658	GGTA
+4736	GGTATT
+BenchmarkGopherLuaKNucleotide-16 1 9843698512 ns/op 48080687 average-RSS-bytes 64790528 peak-RSS-bytes 70372181569536 peak-VM-bytes
+A 30.297
+T 30.151
+C 19.798
+G 19.755
+
+AA 9.177
+TA 9.133
+AT 9.131
+TT 9.091
+CA 6.002
+AC 6.001
+AG 5.987
+GA 5.984
+CT 5.971
+TC 5.971
+GT 5.957
+TG 5.956
+CC 3.917
+GC 3.910
+CG 3.909
+GG 3.903
+
+147166	GGT
+44658	GGTA
+4736	GGTATT
+BenchmarkGopherLuaKNucleotide-16 1 9742103524 ns/op 48859537 average-RSS-bytes 59699200 peak-RSS-bytes 70372316372992 peak-VM-bytes
+A 30.297
+T 30.151
+C 19.798
+G 19.755
+
+AA 9.177
+TA 9.133
+AT 9.131
+TT 9.091
+CA 6.002
+AC 6.001
+AG 5.987
+GA 5.984
+CT 5.971
+TC 5.971
+GT 5.957
+TG 5.956
+CC 3.917
+GC 3.910
+CG 3.909
+GG 3.903
+
+147166	GGT
+44658	GGTA
+4736	GGTATT
+BenchmarkGopherLuaKNucleotide-16 1 9961011587 ns/op 47842686 average-RSS-bytes 63062016 peak-RSS-bytes 70372249300992 peak-VM-bytes
+BenchmarkMarkdownRenderXHTML-16 1 93326268 ns/op 32239616 peak-RSS-bytes 70372171931648 peak-VM-bytes
+BenchmarkMarkdownRenderXHTML-16 1 93129907 ns/op 31719424 peak-RSS-bytes 70372170149888 peak-VM-bytes
+BenchmarkMarkdownRenderXHTML-16 1 92490773 ns/op 32731136 peak-RSS-bytes 70372246978560 peak-VM-bytes
+BenchmarkMarkdownRenderXHTML-16 1 93116341 ns/op 32100352 peak-RSS-bytes 70372172201984 peak-VM-bytes
+BenchmarkMarkdownRenderXHTML-16 1 92443776 ns/op 31817728 peak-RSS-bytes 70372104613888 peak-VM-bytes
+BenchmarkMarkdownRenderXHTML-16 1 94212600 ns/op 32808960 peak-RSS-bytes 70372237713408 peak-VM-bytes

@@ -11,7 +11,7 @@ if [ "$1" = build ]; then
     case "$1" in
       -o) out=$2; shift 2 ;;
       -o=*) out=${1#-o=}; shift ;;
-      -tags|-ldflags|-gcflags|-asmflags|-pgo|-trimpath=*|-mod) shift 2 ;;
+      -tags|-ldflags|-gcflags|-asmflags|-pgo|-mod) shift 2 ;;
       -*) shift ;;
       *) pkgs="$pkgs $1"; shift ;;
     esac

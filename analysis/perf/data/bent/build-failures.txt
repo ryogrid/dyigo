@@ -1,8 +1,6 @@
 hugo_helpers dy: $GOMODCACHE/github.com/tetratelabs/wazero@v1.12.0/internal/engine/wazevo/entrypoint_amd64.go:8:6: unsupported: function github.com/tetratelabs/wazero/internal/engine/wazevo/backend/isa/amd64.entrypoint is not implemented
 hugo_hugolib dy: $GOMODCACHE/github.com/tetratelabs/wazero@v1.12.0/internal/engine/wazevo/entrypoint_amd64.go:8:6: unsupported: function github.com/tetratelabs/wazero/internal/engine/wazevo/backend/isa/amd64.entrypoint is not implemented
 wazero dy: $GOMODCACHE/github.com/tetratelabs/wazero@v1.12.0/internal/engine/wazevo/entrypoint_amd64.go:8:6: unsupported: function github.com/tetratelabs/wazero/internal/engine/wazevo/backend/isa/amd64.entrypoint is not implemented
-ethereum_whisper dy: $GOMODCACHE/github.com/golang/snappy@v1.0.0/decode_asm.go:15:6: unsupported: function github.com/golang/snappy.decode is not implemented
 minio dy: $GOMODCACHE/github.com/dchest/siphash@v1.2.3/hash_asm.go:19:6: unsupported: function github.com/dchest/siphash.Hash is not implemented
 ethereum_ethash dy: $GOMODCACHE/github.com/consensys/gnark-crypto@v0.18.1/ecc/bls12-381/internal/fptower/e2_amd64.go:36:6: unsupported: function github.com/consensys/gnark-crypto/ecc/bls12-381/internal/fptower.addE2 is not implemented
-shopify_sarama dy: $GOMODCACHE/github.com/klauspost/compress@v1.19.0/s2/decode_asm.go:17:6: unsupported: function github.com/klauspost/compress/s2.s2Decode is not implemented
 ethereum_trie dy: $GOMODCACHE/github.com/consensys/gnark-crypto@v0.18.1/ecc/bls12-381/internal/fptower/e2_amd64.go:51:6: unsupported: function github.com/consensys/gnark-crypto/ecc/bls12-381/internal/fptower.squareAdxE2 is not implemented

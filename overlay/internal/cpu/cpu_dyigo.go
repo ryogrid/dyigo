@@ -6,8 +6,28 @@ import _ "unsafe" // for go:linkname
 // assembly only, which dyigo does not compile.
 func doinit() {}
 
-// Name returns an empty string, meaning unknown.
-func Name() string { return "" }
+// Name returns the CPU name given by the vendor, as gc's: testing prints it in the line "cpu:", and benchstat pairs results by it.
+// The original reads maxExtendedFunctionInformation, which doinit sets there.
+func Name() string {
+	if max, _, _, _ := cpuid(0x80000000, 0); max < 0x80000004 {
+		return ""
+	}
+	data := make([]byte, 0, 3*4*4)
+	for _, leaf := range []uint32{0x80000002, 0x80000003, 0x80000004} {
+		eax, ebx, ecx, edx := cpuid(leaf, 0)
+		data = appendBytes(data, eax, ebx, ecx, edx)
+	}
+	for len(data) > 0 && data[0] == ' ' {
+		data = data[1:]
+	}
+	for i, c := range data {
+		if c == '\x00' {
+			data = data[:i]
+			break
+		}
+	}
+	return string(data)
+}
 
 // goamd64 is set by the compiler.
 var goamd64 int32 = 1

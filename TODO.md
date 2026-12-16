@@ -490,14 +490,18 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
 3. [x] bent: run both alternately on a quiet machine, several rounds; compare with benchstat. 6 rounds, 60 benchmarks built by both:
    time geomean dyigo/gc 0.832, 47 faster by more than 5 %, 6 slower (uuid.New 5.8x: crypto/rand without vgetrandom;
    ECDH P-256 2.1x: no assembly; reflect calls in goawk 1.31x; go-metrics histogram 1.34x). dyigo prints "cpu: ... @ N MHz",
-   unlike gc: to fix. Data in analysis/perf/data/bent.
+   unlike gc: fixed (`internal/cpu.Name`). Data in analysis/perf/data/bent.
 4. [x] sweet: fetch its assets; build its programs with both compilers (sweet builds with a toolchain; dyigo needs its own way in).
    A GOROOT whose `go build` is dyigo (analysis/perf/scripts/dyigo-goroot-go.sh). dyigo now sets the tag `noasm` as well as
    `purego`, which klauspost/compress and snappy honour. Built and run by both: biogo-igor, biogo-krishna, bleve-index, etcd,
    gopher-lua, markdown. Not: tile38 (geohash has assembly without alternative), esbuild (its setup with yarn fails here, for
    gc as well), go-build (measures gc's own toolchain), gvisor (needs root), cockroachdb (not attempted).
-5. [ ] sweet: run both, several rounds; compare.
-6. [ ] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
+5. [x] sweet: run both, several rounds; compare. 6 runs; time geomean 1.03 (markdown 0.83, gopher-lua 0.95, biogo-igor 1.59 with
+   `memmove` at 30 %), peak RSS 1.39. bent re-run with one run per pattern (the first run grouped patterns and lost sub-benchmarks):
+   85 benchmarks, time 0.80, 67 faster, 7 slower.
+6. [x] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
+7. [ ] Follow-up from the report: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
+   `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
 
 ## M5 Scheduler port
 

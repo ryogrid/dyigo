@@ -84,13 +84,15 @@ def run(todo, rounds):
                 exe = os.path.join(WORK, "bin", f"{name}.{kind}")
                 if not (os.path.exists(os.path.join(WORK, "bin", f"{name}.gc")) and os.path.exists(os.path.join(WORK, "bin", f"{name}.dy"))):
                     continue
-                pat = "|".join(f"(?:{p})" for p in pats) if len(pats) > 1 else pats[0]
-                cmd = [exe, "-test.run=^$", "-test.bench=" + pat, "-test.benchmem", "-test.short", "-test.count=1", "-test.timeout=20m"]
-                res = subprocess.run(cmd, cwd=rundir(name, s), env=env(GOGC="100"), capture_output=True, text=True)
-                out[kind].write(res.stdout)
-                out[kind].flush()
-                if res.returncode != 0:
-                    print(f"run {name} {kind} round {r}: exit {res.returncode}: {res.stderr.strip()[-300:]}", flush=True)
+                # One run per pattern, as bent does: -test.bench splits a pattern at "/" for sub-benchmarks, which a group of
+                # alternatives would hide.
+                for pat in pats:
+                    cmd = [exe, "-test.run=^$", "-test.bench=" + pat, "-test.benchmem", "-test.short", "-test.count=1", "-test.timeout=20m"]
+                    res = subprocess.run(cmd, cwd=rundir(name, s), env=env(GOGC="100"), capture_output=True, text=True)
+                    out[kind].write(res.stdout)
+                    out[kind].flush()
+                    if res.returncode != 0:
+                        print(f"run {name} {kind} round {r}: exit {res.returncode}: {res.stderr.strip()[-300:]}", flush=True)
         print(f"round {r + 1} done {time.strftime('%H:%M:%S')}", flush=True)
 
 

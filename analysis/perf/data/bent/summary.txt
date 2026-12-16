@@ -1,0 +1,27 @@
+                B/op:  58 benchmarks, geomean other/base 0.956
+                MB/s:   2 benchmarks, geomean other/base 2.886
+           allocs/op:  58 benchmarks, geomean other/base 0.835
+               ns/op:  85 benchmarks, geomean other/base 0.802
+time: 85 benchmarks, other faster by >5 %: 67, slower by >5 %: 7
+fastest:
+    0.09  github.com/ethereum/go-ethereum/whisper/whisperv6 BenchmarkDecryptionSymInvalid
+    0.25  github.com/cespare/xxhash/v2 BenchmarkDigestBytes/100B
+    0.30  github.com/Workiva/go-datastructures/trie/yfast BenchmarkIterator
+    0.35  zombiezen.com/go/capnproto2 BenchmarkUnmarshal_Reuse
+    0.47  zombiezen.com/go/capnproto2 BenchmarkGrowth_MultiSegment
+    0.48  github.com/Workiva/go-datastructures/bitarray BenchmarkCompressedIntersects
+    0.54  git.sr.ht/~nelsam/gxui/interval BenchmarkGeneral
+    0.61  go.uber.org/thriftrw/gen BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode
+    0.63  google.golang.org/protobuf/internal/encoding/json BenchmarkBool
+    0.64  gonum.org/v1/gonum/mat BenchmarkUnmarshalVecDense10
+slowest:
+    1.04  github.com/IBM/sarama Benchmark_getMetricNameForTopic
+    1.04  github.com/rcrowley/go-metrics BenchmarkTimer
+    1.05  github.com/benhoyt/goawk/interp BenchmarkRepeatNew
+    1.06  github.com/uber-go/tally/v4 BenchmarkTimerReport
+    1.09  google.golang.org/protobuf/reflect/protoreflect BenchmarkValue/Interface
+    1.36  github.com/rcrowley/go-metrics BenchmarkHistogram
+    1.36  github.com/benhoyt/goawk/interp BenchmarkNativeFunc
+    1.78  github.com/IBM/sarama BenchmarkZstdMemoryConsumption/no_drain
+    2.09  github.com/ethereum/go-ethereum/crypto/ecies BenchmarkGenSharedKeyP256
+    5.84  github.com/google/uuid BenchmarkNew

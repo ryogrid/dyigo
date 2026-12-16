@@ -1,0 +1,2 @@
+tile38 dyigo: $GOMODCACHE/github.com/mmcloughlin/geohash@v0.10.0/geohash.go:42:6: unsupported: function github.com/mmcloughlin/geohash.EncodeInt is not implemented
+esbuild (both): the setup step (yarn 3.1.1 under corepack) fails with "TypeError: ... isDate is not a function" on this machine

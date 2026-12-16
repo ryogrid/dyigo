@@ -1,0 +1,68 @@
+                        │     gc.txt     │               dy.txt                │
+                        │     sec/op     │    sec/op     vs base               │
+BiogoIgor-16                6.550 ±   2%   10.434 ±  2%  +59.30% (p=0.002 n=6)
+BiogoKrishna-16             10.79 ±  14%    10.57 ±  1%   -2.08% (p=0.004 n=6)
+BleveIndexBatch100-16       2.725 ±  13%    2.678 ±  2%        ~ (p=0.394 n=6)
+EtcdPut-16                 51.30m ± 136%   52.00m ± 60%        ~ (p=0.589 n=6)
+EtcdSTM-16                 143.3m ±  17%   141.6m ± 49%        ~ (p=0.485 n=6)
+GopherLuaKNucleotide-16    10.442 ±   2%    9.902 ±  2%   -5.17% (p=0.002 n=6)
+MarkdownRenderXHTML-16    111.61m ±   2%   93.12m ±  1%  -16.56% (p=0.002 n=6)
+geomean                     1.074           1.104         +2.82%
+
+                        │      gc.txt       │                   dy.txt                   │
+                        │ average-RSS-bytes │ average-RSS-bytes  vs base                 │
+BiogoIgor-16                   67.92Mi ± 2%        74.47Mi ± 1%   +9.65% (p=0.002 n=6)
+BiogoKrishna-16                3.699Gi ± 5%        3.703Gi ± 0%        ~ (p=0.485 n=6)
+BleveIndexBatch100-16          181.8Mi ± 3%        266.0Mi ± 4%  +46.34% (p=0.002 n=6)
+EtcdPut-16                     70.16Mi ± 3%       124.93Mi ± 1%  +78.05% (p=0.002 n=6)
+EtcdSTM-16                     71.08Mi ± 2%       141.84Mi ± 5%  +99.55% (p=0.002 n=6)
+GopherLuaKNucleotide-16        35.63Mi ± 1%        45.79Mi ± 2%  +28.50% (p=0.002 n=6)
+MarkdownRenderXHTML-16         21.09Mi ± 3%
+geomean                        108.3Mi             198.4Mi       +39.39%               ¹
+¹ benchmark set differs from baseline; geomeans may not be comparable
+
+                        │     gc.txt     │                dy.txt                 │
+                        │ peak-RSS-bytes │ peak-RSS-bytes  vs base               │
+BiogoIgor-16               87.18Mi ±  2%     98.36Mi ± 2%  +12.83% (p=0.002 n=6)
+BiogoKrishna-16            4.108Gi ±  0%     4.116Gi ± 0%   +0.21% (p=0.002 n=6)
+BleveIndexBatch100-16      255.8Mi ±  4%     331.4Mi ± 4%  +29.57% (p=0.002 n=6)
+EtcdPut-16                 76.91Mi ±  3%    132.74Mi ± 2%  +72.59% (p=0.002 n=6)
+EtcdSTM-16                 78.67Mi ±  3%    153.02Mi ± 3%  +94.50% (p=0.002 n=6)
+GopherLuaKNucleotide-16    42.61Mi ± 24%     58.84Mi ± 8%  +38.10% (p=0.002 n=6)
+MarkdownRenderXHTML-16     21.16Mi ±  2%     30.68Mi ± 2%  +44.97% (p=0.002 n=6)
+geomean                    126.3Mi           175.1Mi       +38.64%
+
+                        │    gc.txt     │                    dy.txt                    │
+                        │ peak-VM-bytes │  peak-VM-bytes    vs base                    │
+BiogoIgor-16               1.241Gi ± 5%   65539.971Gi ± 0%  +5281767.11% (p=0.002 n=6)
+BiogoKrishna-16            5.368Gi ± 1%   65543.861Gi ± 0%  +1221008.01% (p=0.002 n=6)
+BleveIndexBatch100-16      2.780Gi ± 1%   65540.173Gi ± 0%  +2357765.34% (p=0.002 n=6)
+EtcdPut-16                 11.20Gi ± 0%    65549.43Gi ± 0%   +585406.38% (p=0.002 n=6)
+EtcdSTM-16                 11.20Gi ± 0%    65549.40Gi ± 0%   +585401.33% (p=0.002 n=6)
+GopherLuaKNucleotide-16    1.238Gi ± 5%   65539.265Gi ± 0%  +5293459.89% (p=0.002 n=6)
+MarkdownRenderXHTML-16     1.175Gi ± 0%   65539.192Gi ± 0%  +5575842.67% (p=0.002 n=6)
+geomean                    3.192Gi            64.01Ti       +2053213.07%
+
+           │     gc.txt      │                dy.txt                 │
+           │ p50-latency-sec │ p50-latency-sec  vs base              │
+EtcdPut-16     53.09m ± 138%      53.55m ± 27%       ~ (p=0.589 n=6)
+EtcdSTM-16     82.07m ±   9%      80.52m ± 57%       ~ (p=0.589 n=6)
+geomean        66.00m             65.66m        -0.52%
+
+           │     gc.txt      │                dy.txt                 │
+           │ p90-latency-sec │ p90-latency-sec  vs base              │
+EtcdPut-16     71.56m ± 161%      74.19m ± 84%       ~ (p=0.310 n=6)
+EtcdSTM-16     319.4m ±  15%      316.5m ± 50%       ~ (p=0.589 n=6)
+geomean        151.2m             153.2m        +1.36%
+
+           │     gc.txt      │                dy.txt                 │
+           │ p99-latency-sec │ p99-latency-sec  vs base              │
+EtcdPut-16     108.3m ± 415%     104.5m ± 507%       ~ (p=0.485 n=6)
+EtcdSTM-16     855.0m ±  32%     839.8m ±  54%       ~ (p=0.310 n=6)
+geomean        304.2m            296.2m         -2.64%
+
+           │    gc.txt    │               dy.txt               │
+           │    ops/s     │    ops/s      vs base              │
+EtcdPut-16   19.35k ± 58%   19.06k ± 37%       ~ (p=0.485 n=6)
+EtcdSTM-16   6.881k ± 14%   6.951k ± 33%       ~ (p=0.589 n=6)
+geomean      11.54k         11.51k        -0.26%

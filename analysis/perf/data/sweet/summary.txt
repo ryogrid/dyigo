@@ -1,0 +1,18 @@
+   average-RSS-bytes:   6 benchmarks, geomean other/base 1.394
+               ns/op:   7 benchmarks, geomean other/base 1.028
+               ops/s:   2 benchmarks, geomean other/base 0.997
+      p50-latency-ns:   2 benchmarks, geomean other/base 0.995
+      p90-latency-ns:   2 benchmarks, geomean other/base 1.014
+      p99-latency-ns:   2 benchmarks, geomean other/base 0.974
+      peak-RSS-bytes:   7 benchmarks, geomean other/base 1.386
+       peak-VM-bytes:   7 benchmarks, geomean other/base 20533.131
+time: 7 benchmarks, other faster by >5 %: 2, slower by >5 %: 1
+fastest:
+    0.83  None BenchmarkMarkdownRenderXHTML
+    0.95  None BenchmarkGopherLuaKNucleotide
+    0.98  None BenchmarkBiogoKrishna
+    0.98  None BenchmarkBleveIndexBatch100
+    0.99  None BenchmarkEtcdSTM
+    1.01  None BenchmarkEtcdPut
+    1.59  None BenchmarkBiogoIgor
+slowest:

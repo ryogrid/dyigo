@@ -2,1433 +2,3059 @@ goos: linux
 goarch: amd64
 pkg: github.com/benhoyt/goawk/interp
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSimpleBuiltins-16          	 2690541	       447.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBuiltinGsubAmpersand-16    	  120168	     10038 ns/op	   12148 B/op	     147 allocs/op
-BenchmarkRecursiveFunc-16           	  188361	      6183 ns/op	    3488 B/op	     109 allocs/op
-BenchmarkNativeFunc-16              	  259363	      4479 ns/op	    1192 B/op	      99 allocs/op
-BenchmarkRepeatNew-16               	21063502	        57.26 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Masterminds/semver/v3
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCheckVersionRange-16           	40265179	        29.49 ns/op	       0 B/op	       0 allocs/op
-BenchmarkValidateVersionRangeFail-16    	 3756062	       324.0 ns/op	     189 B/op	       7 allocs/op
-BenchmarkCoerceNewVersionSimple-16      	13186897	        89.80 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/proto
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEqualWithDeeplyNestedEqual-16           	   35251	     33933 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	336319434	         3.597 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-broadcast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDirectSend-16          	 5214518	       229.9 ns/op	       0 B/op	       0 allocs/op
-BenchmarkParallelBrodcast-16    	 3069446	       392.6 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-humanize
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkParseBytes-16    	16802751	        66.02 ns/op	       8 B/op	       1 allocs/op
-BenchmarkCommaf-16        	 7787505	       165.6 ns/op	     136 B/op	       4 allocs/op
-BenchmarkBigCommas-16     	 4317990	       264.3 ns/op	     128 B/op	       9 allocs/op
-BenchmarkParseSI-16       	 4106864	       288.0 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/mat
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshalVecDense10-16      	 6596614	       179.4 ns/op	     176 B/op	       3 allocs/op
-BenchmarkMarshalToVecDense10-16      	 4597611	       255.1 ns/op	     152 B/op	       4 allocs/op
-BenchmarkPool100by100Uncleared-16    	99569808	        12.33 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAddScaledVec10Inc1-16       	10528507	       110.8 ns/op	      96 B/op	       4 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/tree/avl
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsert-16    	 2362683	       576.1 ns/op	    1050 B/op	      22 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/set
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkExists-16    	89115928	        13.85 ns/op	       0 B/op	       0 allocs/op
-BenchmarkClear-16     	44144521	        26.17 ns/op	      48 B/op	       1 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/queue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkPriorityQueue-16    	 3252906	       398.1 ns/op	      74 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/uber-go/tally/v4
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkScopeTaggedCachedSubscopes-16    	 2566580	       469.4 ns/op	     592 B/op	       3 allocs/op
-BenchmarkTimerReport-16                   	20568507	        58.28 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ericlagergren/decimal_benchmarks
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1297522259 ns/op	     128 B/op	       2 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsertSecondDimension-16    	     103	  11717566 ns/op	28138601 B/op	  400025 allocs/op
-BenchmarkApply-16                             	  127138	      9411 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/topo
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSortStabilizedPath_100000-16    	      14	  77844579 ns/op	46510710 B/op	  500550 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/google/uuid
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUUID_MarshalJSON-16      	 6098299	       195.2 ns/op	      96 B/op	       2 allocs/op
-BenchmarkUUID_UnmarshalJSON-16    	 4475527	       269.9 ns/op	       0 B/op	       0 allocs/op
-BenchmarkNew-16                   	20115648	        58.11 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: zombiezen.com/go/capnproto2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshal_Reuse-16        	 5914309	       203.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGrowth_MultiSegment-16    	     151	   7838479 ns/op	 133.78 MB/s	 1648648 B/op	      21 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/flanglet/kanzi-go/v2/benchmark
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBWTSmallBlock-16    	      49	  22990251 ns/op	 3980489 B/op	      27 allocs/op
-BenchmarkHuffman-16          	    1161	   1020769 ns/op	  678065 B/op	      38 allocs/op
-BenchmarkANS0-16             	    1046	   1131952 ns/op	  666643 B/op	      58 allocs/op
-BenchmarkCM-16               	      45	  25756849 ns/op	 2830641 B/op	    4647 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/traverse
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5684	    200708 ns/op	   62754 B/op	    4944 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/reflect/protoreflect
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkValue/Interface-16         	79507113	        13.43 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: go.uber.org/zap/zapcore
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkJSONLogMarshalerFunc-16    	 2961908	       402.6 ns/op	    1345 B/op	       5 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/tools/cache
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEachListItemWithAlloc/PodList-16         	   28735	     42505 ns/op	  128001 B/op	     100 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/util/workqueue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2761 ns/op	     387 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/cespare/xxhash/v2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDigestBytes/100B-16         	75637276	        15.70 ns/op	6367.72 MB/s	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/encoding
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkTextDecode-16    	      58	  20095744 ns/op	 6927046 B/op	  278924 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/internal/encoding/json
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkInt-16     	 9396678	       125.9 ns/op	      48 B/op	       2 allocs/op
-BenchmarkBool-16    	35019855	        34.27 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/augmentedtree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkAddItems-16    	   10000	    107124 ns/op	   64001 B/op	    1000 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/btree/palm
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkGet-16    	   10000	    403544 ns/op	  163888 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/rcrowley/go-metrics
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkHistogram-16    	97430109	        12.23 ns/op	       0 B/op	       0 allocs/op
-BenchmarkTimer-16        	 7645788	       157.0 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ethereum/go-ethereum/crypto/ecies
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGenSharedKeyP256-16    	   29502	     40476 ns/op	     720 B/op	      12 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: git.sr.ht/~nelsam/gxui/interval
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGeneral-16    	 7212956	       164.2 ns/op	      32 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1359871 ns/op	  836371 B/op	   10013 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gitlab.com/golang-commonmark/markdown
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkRenderSpecNoHTML-16    	     337	   3465562 ns/op	 2895357 B/op	   19620 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/bitarray
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCompressedIntersects-16    	40064901	        27.67 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rtree/hilbert
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkUpdatePoints-16    	    5461	    199935 ns/op	  137469 B/op	    2650 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/trie/yfast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkIterator-16    	  742281	      1593 ns/op	      40 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/bits-and-blooms/bitset
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	91582206	        13.07 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBuiltinGsubAmpersand-16    	  109466	      9588 ns/op	   12154 B/op	     147 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/benhoyt/goawk/interp
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSimpleBuiltins-16          	 2797086	       429.1 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBuiltinGsubAmpersand-16    	  125257	      9423 ns/op	   12145 B/op	     147 allocs/op
-BenchmarkRecursiveFunc-16           	  194317	      6152 ns/op	    3488 B/op	     109 allocs/op
-BenchmarkNativeFunc-16              	  263523	      4400 ns/op	    1192 B/op	      99 allocs/op
-BenchmarkRepeatNew-16               	21418946	        56.41 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Masterminds/semver/v3
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCheckVersionRange-16           	41971486	        28.80 ns/op	       0 B/op	       0 allocs/op
-BenchmarkValidateVersionRangeFail-16    	 3807013	       314.0 ns/op	     189 B/op	       7 allocs/op
-BenchmarkCoerceNewVersionSimple-16      	13564234	        88.05 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/proto
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEqualWithDeeplyNestedEqual-16           	   35005	     34056 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	336647498	         3.542 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-broadcast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDirectSend-16          	 5164970	       236.1 ns/op	       0 B/op	       0 allocs/op
-BenchmarkParallelBrodcast-16    	 3054026	       389.7 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-humanize
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkParseBytes-16    	20563564	        56.35 ns/op	       8 B/op	       1 allocs/op
-BenchmarkCommaf-16        	 8328884	       141.8 ns/op	     136 B/op	       4 allocs/op
-BenchmarkBigCommas-16     	 5184670	       230.7 ns/op	     128 B/op	       9 allocs/op
-BenchmarkParseSI-16       	 4787599	       250.5 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/mat
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshalVecDense10-16      	 6872125	       172.9 ns/op	     176 B/op	       3 allocs/op
-BenchmarkMarshalToVecDense10-16      	 4821475	       248.6 ns/op	     152 B/op	       4 allocs/op
-BenchmarkPool100by100Uncleared-16    	99799543	        11.84 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAddScaledVec10Inc1-16       	10954428	       107.6 ns/op	      96 B/op	       4 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/tree/avl
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsert-16    	 2418120	       552.6 ns/op	    1052 B/op	      22 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/set
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkExists-16    	87287270	        13.72 ns/op	       0 B/op	       0 allocs/op
-BenchmarkClear-16     	44324296	        25.76 ns/op	      48 B/op	       1 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/queue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkPriorityQueue-16    	 3447698	       351.8 ns/op	      72 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/uber-go/tally/v4
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkScopeTaggedCachedSubscopes-16    	 2619889	       464.8 ns/op	     592 B/op	       3 allocs/op
-BenchmarkTimerReport-16                   	20833954	        57.23 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ericlagergren/decimal_benchmarks
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1285841528 ns/op	     128 B/op	       2 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsertSecondDimension-16    	     105	  11380539 ns/op	28138552 B/op	  400025 allocs/op
-BenchmarkApply-16                             	  127248	      9403 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/topo
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSortStabilizedPath_100000-16    	      15	  74608334 ns/op	46510708 B/op	  500550 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/google/uuid
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUUID_MarshalJSON-16      	 6168376	       193.6 ns/op	      96 B/op	       2 allocs/op
-BenchmarkUUID_UnmarshalJSON-16    	 4484043	       268.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkNew-16                   	20376866	        57.07 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: zombiezen.com/go/capnproto2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshal_Reuse-16        	 6002226	       200.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGrowth_MultiSegment-16    	     156	   7670512 ns/op	 136.71 MB/s	 1648651 B/op	      21 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/flanglet/kanzi-go/v2/benchmark
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBWTSmallBlock-16    	      49	  22930645 ns/op	 3980489 B/op	      27 allocs/op
-BenchmarkHuffman-16          	    1167	   1018706 ns/op	  677857 B/op	      38 allocs/op
-BenchmarkANS0-16             	    1060	   1134042 ns/op	  666667 B/op	      59 allocs/op
-BenchmarkCM-16               	      46	  25939768 ns/op	 2830371 B/op	    4647 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/traverse
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5556	    210611 ns/op	   64963 B/op	    5220 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/reflect/protoreflect
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkValue/Interface-16         	80888091	        13.14 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: go.uber.org/zap/zapcore
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkJSONLogMarshalerFunc-16    	 2950891	       408.9 ns/op	    1345 B/op	       5 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/tools/cache
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEachListItemWithAlloc/PodList-16         	   27235	     43303 ns/op	  128001 B/op	     100 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/util/workqueue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2671 ns/op	     384 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/cespare/xxhash/v2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDigestBytes/100B-16         	76266417	        15.48 ns/op	6461.69 MB/s	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/encoding
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkTextDecode-16    	      60	  19635366 ns/op	 6919864 B/op	  278833 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/internal/encoding/json
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkInt-16     	 9461485	       125.3 ns/op	      48 B/op	       2 allocs/op
-BenchmarkBool-16    	34881217	        34.27 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/augmentedtree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkAddItems-16    	   10000	    107177 ns/op	   64001 B/op	    1000 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/btree/palm
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkGet-16    	   10000	    403634 ns/op	  163889 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/rcrowley/go-metrics
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkHistogram-16    	98127907	        12.23 ns/op	       0 B/op	       0 allocs/op
-BenchmarkTimer-16        	 7669234	       156.3 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ethereum/go-ethereum/crypto/ecies
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGenSharedKeyP256-16    	   29566	     40445 ns/op	     720 B/op	      12 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: git.sr.ht/~nelsam/gxui/interval
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGeneral-16    	 7299026	       161.9 ns/op	      32 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1342449 ns/op	  836372 B/op	   10013 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gitlab.com/golang-commonmark/markdown
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkRenderSpecNoHTML-16    	     348	   3500402 ns/op	 2896160 B/op	   19620 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/bitarray
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCompressedIntersects-16    	40761972	        27.94 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rtree/hilbert
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkUpdatePoints-16    	    5683	    200778 ns/op	  137470 B/op	    2650 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/trie/yfast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkIterator-16    	  574308	      2088 ns/op	      40 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/bits-and-blooms/bitset
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	91387664	        12.95 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRepeatNew-16    	20956747	        56.91 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/benhoyt/goawk/interp
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSimpleBuiltins-16          	 2776988	       432.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBuiltinGsubAmpersand-16    	  126405	      9268 ns/op	   12146 B/op	     147 allocs/op
-BenchmarkRecursiveFunc-16           	  198124	      6044 ns/op	    3488 B/op	     109 allocs/op
-BenchmarkNativeFunc-16              	  262304	      4412 ns/op	    1192 B/op	      99 allocs/op
-BenchmarkRepeatNew-16               	21003022	        56.22 ns/op	       0 B/op	       0 allocs/op
+BenchmarkNativeFunc-16    	  260929	      4377 ns/op	    1192 B/op	      99 allocs/op
 PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRecursiveFunc-16    	  191797	      6298 ns/op	    3488 B/op	     109 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSimpleBuiltins-16    	 2815396	       427.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewUndirectedLayers/graphSize=1000,numGraphs=10-16         	    1292	    931185 ns/op	  746653 B/op	     230 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=10,numGraphs=1-16         	 1732593	       685.1 ns/op	     728 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=1000,numGraphs=1-16         	   15048	     79935 ns/op	   74665 B/op	      23 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Masterminds/semver/v3
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCheckVersionRange-16           	41616183	        28.61 ns/op	       0 B/op	       0 allocs/op
-BenchmarkValidateVersionRangeFail-16    	 3832786	       315.5 ns/op	     189 B/op	       7 allocs/op
-BenchmarkCoerceNewVersionSimple-16      	13631570	        88.44 ns/op	     128 B/op	       2 allocs/op
+BenchmarkValidateVersionRangeFail-16    	 3808239	       314.7 ns/op	     189 B/op	       7 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCoerceNewVersionSimple-16    	13505820	        89.04 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCheckVersionRange-16    	40439706	        29.03 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: google.golang.org/protobuf/proto
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEqualWithDeeplyNestedEqual-16           	   34552	     34788 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	334865822	         3.560 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEqualWithDeeplyNestedEqual-16    	   35053	     34373 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_group_set_(*required_opaque.Group)-16         	35553745	        31.36 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/basic_scalar_types_(*test.TestAllTypes)-16         	 4551847	       258.3 ns/op	    1280 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	334763409	         3.557 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/field_type_mismatch_(*test3.TestAllTypes)-16         	 5947411	       206.0 ns/op	    1160 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/just_at_recursion_limit_(*test3.TestAllTypes)-16         	 2806359	       425.1 ns/op	    2376 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16         	20281894	        55.88 ns/op	     156 B/op	       4 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/dustin/go-broadcast
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDirectSend-16          	 5252604	       228.5 ns/op	       0 B/op	       0 allocs/op
-BenchmarkParallelBrodcast-16    	 3106369	       389.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirectSend-16    	 5270971	       227.8 ns/op	       0 B/op	       0 allocs/op
 PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParallelBrodcast-16    	 3117558	       384.9 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16         	 2415513	       495.6 ns/op	      48 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Encode-16  	  103438	     11495 ns/op	    1305 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Decode-16  	   46346	     25671 ns/op	   14071 B/op	     201 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/dustin/go-humanize
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkParseBytes-16    	20329191	        56.47 ns/op	       8 B/op	       1 allocs/op
-BenchmarkCommaf-16        	 8458687	       140.8 ns/op	     136 B/op	       4 allocs/op
-BenchmarkBigCommas-16     	 5228102	       229.9 ns/op	     128 B/op	       9 allocs/op
-BenchmarkParseSI-16       	 4734052	       251.1 ns/op	     128 B/op	       2 allocs/op
+BenchmarkCommaf-16    	 8330973	       142.4 ns/op	     136 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseSI-16    	 4728211	       256.7 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBigCommas-16    	 5142484	       231.2 ns/op	     128 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseBytes-16    	20181490	        57.92 ns/op	       8 B/op	       1 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gonum.org/v1/gonum/mat
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshalVecDense10-16      	 6887011	       172.7 ns/op	     176 B/op	       3 allocs/op
-BenchmarkMarshalToVecDense10-16      	 4832840	       247.9 ns/op	     152 B/op	       4 allocs/op
+BenchmarkPool100by100Uncleared-16    	100000000	        11.91 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddScaledVec10Inc1-16    	10973692	       108.6 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMarshalToVecDense10-16    	 4828515	       248.1 ns/op	     152 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyFactorize/n=10-16         	  568423	      2073 ns/op	      72 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTriMulDiag/BenchmarkTriMulDiag100-16         	   41942	     28564 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyInverseTo/n=100-16         	    7047	    170418 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshalVecDense10-16    	 6911350	       173.5 ns/op	     176 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/tree/avl
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsert-16    	 2439159	       539.3 ns/op	    1053 B/op	      22 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkClear-16    	42851084	        25.91 ns/op	      48 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExists-16    	88552323	        13.62 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExtension/Get/Set-16         	17698392	        67.52 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEmptyMessage/Wire/Marshal-16         	302302094	         4.077 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/queue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPriorityQueue-16    	 3373453	       358.2 ns/op	      73 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimerReport-16    	20920305	        57.42 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkScopeTaggedCachedSubscopes-16    	 2601949	       460.9 ns/op	     592 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=go-inf/prec=100-16         	   24646	     48423 ns/op	   59504 B/op	    1735 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1287655962 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=apmckinlay/prec=19-16 	  999660	      1161 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=cockroachdb/apd/prec=100-16         	     402	   2969613 ns/op	  251193 B/op	    4731 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionSymInvalid-16    	18154135	        64.69 ns/op	     224 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionAsymInvalid-16    	   13951	     86557 ns/op	    3043 B/op	      45 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDgeev/Circulant5-16         	  109134	     10901 ns/op	     120 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDlantb/FrobeniusLowerNonUnitN=10000K=2-16         	   17588	     68402 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsertSecondDimension-16    	     104	  11234180 ns/op	28138553 B/op	  400025 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkApply-16    	  126694	      9399 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/topo
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSortStabilizedPath_100000-16    	      15	  72196035 ns/op	46510718 B/op	  500550 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_UnmarshalJSON-16    	 4405864	       271.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_MarshalJSON-16    	 6222672	       190.6 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNew-16    	20328876	        56.97 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshal_Reuse-16    	 5972821	       200.9 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGrowth_MultiSegment-16    	     153	   7753290 ns/op	 135.25 MB/s	 1648653 B/op	      21 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHuffman-16    	    1153	   1025753 ns/op	  678098 B/op	      38 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBWTSmallBlock-16    	      48	  22882444 ns/op	 3980829 B/op	      27 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkANS0-16    	    1042	   1131943 ns/op	  666685 B/op	      59 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCM-16    	      44	  26009306 ns/op	 2830911 B/op	    4647 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkZstdMemoryConsumption/no_drain-16         	    3996	    283349 ns/op	    8448 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+Benchmark_getMetricNameForTopic-16    	22583362	        52.03 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/traverse
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5742	    202779 ns/op	   63361 B/op	    5020 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/reflect/protoreflect
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValue/Interface-16         	79238925	        13.57 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/zap/zapcore
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkJSONLogMarshalerFunc-16    	 3027711	       394.1 ns/op	    1345 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/tools/cache
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEachListItemWithAlloc/PodList-16         	   28260	     41869 ns/op	  128001 B/op	     100 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/util/workqueue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2582 ns/op	     374 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/cespare/xxhash/v2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDigestBytes/100B-16         	77913718	        15.53 ns/op	6437.33 MB/s	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/encoding
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTextDecode-16    	      60	  19782034 ns/op	 6919683 B/op	  278833 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkInt-16    	 9439141	       126.2 ns/op	      48 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBool-16    	34766446	        34.26 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/augmentedtree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddItems-16    	   10000	    107281 ns/op	   64001 B/op	    1000 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/btree/palm
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkGet-16    	   10000	    402128 ns/op	  163888 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimer-16    	 7724809	       154.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHistogram-16    	98708164	        12.12 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/crypto/ecies
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGenSharedKeyP256-16    	   29827	     40098 ns/op	     720 B/op	      12 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: git.sr.ht/~nelsam/gxui/interval
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGeneral-16    	 7322152	       162.0 ns/op	      32 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1199779 ns/op	  836373 B/op	   10013 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gitlab.com/golang-commonmark/markdown
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRenderSpecNoHTML-16    	     375	   3440731 ns/op	 2896790 B/op	   19620 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/bitarray
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCompressedIntersects-16    	42487200	        27.49 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rtree/hilbert
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkUpdatePoints-16    	    5738	    196721 ns/op	  137471 B/op	    2650 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/trie/yfast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkIterator-16    	  752412	      1579 ns/op	      40 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/bits-and-blooms/bitset
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92591592	        12.98 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBuiltinGsubAmpersand-16    	  125976	      9345 ns/op	   12142 B/op	     147 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRepeatNew-16    	21236616	        57.71 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNativeFunc-16    	  268611	      4321 ns/op	    1192 B/op	      99 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRecursiveFunc-16    	  185551	      6256 ns/op	    3488 B/op	     109 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSimpleBuiltins-16    	 2793991	       428.9 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewUndirectedLayers/graphSize=1000,numGraphs=10-16         	    1317	    915125 ns/op	  746655 B/op	     230 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=10,numGraphs=1-16         	 1755705	       678.2 ns/op	     728 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=1000,numGraphs=1-16         	   14880	     79605 ns/op	   74665 B/op	      23 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValidateVersionRangeFail-16    	 3808027	       313.7 ns/op	     189 B/op	       7 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCoerceNewVersionSimple-16    	13515854	        87.69 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCheckVersionRange-16    	41674387	        28.62 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedEqual-16    	   34887	     34672 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_group_set_(*required_opaque.Group)-16         	35274061	        31.51 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/basic_scalar_types_(*test.TestAllTypes)-16         	 4659409	       252.6 ns/op	    1280 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	334804528	         3.523 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/field_type_mismatch_(*test3.TestAllTypes)-16         	 5958733	       200.5 ns/op	    1160 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/just_at_recursion_limit_(*test3.TestAllTypes)-16         	 2780252	       419.7 ns/op	    2376 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16         	20601579	        55.30 ns/op	     156 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDirectSend-16    	 5322382	       226.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParallelBrodcast-16    	 3143636	       383.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16         	 2415091	       497.2 ns/op	      48 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Encode-16  	  102650	     11505 ns/op	    1305 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Decode-16  	   46573	     25676 ns/op	   14066 B/op	     201 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCommaf-16    	 8398982	       142.1 ns/op	     136 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseSI-16    	 4712966	       257.0 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBigCommas-16    	 5127708	       231.2 ns/op	     128 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseBytes-16    	20144204	        57.95 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPool100by100Uncleared-16    	100000000	        11.82 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddScaledVec10Inc1-16    	11105455	       107.4 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMarshalToVecDense10-16    	 4823017	       248.3 ns/op	     152 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyFactorize/n=10-16         	  569610	      2068 ns/op	      72 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTriMulDiag/BenchmarkTriMulDiag100-16         	   41952	     28564 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyInverseTo/n=100-16         	    6979	    170420 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshalVecDense10-16    	 6894373	       173.7 ns/op	     176 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/tree/avl
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsert-16    	 2445529	       539.7 ns/op	    1053 B/op	      22 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkClear-16    	43989171	        25.81 ns/op	      48 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExists-16    	86535094	        13.58 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExtension/Get/Set-16         	17703240	        66.90 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEmptyMessage/Wire/Marshal-16         	313825418	         3.966 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/queue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPriorityQueue-16    	 3420633	       353.8 ns/op	      72 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimerReport-16    	20747210	        57.22 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkScopeTaggedCachedSubscopes-16    	 2588515	       459.6 ns/op	     592 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=go-inf/prec=100-16         	   24896	     47966 ns/op	   59504 B/op	    1735 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1291513263 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=apmckinlay/prec=19-16 	 1000000	      1160 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=cockroachdb/apd/prec=100-16         	     400	   2959962 ns/op	  251195 B/op	    4731 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionSymInvalid-16    	16900101	        66.28 ns/op	     224 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionAsymInvalid-16    	   13845	     86078 ns/op	    3051 B/op	      45 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDgeev/Circulant5-16         	  109852	     10878 ns/op	     120 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDlantb/FrobeniusLowerNonUnitN=10000K=2-16         	   17586	     68338 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsertSecondDimension-16    	     104	  11480496 ns/op	28138552 B/op	  400025 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkApply-16    	  126928	      9399 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/topo
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSortStabilizedPath_100000-16    	      15	  72347070 ns/op	46510716 B/op	  500550 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_UnmarshalJSON-16    	 4406637	       272.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_MarshalJSON-16    	 6191541	       190.3 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNew-16    	20246418	        57.04 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshal_Reuse-16    	 5983552	       200.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGrowth_MultiSegment-16    	     154	   7727257 ns/op	 135.70 MB/s	 1648648 B/op	      21 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHuffman-16    	    1156	   1020865 ns/op	  678011 B/op	      38 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBWTSmallBlock-16    	      48	  22871773 ns/op	 3980851 B/op	      27 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkANS0-16    	    1036	   1136187 ns/op	  666607 B/op	      57 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCM-16    	      44	  25954778 ns/op	 2830891 B/op	    4647 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkZstdMemoryConsumption/no_drain-16         	    3909	    283070 ns/op	    8568 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+Benchmark_getMetricNameForTopic-16    	22751325	        51.73 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/traverse
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5628	    207236 ns/op	   63859 B/op	    5082 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/reflect/protoreflect
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValue/Interface-16         	77652069	        13.54 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/zap/zapcore
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkJSONLogMarshalerFunc-16    	 3067952	       396.6 ns/op	    1345 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/tools/cache
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEachListItemWithAlloc/PodList-16         	   27379	     43248 ns/op	  128001 B/op	     100 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/util/workqueue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2493 ns/op	     366 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/cespare/xxhash/v2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDigestBytes/100B-16         	75593474	        15.50 ns/op	6451.11 MB/s	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/encoding
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTextDecode-16    	      60	  19841704 ns/op	 6919840 B/op	  278833 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkInt-16    	 9471142	       125.6 ns/op	      48 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBool-16    	34791565	        34.27 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/augmentedtree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddItems-16    	   10000	    106884 ns/op	   64001 B/op	    1000 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/btree/palm
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkGet-16    	   10000	    406044 ns/op	  163889 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimer-16    	 7733522	       154.3 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHistogram-16    	97595331	        12.12 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/crypto/ecies
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGenSharedKeyP256-16    	   29830	     40071 ns/op	     720 B/op	      12 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: git.sr.ht/~nelsam/gxui/interval
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGeneral-16    	 7321782	       162.3 ns/op	      32 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1289737 ns/op	  836372 B/op	   10013 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gitlab.com/golang-commonmark/markdown
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRenderSpecNoHTML-16    	     354	   3419017 ns/op	 2894816 B/op	   19620 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/bitarray
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCompressedIntersects-16    	41917832	        27.56 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rtree/hilbert
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkUpdatePoints-16    	    5588	    199995 ns/op	  137477 B/op	    2650 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/trie/yfast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkIterator-16    	  749634	      1577 ns/op	      40 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/bits-and-blooms/bitset
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92860627	        12.95 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBuiltinGsubAmpersand-16    	  124574	      9351 ns/op	   12151 B/op	     147 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRepeatNew-16    	21633854	        55.35 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNativeFunc-16    	  266997	      4290 ns/op	    1192 B/op	      99 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRecursiveFunc-16    	  193621	      6094 ns/op	    3488 B/op	     109 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSimpleBuiltins-16    	 2834167	       422.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewUndirectedLayers/graphSize=1000,numGraphs=10-16         	    1288	    918890 ns/op	  746654 B/op	     230 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=10,numGraphs=1-16         	 1757956	       680.2 ns/op	     728 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=1000,numGraphs=1-16         	   15140	     79836 ns/op	   74665 B/op	      23 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValidateVersionRangeFail-16    	 3813096	       312.2 ns/op	     189 B/op	       7 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCoerceNewVersionSimple-16    	13564778	        87.37 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCheckVersionRange-16    	40842565	        28.72 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedEqual-16    	   34987	     34300 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_group_set_(*required_opaque.Group)-16         	38029766	        31.17 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/basic_scalar_types_(*test.TestAllTypes)-16         	 4858881	       253.4 ns/op	    1280 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	336714648	         3.534 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/field_type_mismatch_(*test3.TestAllTypes)-16         	 5788971	       202.6 ns/op	    1160 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/just_at_recursion_limit_(*test3.TestAllTypes)-16         	 2943568	       403.2 ns/op	    2376 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16         	20161756	        55.63 ns/op	     156 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDirectSend-16    	 5250451	       228.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParallelBrodcast-16    	 3137116	       383.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16         	 2399594	       497.2 ns/op	      48 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Encode-16  	  100828	     11571 ns/op	    1305 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Decode-16  	   46394	     25659 ns/op	   14066 B/op	     201 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCommaf-16    	 8452640	       140.2 ns/op	     136 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseSI-16    	 4670587	       261.4 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBigCommas-16    	 5153024	       231.0 ns/op	     128 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseBytes-16    	20206206	        58.20 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPool100by100Uncleared-16    	100000000	        12.01 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddScaledVec10Inc1-16    	10918045	       108.4 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMarshalToVecDense10-16    	 4738210	       253.1 ns/op	     152 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyFactorize/n=10-16         	  563170	      2100 ns/op	      72 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTriMulDiag/BenchmarkTriMulDiag100-16         	   41064	     29222 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyInverseTo/n=100-16         	    6912	    173436 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshalVecDense10-16    	 6733320	       176.0 ns/op	     176 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/tree/avl
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsert-16    	 2441521	       528.6 ns/op	    1053 B/op	      22 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkClear-16    	43171585	        25.86 ns/op	      48 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExists-16    	87048458	        13.52 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExtension/Get/Set-16         	17916663	        66.81 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEmptyMessage/Wire/Marshal-16         	312587475	         4.002 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/queue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPriorityQueue-16    	 3435907	       356.2 ns/op	      72 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimerReport-16    	20864298	        57.27 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkScopeTaggedCachedSubscopes-16    	 2602948	       462.5 ns/op	     592 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=go-inf/prec=100-16         	   24757	     48455 ns/op	   59504 B/op	    1735 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1289159523 ns/op	     112 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=apmckinlay/prec=19-16 	 1000000	      1161 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=cockroachdb/apd/prec=100-16         	     400	   2966568 ns/op	  251196 B/op	    4731 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionSymInvalid-16    	18309099	        64.63 ns/op	     224 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionAsymInvalid-16    	   13676	     87742 ns/op	    3036 B/op	      45 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDgeev/Circulant5-16         	  107439	     11130 ns/op	     120 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDlantb/FrobeniusLowerNonUnitN=10000K=2-16         	   17258	     69533 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsertSecondDimension-16    	      88	  11397032 ns/op	28138558 B/op	  400025 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkApply-16    	  126580	      9408 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/topo
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSortStabilizedPath_100000-16    	      15	  71910678 ns/op	46513331 B/op	  500550 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_UnmarshalJSON-16    	 4361112	       271.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_MarshalJSON-16    	 6220390	       190.4 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNew-16    	20414510	        57.88 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshal_Reuse-16    	 5980519	       200.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGrowth_MultiSegment-16    	     151	   7903285 ns/op	 132.68 MB/s	 1648656 B/op	      21 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHuffman-16    	    1126	   1042986 ns/op	  678639 B/op	      38 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBWTSmallBlock-16    	      48	  23397629 ns/op	 3980949 B/op	      27 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkANS0-16    	    1022	   1155911 ns/op	  666650 B/op	      58 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCM-16    	      43	  26368628 ns/op	 2831201 B/op	    4647 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkZstdMemoryConsumption/no_drain-16         	    3850	    288679 ns/op	    8651 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+Benchmark_getMetricNameForTopic-16    	22523726	        52.04 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/traverse
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5551	    211240 ns/op	   63459 B/op	    5032 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/reflect/protoreflect
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValue/Interface-16         	85528194	        13.04 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/zap/zapcore
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkJSONLogMarshalerFunc-16    	 3004168	       403.8 ns/op	    1345 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/tools/cache
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEachListItemWithAlloc/PodList-16         	   28454	     43229 ns/op	  128001 B/op	     100 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/util/workqueue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2632 ns/op	     381 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/cespare/xxhash/v2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDigestBytes/100B-16         	76246767	        15.50 ns/op	6451.94 MB/s	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/encoding
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTextDecode-16    	      60	  19703248 ns/op	 6920086 B/op	  278834 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkInt-16    	 9460749	       125.9 ns/op	      48 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBool-16    	34932300	        34.31 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/augmentedtree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddItems-16    	   10000	    106820 ns/op	   64001 B/op	    1000 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/btree/palm
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkGet-16    	   10000	    403064 ns/op	  163888 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimer-16    	 7736466	       155.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHistogram-16    	98666788	        12.10 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/crypto/ecies
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGenSharedKeyP256-16    	   29829	     40094 ns/op	     720 B/op	      12 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: git.sr.ht/~nelsam/gxui/interval
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGeneral-16    	 7258782	       163.5 ns/op	      32 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1343625 ns/op	  836373 B/op	   10013 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gitlab.com/golang-commonmark/markdown
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRenderSpecNoHTML-16    	     346	   3387463 ns/op	 2890984 B/op	   19619 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/bitarray
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCompressedIntersects-16    	42289611	        27.52 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rtree/hilbert
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkUpdatePoints-16    	    5436	    196744 ns/op	  137472 B/op	    2650 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/trie/yfast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkIterator-16    	  756760	      1578 ns/op	      40 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/bits-and-blooms/bitset
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	93090822	        12.94 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBuiltinGsubAmpersand-16    	  124848	      9501 ns/op	   12151 B/op	     147 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRepeatNew-16    	21427380	        56.10 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNativeFunc-16    	  268982	      4304 ns/op	    1192 B/op	      99 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRecursiveFunc-16    	  193446	      6085 ns/op	    3488 B/op	     109 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSimpleBuiltins-16    	 2822202	       423.3 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewUndirectedLayers/graphSize=1000,numGraphs=10-16         	    1315	    919605 ns/op	  746655 B/op	     230 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=10,numGraphs=1-16         	 1757778	       689.8 ns/op	     728 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=1000,numGraphs=1-16         	   14950	     79668 ns/op	   74665 B/op	      23 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValidateVersionRangeFail-16    	 3806071	       313.7 ns/op	     189 B/op	       7 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCoerceNewVersionSimple-16    	13398654	        87.98 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCheckVersionRange-16    	41725382	        28.70 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedEqual-16    	   34832	     34268 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_group_set_(*required_opaque.Group)-16         	35186494	        32.07 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/basic_scalar_types_(*test.TestAllTypes)-16         	 4760433	       261.6 ns/op	    1280 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	334315388	         3.583 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/field_type_mismatch_(*test3.TestAllTypes)-16         	 5951647	       202.4 ns/op	    1160 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/just_at_recursion_limit_(*test3.TestAllTypes)-16         	 2955528	       407.1 ns/op	    2376 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16         	19822059	        54.60 ns/op	     156 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDirectSend-16    	 5386107	       227.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParallelBrodcast-16    	 3093410	       383.9 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16         	 2398938	       496.2 ns/op	      48 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Encode-16  	  103106	     11464 ns/op	    1305 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Decode-16  	   46216	     25850 ns/op	   14074 B/op	     201 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCommaf-16    	 8447911	       140.8 ns/op	     136 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseSI-16    	 4718516	       254.6 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBigCommas-16    	 5156640	       231.2 ns/op	     128 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseBytes-16    	20226956	        57.71 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
 BenchmarkPool100by100Uncleared-16    	100000000	        11.79 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAddScaledVec10Inc1-16       	10980084	       107.7 ns/op	      96 B/op	       4 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/tree/avl
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsert-16    	 2429497	       546.3 ns/op	    1053 B/op	      22 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/set
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkExists-16    	88123674	        13.53 ns/op	       0 B/op	       0 allocs/op
-BenchmarkClear-16     	45610592	        25.66 ns/op	      48 B/op	       1 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/queue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkPriorityQueue-16    	 3413776	       354.1 ns/op	      72 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/uber-go/tally/v4
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkScopeTaggedCachedSubscopes-16    	 2617006	       459.4 ns/op	     592 B/op	       3 allocs/op
-BenchmarkTimerReport-16                   	20901704	        57.31 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ericlagergren/decimal_benchmarks
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1285786118 ns/op	     128 B/op	       2 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsertSecondDimension-16    	     102	  11373009 ns/op	28138552 B/op	  400025 allocs/op
-BenchmarkApply-16                             	  127237	      9402 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/topo
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSortStabilizedPath_100000-16    	      15	  71421529 ns/op	46510709 B/op	  500550 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/google/uuid
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUUID_MarshalJSON-16      	 6298684	       190.1 ns/op	      96 B/op	       2 allocs/op
-BenchmarkUUID_UnmarshalJSON-16    	 4540602	       264.3 ns/op	       0 B/op	       0 allocs/op
-BenchmarkNew-16                   	20715331	        56.94 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: zombiezen.com/go/capnproto2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshal_Reuse-16        	 5975935	       200.9 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGrowth_MultiSegment-16    	     154	   7764852 ns/op	 135.04 MB/s	 1648649 B/op	      21 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/flanglet/kanzi-go/v2/benchmark
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBWTSmallBlock-16    	      49	  22979060 ns/op	 3980495 B/op	      27 allocs/op
-BenchmarkHuffman-16          	    1161	   1021519 ns/op	  678062 B/op	      38 allocs/op
-BenchmarkANS0-16             	    1059	   1132362 ns/op	  666672 B/op	      60 allocs/op
-BenchmarkCM-16               	      45	  25891872 ns/op	 2830630 B/op	    4647 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/traverse
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5176	    226912 ns/op	   63702 B/op	    5062 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/reflect/protoreflect
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkValue/Interface-16         	84497056	        13.24 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: go.uber.org/zap/zapcore
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkJSONLogMarshalerFunc-16    	 2976518	       401.7 ns/op	    1345 B/op	       5 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/tools/cache
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEachListItemWithAlloc/PodList-16         	   29924	     39600 ns/op	  128001 B/op	     100 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/util/workqueue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2555 ns/op	     369 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/cespare/xxhash/v2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDigestBytes/100B-16         	77410045	        15.46 ns/op	6469.85 MB/s	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/encoding
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkTextDecode-16    	      60	  19752865 ns/op	 6919965 B/op	  278834 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/internal/encoding/json
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkInt-16     	 9478274	       125.9 ns/op	      48 B/op	       2 allocs/op
-BenchmarkBool-16    	35022282	        34.30 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/augmentedtree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkAddItems-16    	   10000	    106842 ns/op	   64001 B/op	    1000 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/btree/palm
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkGet-16    	   10000	    403751 ns/op	  163888 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/rcrowley/go-metrics
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkHistogram-16    	98075464	        12.15 ns/op	       0 B/op	       0 allocs/op
-BenchmarkTimer-16        	 7747184	       154.6 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ethereum/go-ethereum/crypto/ecies
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGenSharedKeyP256-16    	   29884	     40071 ns/op	     720 B/op	      12 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: git.sr.ht/~nelsam/gxui/interval
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGeneral-16    	 7297508	       161.9 ns/op	      32 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1318368 ns/op	  836373 B/op	   10013 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gitlab.com/golang-commonmark/markdown
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkRenderSpecNoHTML-16    	     350	   3386434 ns/op	 2892267 B/op	   19619 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/bitarray
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCompressedIntersects-16    	40929199	        27.62 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rtree/hilbert
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkUpdatePoints-16    	    5515	    199489 ns/op	  137471 B/op	    2650 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/trie/yfast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkIterator-16    	  747003	      1577 ns/op	      40 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/bits-and-blooms/bitset
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92027912	        12.92 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/benhoyt/goawk/interp
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSimpleBuiltins-16          	 2773304	       438.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBuiltinGsubAmpersand-16    	  121428	      9623 ns/op	   12152 B/op	     147 allocs/op
-BenchmarkRecursiveFunc-16           	  191995	      6194 ns/op	    3488 B/op	     109 allocs/op
-BenchmarkNativeFunc-16              	  261236	      4418 ns/op	    1192 B/op	      99 allocs/op
-BenchmarkRepeatNew-16               	21425276	        55.89 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Masterminds/semver/v3
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCheckVersionRange-16           	40468886	        28.64 ns/op	       0 B/op	       0 allocs/op
-BenchmarkValidateVersionRangeFail-16    	 3824544	       315.4 ns/op	     189 B/op	       7 allocs/op
-BenchmarkCoerceNewVersionSimple-16      	13435496	        88.34 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/proto
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEqualWithDeeplyNestedEqual-16           	   35286	     33976 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	341601321	         3.532 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-broadcast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDirectSend-16          	 5159445	       226.7 ns/op	       0 B/op	       0 allocs/op
-BenchmarkParallelBrodcast-16    	 3088273	       389.2 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-humanize
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkParseBytes-16    	20323966	        56.38 ns/op	       8 B/op	       1 allocs/op
-BenchmarkCommaf-16        	 8397121	       141.9 ns/op	     136 B/op	       4 allocs/op
-BenchmarkBigCommas-16     	 5171628	       230.0 ns/op	     128 B/op	       9 allocs/op
-BenchmarkParseSI-16       	 4738239	       250.0 ns/op	     128 B/op	       2 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gonum.org/v1/gonum/mat
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshalVecDense10-16      	 6892400	       172.5 ns/op	     176 B/op	       3 allocs/op
-BenchmarkMarshalToVecDense10-16      	 4849208	       246.8 ns/op	     152 B/op	       4 allocs/op
-BenchmarkPool100by100Uncleared-16    	100000000	        11.78 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAddScaledVec10Inc1-16       	11160746	       107.4 ns/op	      96 B/op	       4 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/tree/avl
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsert-16    	 2463680	       542.9 ns/op	    1054 B/op	      22 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/set
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkExists-16    	88611088	        13.53 ns/op	       0 B/op	       0 allocs/op
-BenchmarkClear-16     	44936179	        25.79 ns/op	      48 B/op	       1 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/queue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkPriorityQueue-16    	 3461155	       353.3 ns/op	      72 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/uber-go/tally/v4
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkScopeTaggedCachedSubscopes-16    	 2605664	       458.3 ns/op	     592 B/op	       3 allocs/op
-BenchmarkTimerReport-16                   	20882715	        57.23 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ericlagergren/decimal_benchmarks
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1285411713 ns/op	     128 B/op	       2 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsertSecondDimension-16    	      88	  11426946 ns/op	28138551 B/op	  400025 allocs/op
-BenchmarkApply-16                             	  127074	      9415 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/topo
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSortStabilizedPath_100000-16    	      15	  73878610 ns/op	46510718 B/op	  500550 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/google/uuid
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUUID_MarshalJSON-16      	 6233730	       190.9 ns/op	      96 B/op	       2 allocs/op
-BenchmarkUUID_UnmarshalJSON-16    	 4544229	       264.3 ns/op	       0 B/op	       0 allocs/op
-BenchmarkNew-16                   	20586074	        57.24 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: zombiezen.com/go/capnproto2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshal_Reuse-16        	 5982621	       200.6 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGrowth_MultiSegment-16    	     154	   7691363 ns/op	 136.33 MB/s	 1648653 B/op	      21 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/flanglet/kanzi-go/v2/benchmark
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBWTSmallBlock-16    	      49	  22883344 ns/op	 3980594 B/op	      27 allocs/op
-BenchmarkHuffman-16          	    1165	   1020194 ns/op	  677968 B/op	      38 allocs/op
-BenchmarkANS0-16             	    1042	   1130229 ns/op	  666685 B/op	      59 allocs/op
-BenchmarkCM-16               	      46	  25836387 ns/op	 2830386 B/op	    4647 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/traverse
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5674	    205324 ns/op	   63634 B/op	    5054 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/reflect/protoreflect
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkValue/Interface-16         	82569302	        13.09 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: go.uber.org/zap/zapcore
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkJSONLogMarshalerFunc-16    	 3001234	       403.0 ns/op	    1345 B/op	       5 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/tools/cache
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEachListItemWithAlloc/PodList-16         	   29475	     40661 ns/op	  128001 B/op	     100 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/util/workqueue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2653 ns/op	     379 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/cespare/xxhash/v2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDigestBytes/100B-16         	77286426	        15.51 ns/op	6449.01 MB/s	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/encoding
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkTextDecode-16    	      60	  19778174 ns/op	 6920082 B/op	  278834 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/internal/encoding/json
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkInt-16     	 9500961	       125.5 ns/op	      48 B/op	       2 allocs/op
-BenchmarkBool-16    	34907132	        34.30 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/augmentedtree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkAddItems-16    	   10000	    107604 ns/op	   64001 B/op	    1000 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/btree/palm
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkGet-16    	   10000	    404796 ns/op	  163889 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/rcrowley/go-metrics
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkHistogram-16    	98810306	        12.10 ns/op	       0 B/op	       0 allocs/op
-BenchmarkTimer-16        	 7711105	       155.0 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ethereum/go-ethereum/crypto/ecies
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGenSharedKeyP256-16    	   29894	     40006 ns/op	     720 B/op	      12 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: git.sr.ht/~nelsam/gxui/interval
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGeneral-16    	 7309328	       161.7 ns/op	      32 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1332153 ns/op	  836373 B/op	   10013 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gitlab.com/golang-commonmark/markdown
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkRenderSpecNoHTML-16    	     345	   3483805 ns/op	 2894771 B/op	   19620 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/bitarray
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCompressedIntersects-16    	40529096	        27.74 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rtree/hilbert
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkUpdatePoints-16    	    5535	    198983 ns/op	  137472 B/op	    2650 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/trie/yfast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkIterator-16    	  755144	      1577 ns/op	      40 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/bits-and-blooms/bitset
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92846070	        12.95 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/benhoyt/goawk/interp
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSimpleBuiltins-16          	 2677992	       445.1 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBuiltinGsubAmpersand-16    	  126130	      9368 ns/op	   12149 B/op	     147 allocs/op
-BenchmarkRecursiveFunc-16           	  194643	      6080 ns/op	    3488 B/op	     109 allocs/op
-BenchmarkNativeFunc-16              	  262659	      4403 ns/op	    1192 B/op	      99 allocs/op
-BenchmarkRepeatNew-16               	21509070	        55.78 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Masterminds/semver/v3
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCheckVersionRange-16           	41485332	        28.79 ns/op	       0 B/op	       0 allocs/op
-BenchmarkValidateVersionRangeFail-16    	 3789714	       313.7 ns/op	     189 B/op	       7 allocs/op
-BenchmarkCoerceNewVersionSimple-16      	13640001	        88.00 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/proto
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEqualWithDeeplyNestedEqual-16           	   33954	     35111 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	336781260	         3.616 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-broadcast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDirectSend-16          	 5232154	       230.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkParallelBrodcast-16    	 3018535	       400.8 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-humanize
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkParseBytes-16    	20639288	        56.65 ns/op	       8 B/op	       1 allocs/op
-BenchmarkCommaf-16        	 8359666	       142.8 ns/op	     136 B/op	       4 allocs/op
-BenchmarkBigCommas-16     	 5181724	       230.5 ns/op	     128 B/op	       9 allocs/op
-BenchmarkParseSI-16       	 4765582	       254.2 ns/op	     128 B/op	       2 allocs/op
+BenchmarkAddScaledVec10Inc1-16    	11035648	       108.0 ns/op	      96 B/op	       4 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gonum.org/v1/gonum/mat
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshalVecDense10-16      	 6803454	       175.6 ns/op	     176 B/op	       3 allocs/op
-BenchmarkMarshalToVecDense10-16      	 4746381	       251.8 ns/op	     152 B/op	       4 allocs/op
-BenchmarkPool100by100Uncleared-16    	99397550	        11.94 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAddScaledVec10Inc1-16       	10858833	       109.3 ns/op	      96 B/op	       4 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/tree/avl
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsert-16    	 2463337	       545.1 ns/op	    1054 B/op	      22 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/set
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkExists-16    	86974729	        13.54 ns/op	       0 B/op	       0 allocs/op
-BenchmarkClear-16     	45007447	        25.71 ns/op	      48 B/op	       1 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/queue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkPriorityQueue-16    	 3350227	       351.9 ns/op	      73 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/uber-go/tally/v4
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkScopeTaggedCachedSubscopes-16    	 2628052	       455.6 ns/op	     592 B/op	       3 allocs/op
-BenchmarkTimerReport-16                   	20644906	        58.09 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ericlagergren/decimal_benchmarks
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1303092384 ns/op	     128 B/op	       2 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsertSecondDimension-16    	     103	  11511001 ns/op	28138561 B/op	  400025 allocs/op
-BenchmarkApply-16                             	  125286	      9532 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/topo
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSortStabilizedPath_100000-16    	      14	  75183304 ns/op	46510712 B/op	  500550 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/google/uuid
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUUID_MarshalJSON-16      	 6224294	       190.8 ns/op	      96 B/op	       2 allocs/op
-BenchmarkUUID_UnmarshalJSON-16    	 4540388	       267.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkNew-16                   	20605500	        57.12 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: zombiezen.com/go/capnproto2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshal_Reuse-16        	 5966902	       200.5 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGrowth_MultiSegment-16    	     156	   7700187 ns/op	 136.18 MB/s	 1648655 B/op	      21 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/flanglet/kanzi-go/v2/benchmark
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBWTSmallBlock-16    	      48	  23192264 ns/op	 3980823 B/op	      27 allocs/op
-BenchmarkHuffman-16          	    1137	   1037045 ns/op	  678436 B/op	      38 allocs/op
-BenchmarkANS0-16             	    1027	   1150365 ns/op	  666631 B/op	      57 allocs/op
-BenchmarkCM-16               	      45	  26280983 ns/op	 2830645 B/op	    4647 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gonum.org/v1/gonum/graph/traverse
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5484	    214090 ns/op	   63763 B/op	    5070 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/reflect/protoreflect
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkValue/Interface-16         	83918853	        13.34 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: go.uber.org/zap/zapcore
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkJSONLogMarshalerFunc-16    	 3024228	       402.2 ns/op	    1345 B/op	       5 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/tools/cache
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEachListItemWithAlloc/PodList-16         	   28754	     42322 ns/op	  128001 B/op	     100 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: k8s.io/client-go/util/workqueue
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2651 ns/op	     388 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/cespare/xxhash/v2
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDigestBytes/100B-16         	76431684	        15.51 ns/op	6448.31 MB/s	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/encoding
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkTextDecode-16    	      60	  19661203 ns/op	 6919778 B/op	  278833 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/internal/encoding/json
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkInt-16     	 9437110	       126.4 ns/op	      48 B/op	       2 allocs/op
-BenchmarkBool-16    	34832492	        34.51 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/augmentedtree
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkAddItems-16    	   10000	    107220 ns/op	   64001 B/op	    1000 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/btree/palm
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkGet-16    	   10000	    406641 ns/op	  163888 B/op	       3 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/rcrowley/go-metrics
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkHistogram-16    	97013283	        12.32 ns/op	       0 B/op	       0 allocs/op
-BenchmarkTimer-16        	 7606477	       157.8 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/ethereum/go-ethereum/crypto/ecies
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGenSharedKeyP256-16    	   29374	     40739 ns/op	     720 B/op	      12 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: git.sr.ht/~nelsam/gxui/interval
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGeneral-16    	 7168704	       164.7 ns/op	      32 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1370617 ns/op	  836371 B/op	   10013 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: gitlab.com/golang-commonmark/markdown
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkRenderSpecNoHTML-16    	     374	   3392918 ns/op	 2891513 B/op	   19619 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/bitarray
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCompressedIntersects-16    	41880850	        27.67 ns/op	      16 B/op	       1 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/rtree/hilbert
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkUpdatePoints-16    	    5462	    197939 ns/op	  137466 B/op	    2650 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Workiva/go-datastructures/trie/yfast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkIterator-16    	  750564	      1579 ns/op	      40 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/bits-and-blooms/bitset
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92918991	        12.93 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/benhoyt/goawk/interp
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSimpleBuiltins-16          	 2770755	       441.6 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBuiltinGsubAmpersand-16    	  124975	      9285 ns/op	   12146 B/op	     147 allocs/op
-BenchmarkRecursiveFunc-16           	  194457	      6071 ns/op	    3488 B/op	     109 allocs/op
-BenchmarkNativeFunc-16              	  265424	      4399 ns/op	    1192 B/op	      99 allocs/op
-BenchmarkRepeatNew-16               	21158592	        55.77 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/Masterminds/semver/v3
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCheckVersionRange-16           	41531806	        28.72 ns/op	       0 B/op	       0 allocs/op
-BenchmarkValidateVersionRangeFail-16    	 3839439	       312.1 ns/op	     189 B/op	       7 allocs/op
-BenchmarkCoerceNewVersionSimple-16      	13394024	        88.85 ns/op	     128 B/op	       2 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: google.golang.org/protobuf/proto
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEqualWithDeeplyNestedEqual-16           	   35830	     33470 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	343368724	         3.533 ns/op	       0 B/op	       0 allocs/op
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-broadcast
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDirectSend-16          	 5278720	       227.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkParallelBrodcast-16    	 3033700	       398.7 ns/op	       0 B/op	       0 allocs/op
-PASS
-PASS
-goos: linux
-goarch: amd64
-pkg: github.com/dustin/go-humanize
-cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkParseBytes-16    	20152713	        57.53 ns/op	       8 B/op	       1 allocs/op
-BenchmarkCommaf-16        	 8217288	       144.3 ns/op	     136 B/op	       4 allocs/op
-BenchmarkBigCommas-16     	 5120238	       234.3 ns/op	     128 B/op	       9 allocs/op
-BenchmarkParseSI-16       	 4691337	       256.1 ns/op	     128 B/op	       2 allocs/op
+BenchmarkMarshalToVecDense10-16    	 4788074	       248.1 ns/op	     152 B/op	       4 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gonum.org/v1/gonum/mat
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshalVecDense10-16      	 6918752	       172.3 ns/op	     176 B/op	       3 allocs/op
-BenchmarkMarshalToVecDense10-16      	 4826364	       247.9 ns/op	     152 B/op	       4 allocs/op
-BenchmarkPool100by100Uncleared-16    	100000000	        11.77 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAddScaledVec10Inc1-16       	11161454	       107.7 ns/op	      96 B/op	       4 allocs/op
+BenchmarkCholeskyFactorize/n=10-16         	  567565	      2074 ns/op	      72 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTriMulDiag/BenchmarkTriMulDiag100-16         	   41929	     28632 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyInverseTo/n=100-16         	    6957	    170967 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshalVecDense10-16    	 6882040	       174.4 ns/op	     176 B/op	       3 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/tree/avl
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsert-16    	 2414648	       539.9 ns/op	    1052 B/op	      22 allocs/op
+BenchmarkImmutableInsert-16    	 2456416	       544.9 ns/op	    1054 B/op	      22 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/set
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkExists-16    	87360633	        13.57 ns/op	       0 B/op	       0 allocs/op
-BenchmarkClear-16     	45117016	        25.70 ns/op	      48 B/op	       1 allocs/op
+BenchmarkClear-16    	42937364	        26.35 ns/op	      48 B/op	       1 allocs/op
 PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExists-16    	88093695	        13.80 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExtension/Get/Set-16         	17423046	        67.99 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEmptyMessage/Wire/Marshal-16         	305609072	         3.993 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/queue
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkPriorityQueue-16    	 3421224	       353.6 ns/op	      72 B/op	       2 allocs/op
+BenchmarkPriorityQueue-16    	 3400616	       361.2 ns/op	      72 B/op	       2 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/uber-go/tally/v4
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkScopeTaggedCachedSubscopes-16    	 2635532	       458.6 ns/op	     592 B/op	       3 allocs/op
-BenchmarkTimerReport-16                   	20916423	        57.22 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTimerReport-16    	20949073	        57.24 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkScopeTaggedCachedSubscopes-16    	 2622998	       459.1 ns/op	     592 B/op	       3 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/ericlagergren/decimal_benchmarks
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1286562763 ns/op	     128 B/op	       2 allocs/op
+BenchmarkPi/foo=go-inf/prec=100-16         	   24807	     47999 ns/op	   59504 B/op	    1735 allocs/op
 PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1290008526 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=apmckinlay/prec=19-16 	 1000000	      1163 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=cockroachdb/apd/prec=100-16         	     399	   2972039 ns/op	  251191 B/op	    4731 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionSymInvalid-16    	18128107	        67.78 ns/op	     224 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionAsymInvalid-16    	   13788	     86503 ns/op	    3041 B/op	      45 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDgeev/Circulant5-16         	  107551	     11057 ns/op	     120 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDlantb/FrobeniusLowerNonUnitN=10000K=2-16         	   17398	     69077 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/rangetree
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkImmutableInsertSecondDimension-16    	     105	  11128116 ns/op	28138551 B/op	  400025 allocs/op
-BenchmarkApply-16                             	  127443	      9430 ns/op	       0 B/op	       0 allocs/op
+BenchmarkImmutableInsertSecondDimension-16    	     104	  11755392 ns/op	28138555 B/op	  400025 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkApply-16    	  124993	      9510 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gonum.org/v1/gonum/graph/topo
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkSortStabilizedPath_100000-16    	      13	  77328161 ns/op	46510709 B/op	  500550 allocs/op
+BenchmarkSortStabilizedPath_100000-16    	      15	  74215399 ns/op	46510708 B/op	  500550 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/google/uuid
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUUID_MarshalJSON-16      	 6211496	       190.9 ns/op	      96 B/op	       2 allocs/op
-BenchmarkUUID_UnmarshalJSON-16    	 4533969	       263.9 ns/op	       0 B/op	       0 allocs/op
-BenchmarkNew-16                   	20687592	        57.21 ns/op	      16 B/op	       1 allocs/op
+BenchmarkUUID_UnmarshalJSON-16    	 4334874	       276.2 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_MarshalJSON-16    	 6184444	       193.1 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNew-16    	20159372	        58.03 ns/op	      16 B/op	       1 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: zombiezen.com/go/capnproto2
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkUnmarshal_Reuse-16        	 5889423	       203.3 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGrowth_MultiSegment-16    	     148	   7991189 ns/op	 131.22 MB/s	 1648644 B/op	      21 allocs/op
+BenchmarkUnmarshal_Reuse-16    	 5901568	       202.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGrowth_MultiSegment-16    	     152	   7820478 ns/op	 134.08 MB/s	 1648651 B/op	      21 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/flanglet/kanzi-go/v2/benchmark
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBWTSmallBlock-16    	      48	  23190919 ns/op	 3980828 B/op	      27 allocs/op
-BenchmarkHuffman-16          	    1142	   1035811 ns/op	  678474 B/op	      38 allocs/op
-BenchmarkANS0-16             	    1034	   1148478 ns/op	  666659 B/op	      59 allocs/op
-BenchmarkCM-16               	      44	  26198881 ns/op	 2830905 B/op	    4647 allocs/op
+BenchmarkHuffman-16    	    1147	   1029615 ns/op	  678067 B/op	      38 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBWTSmallBlock-16    	      48	  23229566 ns/op	 3980842 B/op	      27 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkANS0-16    	    1032	   1145765 ns/op	  666662 B/op	      59 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCM-16    	      43	  26203354 ns/op	 2831191 B/op	    4647 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkZstdMemoryConsumption/no_drain-16         	    3931	    285795 ns/op	    8536 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+Benchmark_getMetricNameForTopic-16    	22635534	        52.23 ns/op	      16 B/op	       1 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gonum.org/v1/gonum/graph/traverse
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5726	    203406 ns/op	   63857 B/op	    5082 allocs/op
+BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5514	    210907 ns/op	   64083 B/op	    5110 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: google.golang.org/protobuf/reflect/protoreflect
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkValue/Interface-16         	84056852	        13.65 ns/op	      16 B/op	       1 allocs/op
+BenchmarkValue/Interface-16         	81055503	        13.30 ns/op	      16 B/op	       1 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: go.uber.org/zap/zapcore
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkJSONLogMarshalerFunc-16    	 2975884	       397.8 ns/op	    1345 B/op	       5 allocs/op
+BenchmarkJSONLogMarshalerFunc-16    	 2955132	       410.7 ns/op	    1345 B/op	       5 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: k8s.io/client-go/tools/cache
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkEachListItemWithAlloc/PodList-16         	   26463	     43790 ns/op	  128001 B/op	     100 allocs/op
+BenchmarkEachListItemWithAlloc/PodList-16         	   29595	     40720 ns/op	  128001 B/op	     100 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: k8s.io/client-go/util/workqueue
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2622 ns/op	     382 B/op	       3 allocs/op
+BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2772 ns/op	     392 B/op	       3 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/cespare/xxhash/v2
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkDigestBytes/100B-16         	77756431	        15.50 ns/op	6451.68 MB/s	       0 B/op	       0 allocs/op
+BenchmarkDigestBytes/100B-16         	76694816	        15.76 ns/op	6344.56 MB/s	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: google.golang.org/protobuf/encoding
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkTextDecode-16    	      58	  19808138 ns/op	 6926851 B/op	  278925 allocs/op
+BenchmarkTextDecode-16    	      58	  19733982 ns/op	 6927160 B/op	  278925 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: google.golang.org/protobuf/internal/encoding/json
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkInt-16     	 9411932	       126.2 ns/op	      48 B/op	       2 allocs/op
-BenchmarkBool-16    	35019613	        34.29 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInt-16    	 9325376	       126.8 ns/op	      48 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBool-16    	34527742	        34.62 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/augmentedtree
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkAddItems-16    	   10000	    106396 ns/op	   64001 B/op	    1000 allocs/op
+BenchmarkAddItems-16    	   10000	    107837 ns/op	   64000 B/op	    1000 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/btree/palm
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkGet-16    	   10000	    403949 ns/op	  163889 B/op	       3 allocs/op
+BenchmarkBulkGet-16    	   10000	    409893 ns/op	  163889 B/op	       3 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/rcrowley/go-metrics
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkHistogram-16    	98749834	        12.11 ns/op	       0 B/op	       0 allocs/op
-BenchmarkTimer-16        	 7749559	       154.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTimer-16    	 7633322	       156.3 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHistogram-16    	96562363	        12.26 ns/op	       0 B/op	       0 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/ethereum/go-ethereum/crypto/ecies
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGenSharedKeyP256-16    	   29845	     40041 ns/op	     720 B/op	      12 allocs/op
+BenchmarkGenSharedKeyP256-16    	   29474	     40512 ns/op	     720 B/op	      12 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: git.sr.ht/~nelsam/gxui/interval
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkGeneral-16    	 7229139	       164.5 ns/op	      32 B/op	       2 allocs/op
+BenchmarkGeneral-16    	 7268553	       163.7 ns/op	      32 B/op	       2 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1315831 ns/op	  836372 B/op	   10013 allocs/op
+BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1336658 ns/op	  836372 B/op	   10013 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: gitlab.com/golang-commonmark/markdown
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkRenderSpecNoHTML-16    	     345	   3492590 ns/op	 2895028 B/op	   19620 allocs/op
+BenchmarkRenderSpecNoHTML-16    	     367	   3466378 ns/op	 2891320 B/op	   19619 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/bitarray
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkCompressedIntersects-16    	40961400	        28.14 ns/op	      16 B/op	       1 allocs/op
+BenchmarkCompressedIntersects-16    	40736888	        27.93 ns/op	      16 B/op	       1 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/rtree/hilbert
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBulkUpdatePoints-16    	    5448	    204269 ns/op	  137475 B/op	    2650 allocs/op
+BenchmarkBulkUpdatePoints-16    	    5554	    200822 ns/op	  137467 B/op	    2650 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/Workiva/go-datastructures/trie/yfast
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkIterator-16    	  739299	      1604 ns/op	      40 B/op	       2 allocs/op
+BenchmarkIterator-16    	  748778	      1593 ns/op	      40 B/op	       2 allocs/op
 PASS
 goos: linux
 goarch: amd64
 pkg: github.com/bits-and-blooms/bitset
 cpu: AMD Ryzen 7 5700X 8-Core Processor
-BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	91296811	        13.21 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92508606	        13.05 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBuiltinGsubAmpersand-16    	  125020	      9383 ns/op	   12148 B/op	     147 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRepeatNew-16    	21070688	        57.30 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNativeFunc-16    	  261944	      4339 ns/op	    1192 B/op	      99 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRecursiveFunc-16    	  193015	      6148 ns/op	    3488 B/op	     109 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSimpleBuiltins-16    	 2809262	       426.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewUndirectedLayers/graphSize=1000,numGraphs=10-16         	    1284	    929047 ns/op	  746656 B/op	     230 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=10,numGraphs=1-16         	 1736923	       685.6 ns/op	     728 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=1000,numGraphs=1-16         	   14893	     80286 ns/op	   74665 B/op	      23 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValidateVersionRangeFail-16    	 3772189	       318.7 ns/op	     189 B/op	       7 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCoerceNewVersionSimple-16    	13249444	        89.36 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCheckVersionRange-16    	41855734	        28.82 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedEqual-16    	   34702	     34609 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_group_set_(*required_opaque.Group)-16         	34436408	        31.76 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/basic_scalar_types_(*test.TestAllTypes)-16         	 4496055	       263.4 ns/op	    1280 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	337121712	         3.547 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/field_type_mismatch_(*test3.TestAllTypes)-16         	 5927700	       200.3 ns/op	    1160 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/just_at_recursion_limit_(*test3.TestAllTypes)-16         	 2995546	       407.5 ns/op	    2376 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16         	20971398	        56.29 ns/op	     156 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDirectSend-16    	 5175099	       229.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParallelBrodcast-16    	 3067626	       387.1 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16         	 2398624	       497.8 ns/op	      48 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Encode-16  	  102206	     11695 ns/op	    1305 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Decode-16  	   46162	     25951 ns/op	   14071 B/op	     201 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCommaf-16    	 8408803	       142.0 ns/op	     136 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseSI-16    	 4683631	       256.6 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBigCommas-16    	 5143834	       232.5 ns/op	     128 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseBytes-16    	20075329	        58.06 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPool100by100Uncleared-16    	100000000	        11.90 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddScaledVec10Inc1-16    	11006989	       107.7 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMarshalToVecDense10-16    	 4757110	       251.2 ns/op	     152 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyFactorize/n=10-16         	  565000	      2092 ns/op	      72 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTriMulDiag/BenchmarkTriMulDiag100-16         	   41392	     28853 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyInverseTo/n=100-16         	    6874	    172322 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshalVecDense10-16    	 6832212	       174.8 ns/op	     176 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/tree/avl
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsert-16    	 2427598	       542.3 ns/op	    1053 B/op	      22 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkClear-16    	43502602	        26.05 ns/op	      48 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExists-16    	86680324	        13.70 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExtension/Get/Set-16         	17800353	        67.61 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEmptyMessage/Wire/Marshal-16         	311983666	         3.981 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/queue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPriorityQueue-16    	 3407527	       364.8 ns/op	      72 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimerReport-16    	20620834	        58.21 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkScopeTaggedCachedSubscopes-16    	 2556112	       470.0 ns/op	     592 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=go-inf/prec=100-16         	   24710	     48319 ns/op	   59504 B/op	    1735 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1298114500 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=apmckinlay/prec=19-16 	 1000000	      1169 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=cockroachdb/apd/prec=100-16         	     398	   2984146 ns/op	  251190 B/op	    4731 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionSymInvalid-16    	16707582	        67.09 ns/op	     224 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionAsymInvalid-16    	   13490	     86626 ns/op	    3040 B/op	      45 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDgeev/Circulant5-16         	  109617	     10985 ns/op	     120 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDlantb/FrobeniusLowerNonUnitN=10000K=2-16         	   17439	     68685 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsertSecondDimension-16    	     104	  11493712 ns/op	28138550 B/op	  400025 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkApply-16    	  124534	      9493 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/topo
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSortStabilizedPath_100000-16    	      15	  72288291 ns/op	46510724 B/op	  500550 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_UnmarshalJSON-16    	 4383663	       273.6 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_MarshalJSON-16    	 6230052	       192.1 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNew-16    	20193603	        57.30 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshal_Reuse-16    	 5940552	       202.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGrowth_MultiSegment-16    	     153	   7808095 ns/op	 134.30 MB/s	 1648645 B/op	      21 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHuffman-16    	    1144	   1031126 ns/op	  677766 B/op	      38 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBWTSmallBlock-16    	      49	  23084161 ns/op	 3980493 B/op	      27 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkANS0-16    	    1030	   1143398 ns/op	  666624 B/op	      57 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCM-16    	      43	  26151045 ns/op	 2831177 B/op	    4647 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkZstdMemoryConsumption/no_drain-16         	    3962	    284981 ns/op	    8494 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+Benchmark_getMetricNameForTopic-16    	22783293	        51.91 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/traverse
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5851	    198798 ns/op	   63265 B/op	    5008 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/reflect/protoreflect
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValue/Interface-16         	84065013	        13.15 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/zap/zapcore
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkJSONLogMarshalerFunc-16    	 2976051	       407.4 ns/op	    1345 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/tools/cache
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEachListItemWithAlloc/PodList-16         	   26829	     44005 ns/op	  128001 B/op	     100 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/util/workqueue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2693 ns/op	     384 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/cespare/xxhash/v2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDigestBytes/100B-16         	75736074	        15.49 ns/op	6453.76 MB/s	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/encoding
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTextDecode-16    	      60	  19613453 ns/op	 6919876 B/op	  278833 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkInt-16    	 9480752	       125.7 ns/op	      48 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBool-16    	34950642	        34.25 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/augmentedtree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddItems-16    	   10000	    107082 ns/op	   64001 B/op	    1000 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/btree/palm
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkGet-16    	   10000	    403352 ns/op	  163888 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimer-16    	 7651366	       154.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHistogram-16    	98012565	        12.11 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/crypto/ecies
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGenSharedKeyP256-16    	   29812	     40098 ns/op	     720 B/op	      12 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: git.sr.ht/~nelsam/gxui/interval
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGeneral-16    	 7326343	       162.0 ns/op	      32 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1345864 ns/op	  836372 B/op	   10013 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gitlab.com/golang-commonmark/markdown
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRenderSpecNoHTML-16    	     350	   3418354 ns/op	 2893404 B/op	   19619 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/bitarray
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCompressedIntersects-16    	41802823	        27.70 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rtree/hilbert
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkUpdatePoints-16    	    5556	    200870 ns/op	  137468 B/op	    2650 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/trie/yfast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkIterator-16    	  751806	      1578 ns/op	      40 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/bits-and-blooms/bitset
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92164291	        12.94 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBuiltinGsubAmpersand-16    	  126570	      9381 ns/op	   12141 B/op	     147 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRepeatNew-16    	21606579	        56.23 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNativeFunc-16    	  268897	      4302 ns/op	    1192 B/op	      99 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRecursiveFunc-16    	  193468	      6064 ns/op	    3488 B/op	     109 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/benhoyt/goawk/interp
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSimpleBuiltins-16    	 2840524	       429.0 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewUndirectedLayers/graphSize=1000,numGraphs=10-16         	    1300	    920838 ns/op	  746654 B/op	     230 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=10,numGraphs=1-16         	 1747294	       684.1 ns/op	     728 B/op	       6 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/community
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNewDirectedLayers/graphSize=1000,numGraphs=1-16         	   14985	     80192 ns/op	   74665 B/op	      23 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValidateVersionRangeFail-16    	 3789852	       315.6 ns/op	     189 B/op	       7 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCoerceNewVersionSimple-16    	13473310	        88.00 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Masterminds/semver/v3
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCheckVersionRange-16    	41243742	        29.13 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedEqual-16    	   34736	     34461 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_group_set_(*required_opaque.Group)-16         	37958391	        31.28 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/basic_scalar_types_(*test.TestAllTypes)-16         	 4712737	       264.0 ns/op	    1280 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEqualWithDeeplyNestedIdenticalPtr-16    	344164549	         3.549 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/field_type_mismatch_(*test3.TestAllTypes)-16         	 5836729	       205.8 ns/op	    1160 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/just_at_recursion_limit_(*test3.TestAllTypes)-16         	 2941384	       403.2 ns/op	    2376 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/proto
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecode/required_field_in_oneof_message_set_(*test.TestRequiredForeign)-16         	20228578	        54.79 ns/op	     156 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDirectSend-16    	 5401444	       230.1 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-broadcast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParallelBrodcast-16    	 3118358	       386.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/PrimitiveOptionalStruct/Streaming_Decode-16         	 2396262	       499.4 ns/op	      48 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Encode-16  	  102549	     11550 ns/op	    1305 B/op	      18 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/thriftrw/gen
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRoundTrip/ContainersOfContainers/Decode-16  	   45637	     25805 ns/op	   14074 B/op	     201 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCommaf-16    	 8443358	       142.1 ns/op	     136 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseSI-16    	 4720814	       253.1 ns/op	     128 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBigCommas-16    	 5154603	       232.7 ns/op	     128 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/dustin/go-humanize
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkParseBytes-16    	20052964	        57.86 ns/op	       8 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPool100by100Uncleared-16    	99942074	        11.84 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddScaledVec10Inc1-16    	10861467	       107.8 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMarshalToVecDense10-16    	 4800206	       249.2 ns/op	     152 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyFactorize/n=10-16         	  570373	      2078 ns/op	      72 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTriMulDiag/BenchmarkTriMulDiag100-16         	   41836	     28645 ns/op	      96 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCholeskyInverseTo/n=100-16         	    6896	    171242 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/mat
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshalVecDense10-16    	 6810510	       174.7 ns/op	     176 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/tree/avl
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsert-16    	 2412471	       539.9 ns/op	    1052 B/op	      22 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkClear-16    	43235114	        26.25 ns/op	      48 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/set
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExists-16    	90596539	        13.61 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkExtension/Get/Set-16         	17702498	        67.04 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/benchmarks/micro
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEmptyMessage/Wire/Marshal-16         	313946146	         4.004 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/queue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPriorityQueue-16    	 3430234	       354.8 ns/op	      72 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimerReport-16    	20923479	        57.28 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/uber-go/tally/v4
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkScopeTaggedCachedSubscopes-16    	 2590240	       476.5 ns/op	     592 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=go-inf/prec=100-16         	   24584	     48551 ns/op	   59504 B/op	    1735 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMandelbrot_decimal_GDA_9-16    	       1	1297367458 ns/op	     112 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=apmckinlay/prec=19-16 	 1000000	      1168 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ericlagergren/decimal_benchmarks
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkPi/foo=cockroachdb/apd/prec=100-16         	     399	   2988353 ns/op	  251198 B/op	    4731 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionSymInvalid-16    	19764438	        63.43 ns/op	     224 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/whisper/whisperv6
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDecryptionAsymInvalid-16    	   13908	     86023 ns/op	    3034 B/op	      45 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDgeev/Circulant5-16         	  109335	     10936 ns/op	     120 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/lapack/gonum
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDlantb/FrobeniusLowerNonUnitN=10000K=2-16         	   17541	     68808 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkImmutableInsertSecondDimension-16    	     105	  11432653 ns/op	28138552 B/op	  400025 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkApply-16    	  126687	      9415 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/topo
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkSortStabilizedPath_100000-16    	      14	  77276762 ns/op	46510708 B/op	  500550 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_UnmarshalJSON-16    	 4406403	       273.2 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUUID_MarshalJSON-16    	 6246802	       191.7 ns/op	      96 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/google/uuid
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkNew-16    	20235285	        57.26 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkUnmarshal_Reuse-16    	 5986678	       200.1 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: zombiezen.com/go/capnproto2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGrowth_MultiSegment-16    	     153	   7762796 ns/op	 135.08 MB/s	 1648651 B/op	      21 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHuffman-16    	    1110	   1028392 ns/op	  678494 B/op	      38 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBWTSmallBlock-16    	      49	  23070795 ns/op	 3980499 B/op	      27 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkANS0-16    	    1041	   1137047 ns/op	  666659 B/op	      59 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/flanglet/kanzi-go/v2/benchmark
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCM-16    	      44	  25850893 ns/op	 2830908 B/op	    4647 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkZstdMemoryConsumption/no_drain-16         	    3901	    285533 ns/op	    8578 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/IBM/sarama
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+Benchmark_getMetricNameForTopic-16    	22723568	        51.65 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gonum.org/v1/gonum/graph/traverse
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkWalkAllDepthFirstGnp_100_half-16    	    5679	    205638 ns/op	   64114 B/op	    5114 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/reflect/protoreflect
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkValue/Interface-16         	82144226	        13.09 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: go.uber.org/zap/zapcore
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkJSONLogMarshalerFunc-16    	 2995440	       401.8 ns/op	    1345 B/op	       5 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/tools/cache
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkEachListItemWithAlloc/PodList-16         	   27652	     43416 ns/op	  128001 B/op	     100 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: k8s.io/client-go/util/workqueue
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDelayingQueue_AddAfter-16    	 1000000	      2700 ns/op	     386 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/cespare/xxhash/v2
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkDigestBytes/100B-16         	78154683	        15.53 ns/op	6437.82 MB/s	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/encoding
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTextDecode-16    	      60	  19761368 ns/op	 6919590 B/op	  278833 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkInt-16    	 9535402	       125.5 ns/op	      48 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: google.golang.org/protobuf/internal/encoding/json
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBool-16    	34983351	        34.27 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/augmentedtree
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkAddItems-16    	   10000	    106313 ns/op	   64001 B/op	    1000 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/btree/palm
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkGet-16    	   10000	    403900 ns/op	  163888 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkTimer-16    	 7776354	       154.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/rcrowley/go-metrics
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkHistogram-16    	98573986	        12.11 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/ethereum/go-ethereum/crypto/ecies
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGenSharedKeyP256-16    	   29824	     40095 ns/op	     720 B/op	      12 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: git.sr.ht/~nelsam/gxui/interval
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkGeneral-16    	 7300267	       161.7 ns/op	      32 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rangetree/skiplist
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkMultiDimensionInsertAtZeroDimension-16    	   10000	   1335444 ns/op	  836373 B/op	   10013 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: gitlab.com/golang-commonmark/markdown
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkRenderSpecNoHTML-16    	     349	   3419681 ns/op	 2895300 B/op	   19620 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/bitarray
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkCompressedIntersects-16    	42007902	        27.80 ns/op	      16 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/rtree/hilbert
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBulkUpdatePoints-16    	    5619	    198161 ns/op	  137474 B/op	    2650 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/Workiva/go-datastructures/trie/yfast
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkIterator-16    	  748934	      1580 ns/op	      40 B/op	       2 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/bits-and-blooms/bitset
+cpu: AMD Ryzen 7 5700X 8-Core Processor
+BenchmarkBitSetExtractDeposit/size=64/fn=DepositTo-16         	92929641	        12.94 ns/op	       0 B/op	       0 allocs/op
 PASS
