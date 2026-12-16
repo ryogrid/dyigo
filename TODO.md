@@ -367,7 +367,7 @@ invariant data of strings, which would be wrong (design/03).
 - [ ] Devirtualisation: the types that reach a call are all those with the method that are converted anywhere; a flow
       analysis by fields and variables would find fewer (`crates/inline/src/devirt.rs`)
 - [ ] Profiles: counts of functions and a summary for LLVM, so that it optimises cold code for size
-- [ ] Allocation functions are Go code now: LLVM does not know that their results alias nothing (`allocate` in `crates/emit/src/barrier.rs`)
+- [x] Allocation functions are Go code now: LLVM does not know that their results alias nothing (done in O2 item 2) (`allocate` in `crates/emit/src/barrier.rs`)
 - [ ] `crypto/sha256` and others with the instructions of the processor; hashes of strings with AES
 - [x] Versions of loops without checks of bounds (commit 5a4a3a6, `crates/inline/src/bounds.rs`)
 - [ ] R4: plain loads and stores that race (`Emit::load`, `Emit::store`)
@@ -462,8 +462,10 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
    4350 MB/s (gc 6700), CTR 6500 (gc 11150); `crypto/tls` prefers AES-GCM again. Open: interleaving as gc's assembly for the rest.
 3. [-] **Devirtualisation by the flow of types** through fields and variables (`crates/inline/src/devirt.rs`).
    Dropped after review (design/o4/03-devirt-by-flow.md): all interface calls of goopg are under 1 % of `pgbench -S`, and the hot ones are
-   trees that flow does not narrow. `MAX` of 4 candidates instead of 3 to be measured.
-4. [ ] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
+   trees that flow does not narrow. `MAX` of 4 candidates instead of 3, measured: the same instructions and cycles within the
+   spread, 0.7 MB more code; not taken.
+4. [x] **Results of allocation functions alias nothing** for LLVM (`allocate` in `crates/emit/src/barrier.rs`).
+   Already done by O2 item 2 (commit 6367a5c): the results are `noalias nonnull`; `allockind` crashes LLVM 18.
 5. [ ] **Compile time**: the inlining limits, and code generation from TIR in parallel.
 6. [ ] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
 7. [ ] **R4: plain loads and stores that race** (`Emit::load`, `Emit::store`).
