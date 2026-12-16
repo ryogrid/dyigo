@@ -503,6 +503,20 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
 7. [ ] Follow-up from the report: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
    `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
 
+## A1 Go assembly in packages outside the standard library
+
+Designed in [design/goasm/](design/goasm/README.md), reviewed; not started. gc's assembler (from the oracle toolchain) and a converter
+of its objects to ELF, ABI0 wrappers and entries, the stack checks against dyigo's `g`. Phases (design/goasm/05):
+
+0. [ ] Verify assumptions: gc's prologue against `rt_tls_g` (growth past 64 KiB, preemption), alignment of `DATA` tables.
+1. [ ] Converter `crates/goobj`: reader of go1.27.4 objects, ELF writer, names, relocations, sections, DWARF units for names.
+2. [ ] Build path: `.s` files in the loader, symbol ABIs, bodyless functions defined in assembly, the assembler in the driver, cache.
+3. [ ] Calls into assembly: ABI0 layout, wrappers, `rt_call_abi0`.
+4. [ ] Runtime entries and stack checks: `memmove`, `morestack_noctxt`, `morestack`, the TLS relocation.
+5. [ ] Calls from assembly: ABI0 entries, package variables used by assembly, `go_asm.h`.
+6. [ ] Real packages (cpuid, murmur3, geohash, xxh3, sha256-simd, md5-simd, siphash, reedsolomon, simdjson-go, gnark-crypto, wazero),
+   bent's and sweet's failed suites, the standard library's own assembly as a conformance test.
+
 ## M5 Scheduler port
 
 Many goroutines on few threads, switched in user space (see [design/04](design/04-runtime.md)).
