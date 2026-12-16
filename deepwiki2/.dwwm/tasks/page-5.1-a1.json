@@ -1,0 +1,11 @@
+{
+  "id": "page-5.1-a1",
+  "kind": "page",
+  "title": "write page: Loader and Package Discovery",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-5.1-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/5-Package-Loading/5.1-Loader-and-Package-Discovery.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

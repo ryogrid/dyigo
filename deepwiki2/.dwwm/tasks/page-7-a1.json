@@ -1,0 +1,11 @@
+{
+  "id": "page-7-a1",
+  "kind": "page",
+  "title": "write page: gc Compatibility Checks (gccheck)",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-7-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/7-gc-Compatibility-Checks-gccheck.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

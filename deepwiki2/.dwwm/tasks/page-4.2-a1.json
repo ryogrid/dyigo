@@ -1,0 +1,11 @@
+{
+  "id": "page-4.2-a1",
+  "kind": "page",
+  "title": "write page: Syntax Tree and Printer",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-4.2-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/4-Syntax-Scanner-AST-and-Parser/4.2-Syntax-Tree-and-Printer.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

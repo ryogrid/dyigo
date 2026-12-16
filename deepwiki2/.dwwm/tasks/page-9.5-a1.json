@@ -1,0 +1,11 @@
+{
+  "id": "page-9.5-a1",
+  "kind": "page",
+  "title": "write page: Statements and Range-over-Func",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-9.5-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/9-Lowering-to-TIR/9.5-Statements-and-Range-over-Func.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}

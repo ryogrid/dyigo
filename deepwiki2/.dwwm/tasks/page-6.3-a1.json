@@ -1,0 +1,11 @@
+{
+  "id": "page-6.3-a1",
+  "kind": "page",
+  "title": "write page: Type Representation and Predicates",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-6.3-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/6-Type-Checker-types2/6.3-Type-Representation-and-Predicates.md"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-16T12:28:46Z"
+}
