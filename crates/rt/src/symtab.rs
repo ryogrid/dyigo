@@ -14,7 +14,7 @@ use addr2line::gimli::{self, EndianSlice, LittleEndian, SectionId, UnitOffset};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, MutexGuard};
 
 type Reader = EndianSlice<'static, LittleEndian>;
@@ -79,6 +79,22 @@ struct Table {
     funcs: HashMap<usize, &'static Func>,
     strings: HashMap<String, Str>,
     returns: HashMap<(usize, bool), &'static Return>,
+    /// Has the executable been read since the last `release`?
+    read: bool,
+}
+
+/// The mapping of the executable (`sections`).
+static MAPPED: (AtomicUsize, AtomicUsize) = (AtomicUsize::new(0), AtomicUsize::new(0));
+
+impl Table {
+    /// Gives the pages of the executable that were read back: what has been found is kept, and they would count as
+    /// resident memory for ever (some megabytes, after the first sample of the memory profile). They stay in the page cache.
+    fn release(&mut self) {
+        if std::mem::take(&mut self.read) {
+            // SAFETY: the pages are of a private mapping of the file that is only read; they are read again when used.
+            unsafe { libc::madvise(MAPPED.0.load(Relaxed) as *mut libc::c_void, MAPPED.1.load(Relaxed), libc::MADV_DONTNEED) };
+        }
+    }
 }
 // SAFETY: the raw pointers are to leaked memory that is never written again.
 unsafe impl Send for Table {}
@@ -111,6 +127,8 @@ unsafe fn sections() -> Option<gimli::Dwarf<Reader>> {
     if map == libc::MAP_FAILED {
         return None;
     }
+    MAPPED.0.store(map as usize, Relaxed);
+    MAPPED.1.store(st.st_size as usize, Relaxed);
     let file: &[u8] = std::slice::from_raw_parts(map.cast(), st.st_size as usize);
     let header = &*file.as_ptr().cast::<libc::Elf64_Ehdr>();
     let table = file.as_ptr().add(header.e_shoff as usize).cast::<libc::Elf64_Shdr>();
@@ -180,6 +198,7 @@ impl Table {
     }
     fn find(&mut self, pc: usize) -> Option<Vec<Frame>> {
         let context = self.context.take()?;
+        self.read = true;
         let mut out = vec![];
         let unit = context.find_dwarf_and_unit(pc as u64).skip_all_loads();
         if let (Some(unit), Ok(mut frames)) = (unit, context.find_frames(pc as u64).skip_all_loads()) {
@@ -236,7 +255,7 @@ impl Table {
 fn table(guard: &mut MutexGuard<'static, Option<Table>>) -> &'static mut Table {
     let t = guard.get_or_insert_with(|| Table {
         context: unsafe { sections() }.and_then(|s| addr2line::Context::from_dwarf(s).ok()),
-        frames: HashMap::new(), funcs: HashMap::new(), strings: HashMap::new(), returns: HashMap::new(),
+        frames: HashMap::new(), funcs: HashMap::new(), strings: HashMap::new(), returns: HashMap::new(), read: true,
     });
     // SAFETY: callers keep the guard while they use it.
     unsafe { &mut *(t as *mut Table) }
@@ -253,7 +272,9 @@ fn returns(pc: usize, trap: bool) -> &'static Return {
         return r;
     }
     let mut guard = TABLE.lock().unwrap();
-    let r = table(&mut guard).returns(pc, trap);
+    let t = table(&mut guard);
+    let r = t.returns(pc, trap);
+    t.release();
     slot.store(r as *const Return as *mut Return, Release);
     r
 }
@@ -262,7 +283,9 @@ fn returns(pc: usize, trap: bool) -> &'static Return {
 #[no_mangle]
 pub extern "C" fn rt_pc_frames(pc: usize) -> Pair {
     let mut guard = TABLE.lock().unwrap();
-    let f = table(&mut guard).frames(pc);
+    let t = table(&mut guard);
+    let f = t.frames(pc);
+    t.release();
     Pair(f.as_ptr() as usize, f.len())
 }
 
@@ -270,7 +293,11 @@ pub extern "C" fn rt_pc_frames(pc: usize) -> Pair {
 #[no_mangle]
 pub extern "C" fn rt_outer_pc(pc: usize, depth: usize) -> usize {
     if pc < VIRTUAL {
-        return table(&mut TABLE.lock().unwrap()).returns(pc, false).pcs[depth];
+        let mut guard = TABLE.lock().unwrap();
+        let t = table(&mut guard);
+        let r = t.returns(pc, false).pcs[depth];
+        t.release();
+        return r;
     }
     pc + depth * STRIDE
 }
@@ -297,7 +324,7 @@ unsafe fn walk(g: *const G, mut pc: usize, mut trap: bool, mut fp: usize, mut f:
         if pc != 0 && !f(Physical { pc, trap, fp }) {
             return;
         }
-        if fp <= low || fp >= (*g).stack.hi - 16 || fp % 8 != 0 {
+        if fp <= low || fp >= crate::stack::top(g) - 16 || fp % 8 != 0 {
             return;
         }
         low = fp;
