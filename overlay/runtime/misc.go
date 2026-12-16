@@ -7,10 +7,21 @@ import (
 // buildVersion is set by cmd/link in the oracle.
 var buildVersion = "go1.27.4"
 
-// vgetrandom tells the library to use the system call.
+// vgetrandom reads random bytes through the vDSO, as gc's runtime does (crates/rt/src/getrandom.rs); without it in the kernel,
+// it tells the library to use the system call.
 //
 //go:linkname vgetrandom
-func vgetrandom(p []byte, flags uint32) (ret int, supported bool) { return -1, false }
+func vgetrandom(p []byte, flags uint32) (ret int, supported bool) {
+	r := rt_vgetrandom(unsafe.Pointer(unsafe.SliceData(p)), uintptr(len(p)), flags)
+	if r == -1<<63 {
+		return -1, false
+	}
+	return r, true
+}
+
+//go:linkname rt_vgetrandom rt_vgetrandom
+//go:noescape
+func rt_vgetrandom(p unsafe.Pointer, n uintptr, flags uint32) int
 
 //go:linkname fcntl
 func fcntl(fd, cmd, arg int32) (ret int32, errno int32) {

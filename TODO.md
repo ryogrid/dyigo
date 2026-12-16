@@ -505,7 +505,8 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    again without implicit checks (`compile_apart`); functions from which frame barriers were dropped keep explicit checks. Turning
    the pass off everywhere would cost 1.2 % of the instructions of `pgbench -S`. Cold build of goopg 93 s, peak memory 4.1 GB
    instead of 7.3. [x] Packages outside the standard library are built without the tags `purego` and `noasm`, so with their
-   assembly as with gc (klauspost/compress, snappy, xxhash, x/crypto pass their tests); `DYIGO_PUREGO=1` restores them. Open: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
+   assembly as with gc (klauspost/compress, snappy, xxhash, x/crypto pass their tests); `DYIGO_PUREGO=1` restores them. [x] `crypto/rand` reads through the vDSO's getrandom
+   (crates/rt/src/getrandom.rs, a state per thread): 164 ns per 16-byte read, as gc (167 ns). Open: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
    `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
 
 ## A1 Go assembly in packages outside the standard library
