@@ -1,4 +1,4 @@
-# dyigo
+# dyigo (DYI — Dive, Yield, Innovate)
 
 A compiler for Go **1.27.4** written in Rust, generating code through LLVM, with
 a Rust port of the Go runtime. It is derived from the official Go distribution,
