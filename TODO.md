@@ -481,9 +481,12 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
 Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOAMD64=v3` against dyigo, a report in English under
 [analysis/perf/](analysis/perf/) with commits and the environment (no personal or sensitive details). Work on O4 is paused for it.
 
-1. [ ] Fetch golang/benchmarks outside the tree, record its commit; read how sweet and bent build and run benchmarks.
-2. [ ] bent: fetch the modules of its benchmarks with gc; build the test binaries with gc (`GOAMD64=v3`) and with dyigo; list what
-   dyigo cannot build and why.
+1. [x] Fetch golang/benchmarks outside the tree (`target/gobench`, commit a599e56), read how sweet and bent build and run.
+2. [x] bent: fetch the modules of its benchmarks with gc; build the test binaries with gc (`GOAMD64=v3`) and with dyigo; list what
+   dyigo cannot build and why. 47 suites of `benchmarks-100.toml`: gc builds 47, dyigo 39 after two fixes (requirements of
+   dependencies' go.mod files for their tests, minimal version selection with pruning; import paths ending in "/"); the other
+   8 need assembly of their packages (wazero, snappy, siphash, gnark-crypto, klauspost/compress). Script:
+   analysis/perf/scripts/bent.py.
 3. [ ] bent: run both alternately on a quiet machine, several rounds; compare with benchstat.
 4. [ ] sweet: fetch its assets; build its programs with both compilers (sweet builds with a toolchain; dyigo needs its own way in).
 5. [ ] sweet: run both, several rounds; compare.

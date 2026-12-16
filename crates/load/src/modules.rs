@@ -1,9 +1,11 @@
 //! Where the packages of other modules are: go.mod, the vendor directory and the module
 //! cache. Oracle: cmd/go/internal/{modload,modfetch}.
 //!
-//! Since go 1.17 the go.mod file of the main module lists all modules that provide
-//! packages, with the versions selected, so the files of other modules need not be read to
-//! select versions. Nothing is downloaded.
+//! Since go 1.17 the go.mod file of the main module lists the modules that provide its own
+//! packages. The tests of packages of other modules may need more: their requirements, and
+//! all requirements of modules older than go 1.17 (graph pruning), with the highest version
+//! of each path (minimal version selection). Nothing is downloaded: the go.mod files are those
+//! of the module cache's download directory.
 
 use super::Module;
 use std::path::{Path, PathBuf};
@@ -89,10 +91,50 @@ pub fn dependencies(m: &GoMod, dir: &Path) -> Vec<Module> {
     let vendor = dir.join("vendor");
     let mut out: Vec<Module> = match std::fs::read_to_string(vendor.join("modules.txt")) {
         Ok(text) => vendored(&text, &vendor),
-        Err(_) => m.require.iter().map(|(path, version)| required(m, dir, path, version)).collect(),
+        Err(_) => graph(m).iter().map(|(path, version)| required(m, dir, path, version)).filter(|d| d.dir.is_dir() || m.require.iter().any(|r| r.0 == d.path)).collect(),
     };
     out.sort_by_key(|m| std::cmp::Reverse(m.path.len()));
     out
+}
+
+/// The versions selected for the requirements of the main module and of the modules it requires. Oracle: modload/buildlist.go,
+/// mvs.go. Modules at go 1.17 or later contribute their own requirements only (pruning), older ones all of theirs.
+fn graph(m: &GoMod) -> Vec<(String, String)> {
+    let replaced = |p: &str| m.replace.iter().any(|r| r[0] == p);
+    let mut selected: std::collections::BTreeMap<String, String> = Default::default();
+    let mut work: Vec<(String, String, bool)> = m.require.iter().map(|(p, v)| (p.clone(), v.clone(), true)).collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((path, version, expand)) = work.pop() {
+        if !seen.insert((path.clone(), version.clone(), expand)) {
+            continue;
+        }
+        let newer = selected.get(&path).is_none_or(|v| semver_less(v, &version));
+        if newer {
+            selected.insert(path.clone(), version.clone());
+        }
+        // Replaced modules are found by their replacement; their requirements are not read here.
+        if !expand || replaced(&path) {
+            continue;
+        }
+        let file = cache().join("cache/download").join(escape(&path)).join("@v").join(format!("{}.mod", escape(&version)));
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let dep = GoMod::parse(&text);
+        let pruned = dep.go.as_deref().is_some_and(|g| semver_less("v1.16.99", &format!("v{g}")));
+        for (p, v) in dep.require {
+            work.push((p, v, !pruned));
+        }
+    }
+    selected.into_iter().collect()
+}
+
+/// Is semantic version `a` older than `b`? Pre-releases before releases; "+incompatible" ignored.
+fn semver_less(a: &str, b: &str) -> bool {
+    fn key(v: &str) -> (Vec<u64>, bool, String) {
+        let v = v.trim_start_matches('v').split('+').next().unwrap_or("");
+        let (core, pre) = v.split_once('-').map_or((v, ""), |(c, p)| (c, p));
+        (core.split('.').map(|n| n.parse().unwrap_or(0)).collect(), pre.is_empty(), pre.to_string())
+    }
+    key(a) < key(b)
 }
 
 fn required(m: &GoMod, dir: &Path, path: &str, version: &str) -> Module {
@@ -139,6 +181,15 @@ mod tests {
         assert_eq!(escape("github.com/Azure/x"), "github.com/!azure/x");
         let d = dependencies(&m, Path::new("/m"));
         assert_eq!((d[0].path.as_str(), d[2].dir.as_path()), ("b.c/D", Path::new("/m/../x")));
+    }
+
+    #[test]
+    fn versions() {
+        assert!(semver_less("v1.2.0", "v1.10.0"));
+        assert!(semver_less("v1.0.0-rc1", "v1.0.0"));
+        assert!(semver_less("v0.0.0-20210101000000-abc", "v0.1.0"));
+        assert!(!semver_less("v2.0.0+incompatible", "v2.0.0"));
+        assert!(semver_less("v1.16.99", "v1.17") && !semver_less("v1.16.99", "v1.16"));
     }
 
     #[test]

@@ -12,7 +12,8 @@ impl Loader {
         for arg in args {
             let local = arg.starts_with(['.', '/']);
             // What precedes the wildcard is a directory or the beginning of a name.
-            let pattern = if local { self.path_of(arg, cwd, &std)? } else { arg.clone() };
+            // `go` cleans import paths given on the command line: "a/b/" is "a/b".
+            let pattern = if local { self.path_of(arg, cwd, &std)? } else { arg.trim_end_matches('/').to_string() };
             let mut found = vec![];
             if arg == "std" || pattern.contains("...") {
                 let matches = |name: &str| name != "builtin" && if arg == "std" { !is_cmd(name) } else { match_pattern(&pattern, name) };
