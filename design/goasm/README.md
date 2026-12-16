@@ -1,6 +1,6 @@
 # Go assembly in packages outside the standard library
 
-Status: design, reviewed (see "Review" at the end). Not started.
+Status: built (phases 0 to 5; phase 6 in progress, see TODO.md A1). Design reviewed (see "Review" at the end).
 
 dyigo compiles Go source only. Packages whose `.s` files implement Go functions (`func f(x int) int` without a body in Go, `TEXT
 ·f(SB)` in assembly) cannot be built unless a build tag selects a portable alternative (dyigo sets `purego` and `noasm`). The standard

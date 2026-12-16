@@ -516,9 +516,11 @@ of its objects to ELF, ABI0 wrappers and entries, the stack checks against dyigo
 3. [x] Calls into assembly: ABI0 layout (a struct with a `[0]uint64` before the results), wrappers in TIR, a thunk per function.
 4. [x] Runtime entries and stack checks: `memmove`, `morestack_noctxt`, `morestack`, the TLS relocation. Faults in assembly
    panic as with gc; tracebacks name the Go declaration (no DWARF for assembly; not needed so far).
-5. [ ] Calls from assembly: ABI0 entries, package variables used by assembly (done, tests/goasm/callback), `go_asm.h` (open).
-6. [ ] Real packages (cpuid, murmur3, geohash, xxh3, sha256-simd, md5-simd, siphash, reedsolomon, simdjson-go, gnark-crypto, wazero),
-   bent's and sweet's failed suites, the standard library's own assembly as a conformance test.
+5. [x] Calls from assembly: ABI0 entries, package variables used by assembly (tests/goasm/callback), `go_asm.h` (tests/goasm/header).
+6. [ ] Real packages: the tests of klauspost/cpuid/v2, twmb/murmur3, mmcloughlin/geohash, zeebo/xxh3, minio/sha256-simd,
+   minio/md5-simd, dchest/siphash, klauspost/reedsolomon, minio/simdjson-go, gnark-crypto bls12-381 fp and fptower, wazero (root,
+   wazevo, spectest v1) pass under dyigo. Open: bent's and sweet's failed suites; the standard library's own assembly as a
+   conformance test.
 
 ## M5 Scheduler port
 

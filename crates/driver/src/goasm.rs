@@ -13,12 +13,14 @@ pub struct AsmPackage {
 
 static PACKAGES: Mutex<Vec<AsmPackage>> = Mutex::new(vec![]);
 
-/// Notes the packages of the program that have assembly. Those of the standard library have replacements in the overlay and the
-/// runtime; in packages with `import "C"` the loader has given `.s` files to the C compiler already.
+/// Notes the packages of the program that have assembly. Those of the standard library and those the overlay adapts have
+/// replacements there and in the runtime; in packages with `import "C"` the loader has given `.s` files to the C compiler already.
 pub fn collect(packages: &[dyigo_load::Package]) {
     let mut list = PACKAGES.lock().unwrap();
     list.clear();
-    for p in packages.iter().filter(|p| !p.in_std && !p.asm_files.is_empty()) {
+    // Packages that the overlay adapts (golang.org/x/sys/unix, x/sys/cpu) have their assembly replaced there.
+    let adapted = |p: &dyigo_load::Package| overlay().join(&p.path).is_dir();
+    for p in packages.iter().filter(|p| !p.in_std && !p.asm_files.is_empty() && !adapted(p)) {
         // cmd/go assembles package main with -p main.
         let path = if p.name == "main" { "main".to_string() } else { p.path.clone() };
         list.push(AsmPackage { path, files: p.asm_files.clone() });
@@ -57,10 +59,13 @@ fn args(o: &Options, pkg: &str, include: &Path) -> Result<Vec<String>, String> {
 
 /// Variables of Go that assembly refers to, by gc's name.
 static VARIABLES: Mutex<Vec<String>> = Mutex::new(vec![]);
+/// `go_asm.h` by package, from the lowering.
+static HEADERS: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
 
 /// Notes the globals that assembly uses (found by the lowering), for the names in the converted objects.
 pub fn variables(p: &dyigo_tir::Program) {
     *VARIABLES.lock().unwrap() = p.asm_globals.iter().map(|g| p.globals[*g as usize].symbol.clone()).collect();
+    *HEADERS.lock().unwrap() = p.asm_headers.clone();
 }
 
 /// The functions that the program's assembly defines and the symbols it refers to, as dyigo's symbols ("path.f"). Runs
@@ -91,6 +96,7 @@ pub fn definitions(o: &Options) -> Result<dyigo_lower::Assembly, String> {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+    found.packages = list.iter().map(|p| p.path.clone()).collect();
     found.refs.sort();
     found.refs.dedup();
     Ok(found)
@@ -148,7 +154,13 @@ pub fn assemble(o: &Options, dir: &Path) -> Result<Vec<PathBuf>, String> {
     let include = dir.join("goasm");
     std::fs::create_dir_all(&include).map_err(|e| e.to_string())?;
     std::fs::write(include.join("go_asm.h"), "").map_err(|e| e.to_string())?;
+    let headers = HEADERS.lock().unwrap();
     for (i, p) in list.iter().enumerate() {
+        // Each package its own go_asm.h.
+        let include = include.join(i.to_string());
+        std::fs::create_dir_all(&include).map_err(|e| e.to_string())?;
+        let header = headers.iter().find(|h| h.0 == p.path).map_or("", |h| h.1.as_str());
+        std::fs::write(include.join("go_asm.h"), header).map_err(|e| e.to_string())?;
         for (j, f) in p.files.iter().enumerate() {
             let goobj = include.join(format!("{i}.{j}.go.o"));
             let out = Command::new(&asm).args(args(o, &p.path, &include)?).arg("-o").arg(&goobj).arg(f).output();

@@ -37,6 +37,8 @@ pub struct Program {
     pub start: FuncId,
     /// Globals that assembly uses: assembly may write them (design/goasm/04).
     pub asm_globals: Vec<GlobalId>,
+    /// The contents of `go_asm.h` for each package with assembly, by the path given to the assembler (design/goasm/04).
+    pub asm_headers: Vec<(String, String)>,
     /// Method sets of the types whose values can be in interfaces, in the order
     /// of `types::method_order`.
     pub methods: dyigo_syntax::hash::HashMap<Ty, Vec<IfaceMethod>>,
