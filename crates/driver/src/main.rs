@@ -175,6 +175,17 @@ fn run() {
     if cmd == "test" {
         return test::main(args);
     }
+    // Internal: compiles one module (see `compile_apart`).
+    if cmd == "llvm-compile" {
+        let a: Vec<String> = std::env::args().skip(2).collect();
+        let ir = std::fs::read_to_string(&a[1]).unwrap_or_else(|e| fail(e));
+        let t = dyigo_llvm::Target::from_args(&a[3..]);
+        if let Err(e) = dyigo_llvm::compile(&a[0], ir, &t, Some(Path::new(&a[2])), false) {
+            eprintln!("{e}");
+            quit(1);
+        }
+        quit(0);
+    }
     let mut o = Options::default();
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(format!("{a} needs an argument")));
@@ -567,10 +578,7 @@ fn prune_cache(dir: &Path) {
 
 /// Compiles a module to an object file, or finds it in the cache.
 fn object(o: &Options, m: dyigo_emit::Module, cache: Option<&Path>, dir: &Path) -> Result<PathBuf, String> {
-    let compile = |ir: String, out: &Path| {
-        dyigo_llvm::compile(&m.name, ir, &o.target(), Some(out), false)
-            .map_err(|e| format!("internal compiler error: module {}: {e}", m.name))
-    };
+    let compile = |ir: String, out: &Path| compile_apart(&m.name, ir, &o.target(), out);
     let Some(cache) = cache else {
         let out = dir.join(format!("{}.o", m.name.replace('/', "_")));
         compile(m.ir, &out)?;
@@ -598,6 +606,30 @@ fn object(o: &Options, m: dyigo_emit::Module, cache: Option<&Path>, dir: &Path) 
         let _ = f.set_modified(std::time::SystemTime::now()); // for prune_cache
     }
     Ok(out)
+}
+
+/// Compiles a module in a process of its own (`dyigo llvm-compile`): LLVM 18's pass of implicit checks of nil crashes on some
+/// functions (in modules of go-sql-driver/mysql and gohugoio/hugo), and then the module is compiled again without it.
+fn compile_apart(name: &str, ir: String, t: &dyigo_llvm::Target, out: &Path) -> Result<(), String> {
+    let input = out.with_extension("ll");
+    std::fs::write(&input, ir).map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let run = |t: &dyigo_llvm::Target| Command::new(&exe).arg("llvm-compile").arg(name).arg(&input).arg(out).args(t.to_args()).output();
+    let mut r = run(t).map_err(|e| e.to_string())?;
+    if r.status.code().is_none() {
+        let mut t = t.clone();
+        t.args.push("-enable-implicit-null-checks=false".into());
+        if std::env::var_os("DYIGO_TIMES").is_some() {
+            eprintln!("  module {name}: LLVM crashed; compiled again without implicit checks of nil");
+        }
+        r = run(&t).map_err(|e| e.to_string())?;
+    }
+    let _ = std::fs::remove_file(&input);
+    if r.status.success() {
+        Ok(())
+    } else {
+        Err(format!("internal compiler error: module {name}: {}{}", String::from_utf8_lossy(&r.stderr), r.status))
+    }
 }
 
 /// Keeps the sum of the sizes of modules that are compiled at the same time below a limit. LLVM
@@ -703,6 +735,10 @@ fn link(o: &Options, modules: &dyigo_emit::Modules, builds: &[cgo::Build], out: 
         // To find the module when LLVM crashes.
         if std::env::var_os("DYIGO_TRACE_MODULES").is_some() {
             eprintln!("  compiling module {name}");
+        }
+        // To reproduce a crash of LLVM: the text of the module, before optimisation.
+        if let Some(dir) = std::env::var_os("DYIGO_DUMP_MODULES") {
+            let _ = std::fs::write(Path::new(&dir).join(format!("{}.ll", name.replace('/', "_"))), &m.ir);
         }
         let r = object(o, m, cache.as_deref(), dir);
         // The modules that take long, and when they end: the last ones decide the time of the build.

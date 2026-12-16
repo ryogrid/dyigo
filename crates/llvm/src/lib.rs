@@ -80,6 +80,18 @@ pub struct Target {
 }
 
 impl Target {
+    /// As arguments of the command that compiles a module in its own process (`from_args`).
+    pub fn to_args(&self) -> Vec<String> {
+        let opt = if self.opt == OptLevel::None { "0" } else { "2" };
+        let mut v = vec![opt.to_string(), self.cpu.clone(), self.features.clone(), self.passes.clone().unwrap_or_else(|| "-".into())];
+        v.extend(self.args.iter().cloned());
+        v
+    }
+    pub fn from_args(a: &[String]) -> Target {
+        let opt = if a[0] == "0" { OptLevel::None } else { OptLevel::Default };
+        let passes = (a[3] != "-").then(|| a[3].clone());
+        Target { opt, cpu: a[1].clone(), features: a[2].clone(), passes, args: a[4..].to_vec() }
+    }
     /// For all processors of a level of x86-64, or `ZEN3`.
     pub fn level(opt: OptLevel, n: u8) -> Target {
         let (cpu, features) = match n {
@@ -109,7 +121,9 @@ fn init(args: &[String]) {
         LLVMInitializeX86AsmPrinter();
         LLVMInitializeX86AsmParser();
         // place-safepoints is for loops only: functions begin with a check of the stack.
-        let args: Vec<_> = ["dyigo", "-spp-no-entry", "-enable-implicit-null-checks"].into_iter().chain(args.iter().map(|a| &**a)).map(|a| CString::new(a).unwrap()).collect();
+        // Explicit checks of nil only for modules on which LLVM 18's pass of implicit checks has crashed (`Target::implicit`).
+        let implicit = if args.iter().any(|a| a == "-enable-implicit-null-checks=false") { "-enable-implicit-null-checks=false" } else { "-enable-implicit-null-checks" };
+        let args: Vec<_> = ["dyigo", "-spp-no-entry", implicit].into_iter().chain(args.iter().map(|a| &**a)).map(|a| CString::new(a).unwrap()).collect();
         let options: Vec<_> = args.iter().map(|a| a.as_ptr()).collect();
         LLVMParseCommandLineOptions(options.len() as c_int, options.as_ptr(), std::ptr::null());
     });
@@ -207,11 +221,26 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
             return Err(s);
         }
         late::remove_marks(module.get());
-        if opt != OptLevel::None {
-            keep::drop_frame_barriers(module.get());
-            late::change(ctx.get(), module.get());
+        // For finding faults: DYIGO_NO_LATE (all, or some of frame, change, keep) leaves out dyigo's own passes after LLVM's.
+        let skip = std::env::var("DYIGO_NO_LATE").unwrap_or_default();
+        if opt != OptLevel::None && skip != "all" {
+            if !skip.contains("frame") {
+                keep::drop_frame_barriers(module.get());
+            }
+            if !skip.contains("change") {
+                late::change(ctx.get(), module.get());
+            }
             // Last, since it is about what is computed in loops in the end.
-            keep::run(module.get(), ctx.get());
+            if !skip.contains("keep") {
+                keep::run(module.get(), ctx.get());
+            }
+        }
+        // For finding faults: DYIGO_VERIFY checks the module after dyigo's own passes.
+        if std::env::var_os("DYIGO_VERIFY").is_some() {
+            let mut m = null_mut();
+            if LLVMVerifyModule(module.get(), 2, &mut m) != 0 {
+                return Err(format!("module {name} is broken after dyigo's passes: {}", take_message(m)));
+            }
         }
         let printed = print.then(|| take_message(LLVMPrintModuleToString(module.get())));
         if let Some(out) = out {

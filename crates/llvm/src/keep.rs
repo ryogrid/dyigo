@@ -19,6 +19,10 @@ use std::ffi::{c_char, c_int, c_uint};
 use std::rc::Rc;
 
 extern "C" {
+    fn LLVMGetModuleContext(m: Ref) -> Ref;
+    fn LLVMGetMDKindIDInContext(c: Ref, name: *const c_char, n: c_uint) -> c_uint;
+    fn LLVMGetMetadata(i: Ref, kind: c_uint) -> Ref;
+    fn LLVMSetMetadata(i: Ref, kind: c_uint, md: Ref);
     fn LLVMGetFirstFunction(m: Ref) -> Ref;
     fn LLVMGetNextFunction(f: Ref) -> Ref;
     fn LLVMGetFirstBasicBlock(f: Ref) -> Ref;
@@ -66,8 +70,11 @@ const VECTOR: c_int = 13;
 /// has followed the pointers to them. They need none, and functions that must not have barriers write to
 /// variables in this way (`recordspan` in mheap.go). Oracle: needwb in ssa/writebarrier.go.
 pub unsafe fn drop_frame_barriers(m: Ref) {
+    let ctx = LLVMGetModuleContext(m);
+    let implicit = LLVMGetMDKindIDInContext(ctx, c"make.implicit".as_ptr(), 13);
     let mut f = LLVMGetFirstFunction(m);
     while !f.is_null() {
+        let mut dropped = false;
         let mut b = LLVMGetFirstBasicBlock(f);
         while !b.is_null() {
             let mut i = LLVMGetFirstInstruction(b);
@@ -80,11 +87,24 @@ pub unsafe fn drop_frame_barriers(m: Ref) {
                     }
                     if !LLVMIsAInstruction(p).is_null() && LLVMGetInstructionOpcode(p) == ALLOCA {
                         LLVMInstructionEraseFromParent(i);
+                        dropped = true;
                     }
                 }
                 i = next;
             }
             b = LLVMGetNextBasicBlock(b);
+        }
+        // LLVM 18's pass of implicit null checks crashes in alias analysis on some functions after this (modules of
+        // go-sql-driver/mysql and gohugoio/hugo): their checks of nil stay explicit.
+        if dropped {
+            let mut b = LLVMGetFirstBasicBlock(f);
+            while !b.is_null() {
+                let t = LLVMGetBasicBlockTerminator(b);
+                if !t.is_null() && !LLVMGetMetadata(t, implicit).is_null() {
+                    LLVMSetMetadata(t, implicit, std::ptr::null_mut());
+                }
+                b = LLVMGetNextBasicBlock(b);
+            }
         }
         f = LLVMGetNextFunction(f);
     }

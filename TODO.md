@@ -500,8 +500,11 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    `memmove` at 30 %), peak RSS 1.39. bent re-run with one run per pattern (the first run grouped patterns and lost sub-benchmarks):
    85 benchmarks, time 0.80, 67 faster, 7 slower.
 6. [x] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
-7. [ ] Follow-up from the report: LLVM 18 crashes in code generation (`BasicAAResult::aliasCheck` from a machine function pass) on
-   modules of github.com/go-sql-driver/mysql and gohugoio/hugo/tpl/tplimpl (since before A1; `DYIGO_TRACE_MODULES` names the module); `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
+7. [ ] Follow-up from the report: [x] LLVM 18 crashed in its pass of implicit checks of nil (alias analysis of a memory operand
+   without value) on modules of go-sql-driver/mysql and hugo: each module is now compiled in a process of its own and, after a crash,
+   again without implicit checks (`compile_apart`); functions from which frame barriers were dropped keep explicit checks. Turning
+   the pass off everywhere would cost 1.2 % of the instructions of `pgbench -S`. Cold build of goopg 93 s, peak memory 4.1 GB
+   instead of 7.3. Open: `crypto/rand` through the vDSO's `getrandom` (uuid.New 5.8x); P-256 and zstd without assembly;
    `reflect.Value.Call`; biogo-igor's `memmove`; peak memory (+39 %); Go assembly in third-party packages (design/goasm).
 
 ## A1 Go assembly in packages outside the standard library
