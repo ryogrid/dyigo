@@ -470,10 +470,24 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
    Step 1 done (design/o4/05-compile-time.md): the limit of text that LLVM compiles at once follows the available memory; goopg
    without a cache 138 to 100 s, peak memory 4.4 to 7.3 GB.
 6. [ ] **`fmt` allocates a third more than gc** in `BenchmarkScanRecursiveInt`.
-7. [ ] **R4: plain loads and stores that race** (`Emit::load`, `Emit::store`).
+7. [ ] **R4: plain loads and stores that race** (interrupted: built and measured on branch `wip/r4-busywait`, goopg the same
+   instructions; to resume, run `target/ck2.sh` there and merge) (`Emit::load`, `Emit::store`).
 8. [ ] **Compatibility**: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
    inlined calls in heap profiles; profiles of contention of the runtime's locks; CPU profiles and the execution tracer; the rest of cgo
    (`SetCgoTraceback`, `c-archive`, `c-shared`); DWARF.
+
+## B1 Comparison with gc on golang/benchmarks
+
+Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOAMD64=v3` against dyigo, a report in English under
+[analysis/perf/](analysis/perf/) with commits and the environment (no personal or sensitive details). Work on O4 is paused for it.
+
+1. [ ] Fetch golang/benchmarks outside the tree, record its commit; read how sweet and bent build and run benchmarks.
+2. [ ] bent: fetch the modules of its benchmarks with gc; build the test binaries with gc (`GOAMD64=v3`) and with dyigo; list what
+   dyigo cannot build and why.
+3. [ ] bent: run both alternately on a quiet machine, several rounds; compare with benchstat.
+4. [ ] sweet: fetch its assets; build its programs with both compilers (sweet builds with a toolchain; dyigo needs its own way in).
+5. [ ] sweet: run both, several rounds; compare.
+6. [ ] Report in analysis/perf/: method, environment, commits, results, failures, observations; review by an agent; commit.
 
 ## M5 Scheduler port
 
