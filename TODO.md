@@ -566,11 +566,14 @@ of internal linkage, about a fifth of all; other modules see the rest as declara
    few static calls). goopg: 291 parameters, the same speed.
 6. [x] **Dead arguments** (7 and 11) (design/o5/06, reviewed): signatures stay; callers pass zero for the 1 105 parameters that are
    never read, so that LLVM drops what computes them. Text 18 KB smaller.
-7. [ ] **Pointer arguments as scalars** (11, by-pointer argument scalarization): non-escaping pointers to small structs that the
-   callee only reads.
-8. [ ] **Results written into their destination** (2, copy elision): `g = mk()` without a temporary and a copy.
+7. [-] **Pointer arguments as scalars** (11) (design/o5/07, reviewed): 491 calls pass `&local` on goopg, each saving a few loads. Not
+   built; replaced by item 11.
+8. [-] **Results written into their destination** (2) (design/o5/08, reviewed): aliasing, barriers and panics make the general case
+   unsafe; `return f()` with large results is 47 sites. Not built; another item after 9 and 10.
 9. [ ] **Buffers reused in loops** (9, in-loop allocation hoisting): `make` of a loop-invariant size that does not escape the iteration.
 10. [ ] **One lookup for "insert if absent"** in maps (6, redundancy elimination): `if _, ok := m[k]; !ok { m[k] = v }` and the like.
+11. [ ] **Function specialization** (11) in place of 7: clones of a function for calls with a literal argument that the callee branches
+    on (3 529 static calls of 548 functions on goopg), so that the branch folds.
 
 ## S1 Goroutine stacks
 
