@@ -101,6 +101,8 @@ pub unsafe fn init() {
     for s in 1..65 {
         set_default(s);
     }
+    // For good, so that a signal still pending after a profile has stopped does nothing (crates/rt/src/cpuprof.rs).
+    handle(libc::SIGPROF, crate::cpuprof::prof, libc::SA_RESTART);
 }
 
 const ALT_STACK: usize = 1 << 20;

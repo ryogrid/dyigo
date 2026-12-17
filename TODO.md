@@ -488,7 +488,11 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
 8. [ ] **Compatibility** (design/o4/08-compatibility.md, reviewed; A to E in order, F to H assessed). [x] A: recover through
    method values, interface method expressions and promoted interface methods (`Stmt::Forward`; tests/diff/recover_forward.go).
    [x] B: `print` writes to `g.writebuf`, and values of the runtime's type `quoted` print quoted (TestHexdumper, TestPrintQuoted).
-   [x] C: nothing to do. Also: only the first thread reports a fatal error (a deadlock was reported twice once). Open: D, E.
+   [x] C: nothing to do. Also: only the first thread reports a fatal error (a deadlock was reported twice once).
+   [x] D: CPU profiles (crates/rt/src/cpuprof.rs, overlay/runtime/cpuprof_dyigo.go): timers per thread and of the process, SIGPROF
+   walks frame pointers into a ring in a Go global, the reader moves samples into the official profBuf; runtime/pprof's CPU tests
+   (with MultithreadMagnitude, Label, Inlining), the cgo tests with profiles, net/http/pprof. Not: TestLabelSystemstack (expects gc's
+   runtime.systemstack frame; skipped in ck2, it takes 7 minutes), TestCgoPprofPIE (no -buildmode=pie). Open: E.
    Originally: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
    inlined calls in heap profiles; profiles of contention of the runtime's locks; CPU profiles and the execution tracer; the rest of cgo
    (`SetCgoTraceback`, `c-archive`, `c-shared`); DWARF.

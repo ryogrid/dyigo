@@ -18,6 +18,7 @@ pub mod cgo;
 pub mod chacha8;
 pub mod crc32;
 pub mod gc;
+pub mod cpuprof;
 pub mod getrandom;
 pub mod memmove;
 pub mod goasm;

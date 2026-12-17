@@ -1,0 +1,223 @@
+// CPU profiles (design/o4/08-compatibility.md, D). Oracle: cpuprof.go. The signal handler and the timers are in
+// crates/rt/src/cpuprof.rs: samples go into cpuprofRing, and only this file writes to the profBuf, under cpuprof.lock.
+
+package runtime
+
+import (
+	"internal/abi"
+	"internal/runtime/sys"
+	"unsafe"
+)
+
+const (
+	maxCPUProfStack  = 64
+	profBufWordCount = 1 << 17
+	profBufTagCount  = 1 << 14
+)
+
+type cpuProfile struct {
+	lock mutex
+	on   bool     // profiling is on
+	log  *profBuf // profile events written here
+
+	extra      [1000]uintptr
+	numExtra   int
+	lostExtra  uint64 // count of frames lost because extra is full
+	lostAtomic uint64 // count of samples lost because the ring was full
+}
+
+var cpuprof cpuProfile
+
+// cpuSample is struct Sample of crates/rt/src/cpuprof.rs. The ring is a global, so that the collector sees the labels.
+type cpuSample struct {
+	seq          uint64
+	time         int64
+	n, ncgo, trap uint32
+	_            uint32
+	tag          unsafe.Pointer
+	pcs          [maxCPUProfStack]uintptr
+}
+
+var cpuprofRing [1024]cpuSample
+var cpuprofReady bool
+
+//go:linkname rt_cpuprof_init rt_cpuprof_init
+func rt_cpuprof_init(ring *cpuSample, n uintptr, system, external uintptr)
+
+//go:linkname rt_set_cpu_profile_rate rt_set_cpu_profile_rate
+func rt_set_cpu_profile_rate(hz int32)
+
+//go:linkname rt_cpuprof_take rt_cpuprof_take
+func rt_cpuprof_take(out *uintptr, max uintptr, tag *unsafe.Pointer, time *int64) int
+
+//go:linkname rt_cpuprof_lost rt_cpuprof_lost
+func rt_cpuprof_lost() uint64
+
+//go:linkname rt_cpuprof_wait rt_cpuprof_wait
+func rt_cpuprof_wait()
+
+// Pseudo-functions that stand for code without Go frames in profiles, as in proc.go.
+func _System()                    { _System() }
+func _ExternalCode()              { _ExternalCode() }
+func _LostExternalCode()          { _LostExternalCode() }
+func _GC()                        { _GC() }
+func _LostSIGPROFDuringAtomic64() { _LostSIGPROFDuringAtomic64() }
+
+// SetCPUProfileRate sets the CPU profiling rate to hz samples per second.
+// If hz <= 0, SetCPUProfileRate turns off profiling.
+// If the profiler is on, the rate cannot be changed without first turning it off.
+//
+// Most clients should use the [runtime/pprof] package or
+// the [testing] package's -test.cpuprofile flag instead of calling
+// SetCPUProfileRate directly.
+func SetCPUProfileRate(hz int) {
+	// Clamp hz to something reasonable.
+	if hz < 0 {
+		hz = 0
+	}
+	if hz > 1000000 {
+		hz = 1000000
+	}
+
+	lock(&cpuprof.lock)
+	if !cpuprofReady {
+		cpuprofReady = true
+		rt_cpuprof_init(&cpuprofRing[0], uintptr(len(cpuprofRing)), abi.FuncPCABIInternal(_System)+sys.PCQuantum,
+			abi.FuncPCABIInternal(_ExternalCode)+sys.PCQuantum)
+	}
+	if hz > 0 {
+		if cpuprof.on || cpuprof.log != nil {
+			print("runtime: cannot set cpu profile rate until previous profile has finished.\n")
+			unlock(&cpuprof.lock)
+			return
+		}
+
+		cpuprof.on = true
+		cpuprof.log = newProfBuf(1, profBufWordCount, profBufTagCount)
+		hdr := [1]uint64{uint64(hz)}
+		cpuprof.log.write(nil, nanotime(), hdr[:], nil)
+		rt_set_cpu_profile_rate(int32(hz))
+	} else if cpuprof.on {
+		// No handler runs after this; what they left is written before the end.
+		rt_set_cpu_profile_rate(0)
+		cpuprof.on = false
+		cpuprof.drain()
+		cpuprof.addExtra()
+		cpuprof.log.close()
+	}
+	unlock(&cpuprof.lock)
+}
+
+// drain moves the samples of the ring into the log. Called with cpuprof.lock held.
+func (p *cpuProfile) drain() {
+	var stk [maxCPUProfStack * 4]uintptr
+	hdr := [1]uint64{1}
+	for {
+		var tag unsafe.Pointer
+		var t int64
+		n := rt_cpuprof_take(&stk[0], uintptr(len(stk)), &tag, &t)
+		if n < 0 {
+			break
+		}
+		p.log.write(&tag, t, hdr[:], stk[:n])
+	}
+	if lost := rt_cpuprof_lost(); lost > 0 {
+		p.lostAtomic += lost
+		p.addExtra()
+	}
+}
+
+// addExtra adds the "extra" profiling events,
+// queued by addNonGo, to the profile log.
+// addExtra is called either from a signal handler on a Go thread
+// or from an ordinary goroutine; either way it can use stack
+// and has a g. The world may be stopped, though.
+func (p *cpuProfile) addExtra() {
+	// Copy accumulated non-Go profile events.
+	hdr := [1]uint64{1}
+	for i := 0; i < p.numExtra; {
+		p.log.write(nil, 0, hdr[:], p.extra[i+1:i+int(p.extra[i])])
+		i += int(p.extra[i])
+	}
+	p.numExtra = 0
+
+	// Report any lost events.
+	if p.lostExtra > 0 {
+		hdr := [1]uint64{p.lostExtra}
+		lostStk := [2]uintptr{
+			abi.FuncPCABIInternal(_LostExternalCode) + sys.PCQuantum,
+			abi.FuncPCABIInternal(_ExternalCode) + sys.PCQuantum,
+		}
+		p.log.write(nil, 0, hdr[:], lostStk[:])
+		p.lostExtra = 0
+	}
+
+	if p.lostAtomic > 0 {
+		hdr := [1]uint64{p.lostAtomic}
+		lostStk := [2]uintptr{
+			abi.FuncPCABIInternal(_LostSIGPROFDuringAtomic64) + sys.PCQuantum,
+			abi.FuncPCABIInternal(_System) + sys.PCQuantum,
+		}
+		p.log.write(nil, 0, hdr[:], lostStk[:])
+		p.lostAtomic = 0
+	}
+}
+
+// CPUProfile panics.
+// It formerly provided raw access to chunks of
+// a pprof-format profile generated by the runtime.
+// The details of generating that format have changed,
+// so this functionality has been removed.
+//
+// Deprecated: Use the [runtime/pprof] package,
+// or the handlers in the [net/http/pprof] package,
+// or the [testing] package's -test.cpuprofile flag instead.
+func CPUProfile() []byte {
+	panic("CPUProfile no longer available")
+}
+
+// readProfile, provided to runtime/pprof, returns the next chunk of
+// binary CPU profiling stack trace data, blocking until data is available.
+// If profiling is turned off and all the profile data accumulated while it was
+// on has been returned, readProfile returns eof=true.
+// The caller must save the returned data and tags before calling readProfile again.
+// The returned data contains a whole number of records, and tags contains
+// exactly one entry per record.
+//
+// Here the samples wait in the ring of the signal handler, which cannot write to the profBuf: they are moved there first,
+// and the reader waits on the handler's futex instead of the profBuf's note.
+//
+//go:linkname runtime_pprof_readProfile runtime/pprof.readProfile
+func runtime_pprof_readProfile() ([]uint64, []unsafe.Pointer, bool) {
+	for {
+		lock(&cpuprof.lock)
+		log := cpuprof.log
+		if log != nil && cpuprof.on {
+			cpuprof.drain()
+		}
+		unlock(&cpuprof.lock)
+		if log == nil {
+			return nil, nil, true
+		}
+		data, tags, eof := log.read(profBufNonBlocking)
+		if len(data) == 0 && eof {
+			lock(&cpuprof.lock)
+			cpuprof.log = nil
+			unlock(&cpuprof.lock)
+		}
+		if len(data) > 0 || eof {
+			return data, tags, eof
+		}
+		rt_cpuprof_wait()
+	}
+}
+
+// The notes of profbuf.go are only used for blocking reads, which readProfile does not make here.
+type note struct{ key uintptr }
+
+func noteclear(n *note)  {}
+func notewakeup(n *note) {}
+func notetsleepg(n *note, ns int64) bool {
+	throw("runtime: blocking read of a profBuf")
+	return false
+}

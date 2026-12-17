@@ -42,18 +42,10 @@ func threadCreateProfileInternal(size int, copyFn func(profilerecord.StackRecord
 	return
 }
 
-// SetCPUProfileRate sets the CPU profiling rate to hz samples per second.
-func SetCPUProfileRate(hz int) {
-	if hz > 0 {
-		throw("CPU profiles are not implemented")
-	}
-}
 
 //go:linkname pprof_cyclesPerSecond runtime/pprof.runtime_cyclesPerSecond
 func pprof_cyclesPerSecond() int64 { return ticksPerSecond() }
 
-// CPUProfile panics.
-func CPUProfile() []byte { panic("CPUProfile no longer available") }
 
 // profilealloc resets the current mcache's nextSample counter and
 // records a memory profile sample. It is also called when the rate changes to 0: then nothing is
@@ -156,5 +148,3 @@ func pprof_threadCreateInternal(p []profilerecord.StackRecord) (n int, ok bool) 
 //go:linkname pprof_fpunwindExpand
 func pprof_fpunwindExpand(dst, src []uintptr) int { return copy(dst, src) }
 
-//go:linkname runtime_pprof_readProfile runtime/pprof.readProfile
-func runtime_pprof_readProfile() ([]uint64, []unsafe.Pointer, bool) { return nil, nil, true }

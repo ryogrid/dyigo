@@ -243,6 +243,10 @@ pub struct M {
     pub need_perthread_syscall: AtomicBool,
     /// The context of SetCgoTraceback for the callback that crosscall2 is starting.
     pub cgo_ctxt: usize,
+    /// The rate of the timer of CPU profiles of this thread (crates/rt/src/cpuprof.rs), and the timer.
+    pub profilehz: i32,
+    pub prof_timer: i32,
+    pub prof_timer_set: bool,
     pub g0_storage: G,
 }
 

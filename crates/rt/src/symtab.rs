@@ -411,6 +411,29 @@ unsafe extern "C" fn callers(skip: usize, pcs: *mut usize, max: usize, fp: usize
     let g = getg();
     collect_pcs(|f| walk(g, pc, false, fp, f), (*g).callback, skip, pcs, max)
 }
+/// For the handler of SIGPROF: the addresses of the frames of `g` from the interrupted `pc` and frame pointer `fp`, without
+/// looking at the debug information. `f` returns false to stop.
+pub unsafe fn walk_physical(g: *const G, pc: usize, fp: usize, f: &mut dyn FnMut(usize) -> bool) {
+    walk(g, pc, true, fp, |p| f(p.pc));
+}
+/// The addresses that runtime.Callers gives for the physical frames `pcs` of a CPU profile, inlined calls included; the first
+/// is the interrupted instruction if `trap`. Frames without Go code are left out. Returns how many were put into `out`.
+pub unsafe fn expand_physical(pcs: &[usize], trap: bool, out: &mut [usize]) -> usize {
+    let mut n = 0;
+    let mut callee_raises = false;
+    for (i, pc) in pcs.iter().enumerate() {
+        let r = returns(*pc, trap && i == 0);
+        for (f, pc) in r.frames.iter().zip(r.pcs) {
+            let elided = f.wrapper && !callee_raises;
+            callee_raises = f.raises();
+            if !elided && n < out.len() {
+                out[n] = *pc;
+                n += 1;
+            }
+        }
+    }
+    n
+}
 /// `callback` is the innermost call from C to Go of the goroutine whose stack is walked, if the addresses of the C code
 /// that made the calls are wanted (SetCgoTraceback).
 unsafe fn collect_pcs(

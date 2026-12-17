@@ -379,6 +379,7 @@ unsafe fn mexit(mp: *mut M) {
     let mut all = std::mem::zeroed();
     libc::sigfillset(&mut all);
     libc::pthread_sigmask(libc::SIG_BLOCK, &all, null_mut());
+    crate::cpuprof::stop_thread(mp);
     unminit(mp);
     lock(&sched().lock);
     let mut link = addr_of_mut!(rt_allm);
@@ -975,6 +976,7 @@ unsafe fn execute(gp: *mut G, inherit_time: bool) -> ! {
     (*gp).waitsince = 0;
     (*gp).preempt = false;
     (*gp).runs = (*gp).runs.wrapping_add(1);
+    crate::cpuprof::sync_thread(mp);
     (*gp).stackguard0 = stack::guard(gp);
     if !inherit_time {
         (*(*mp).p).schedtick = (*(*mp).p).schedtick.wrapping_add(1);

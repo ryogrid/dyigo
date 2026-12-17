@@ -1,6 +1,6 @@
 # O4.8 Compatibility items
 
-Status: design, reviewed (corrections of the review are in, see "Review" at the end). Item 8 of "O4" in TODO.md. Each item says what differs from gc today, how it was checked, and what to
+Status: reviewed (corrections of the review are in, see "Review" at the end). A to D built; E open. Item 8 of "O4" in TODO.md. Each item says what differs from gc today, how it was checked, and what to
 build. Items A to E are to be built now, in this order. F to H are larger and only assessed; each needs a design of its own.
 
 ## A. recover through method values, method expressions and promoted interface methods
