@@ -65,7 +65,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
     let keeps = funcs.iter().map(|f| in_runtime(&f.package) && has_loop(&f.body)).collect();
     let noreturn = funcs.iter().map(|f| NORETURN.contains(&&*f.symbol)).collect();
     let n = funcs.len();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; n], full_costs: vec![None; n], real_costs: vec![None; n], discounted: vec![false; n], noreturn, hints, calls, bulky: vec![false; n], keeps, calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default(), stats: (0, 0) };
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; n], full_costs: vec![None; n], real_costs: vec![None; n], discounted: vec![false; n], noreturn, hints, calls, bulky: vec![false; n], keeps, calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default(), stats: (0, 0), closure_calls: HashSet::default(), closure_vars: HashMap::default(), expanded: HashSet::default() };
     let mut all = vec![];
     let order = components_for_inlining(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
@@ -110,7 +110,7 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
     }
     if std::env::var_os("DYIGO_INLINE_STATS").is_some() {
         let n = i.discounted.iter().filter(|d| **d).count();
-        eprintln!("inline: {n} functions inlinable only with cold paths discounted; {} of their calls inlined", i.stats.1);
+        eprintln!("inline: {n} functions inlinable only with cold paths discounted; {} of their calls inlined; {} closures inlined through variables", i.stats.1, i.stats.0);
     }
     p.funcs = std::mem::take(&mut i.funcs);
     find_unused(p);
@@ -177,6 +177,20 @@ fn in_runtime(package: &str) -> bool {
     package == "runtime" || package.starts_with("internal/runtime/")
 }
 /// The loops of other functions are preempted, those of `//go:nosplit` functions must not be.
+/// Does code allocate, on the heap or in the frame?
+fn allocates(body: &[Stmt]) -> bool {
+    fn expr(e: &Expr) -> bool {
+        let mut found = matches!(e.kind, ExprKind::New(_) | ExprKind::SliceLit(..) | ExprKind::Concat(_) | ExprKind::Closure(_) | ExprKind::Convert(_) | ExprKind::ToIface(_));
+        e.children(&mut |x| found |= expr(x));
+        found
+    }
+    let mut found = false;
+    walk(body, &mut |s| {
+        found |= matches!(s, Stmt::MakeSlice { .. } | Stmt::MakeMap { .. } | Stmt::MakeChan { .. } | Stmt::Append { .. } | Stmt::Extend { .. });
+        s.exprs(&mut |e| found |= expr(e));
+    });
+    found
+}
 fn has_loop(body: &[Stmt]) -> bool {
     let mut found = false;
     walk(body, &mut |s| found |= matches!(s, Stmt::Loop { .. } | Stmt::Goto(_)));
@@ -198,6 +212,12 @@ struct Inliner<'a> {
     noreturn: Vec<bool>,
     /// For DYIGO_INLINE_STATS.
     stats: (u32, u32),
+    /// In the current function: closures of it called once, directly or through a variable, to be inlined (design/o5/03).
+    closure_calls: HashSet<FuncId>,
+    /// The variables through which they are called.
+    closure_vars: HashMap<VarId, FuncId>,
+    /// Closures inlined so, whose `Inlined` bodies count in full.
+    expanded: HashSet<FuncId>,
     hints: Option<Hints<'a>>,
     /// What a call costs that is not inlined.
     calls: Vec<i32>,
@@ -281,6 +301,7 @@ impl Inliner<'_> {
             size += 1;
             s.exprs(&mut |e| size += nodes(e));
         });
+        (self.closure_calls, self.closure_vars) = if skip { Default::default() } else { self.closure_calls(f, &body) };
         if !skip {
             for _ in 0..4 {
                 self.at = 0;
@@ -307,6 +328,15 @@ impl Inliner<'_> {
                 {
                     self.stats.1 += self.discounted[f as usize] as u32;
                     self.expand(caller, f, dsts, args, &mut out);
+                    continue;
+                }
+                // A closure called once through a variable, which allocates (design/o5/03-closure-inlining.md).
+                Stmt::Call { dsts, callee, args, .. } if max >= 0 && self.at != 0 && self.closure_target(&callee).is_some() => {
+                    let g = self.closure_target(&callee).unwrap();
+                    self.closure_calls.remove(&g);
+                    self.expanded.insert(g);
+                    self.stats.0 += 1;
+                    self.expand(caller, g, dsts, args, &mut out);
                     continue;
                 }
                 // Already done.
@@ -357,6 +387,63 @@ impl Inliner<'_> {
             _ => value,
         };
         value.is_some_and(|e| !matches!(e.kind, ExprKind::Zero))
+    }
+    /// The closure of the current function that a call reaches, if it is to be inlined.
+    fn closure_target(&self, c: &Callee) -> Option<FuncId> {
+        let g = match c {
+            Callee::Static(g) => *g,
+            Callee::Value(Expr { kind: ExprKind::Var(v), .. }) | Callee::Known(_, Expr { kind: ExprKind::Var(v), .. }) => *self.closure_vars.get(v)?,
+            _ => return None,
+        };
+        self.closure_calls.contains(&g).then_some(g)
+    }
+    /// The closures of `f` that allocate and that `f` calls once (twice, for loops in two versions), directly or through a variable
+    /// that holds nothing else,
+    /// and those variables.
+    fn closure_calls(&self, f: FuncId, body: &[Stmt]) -> (HashSet<FuncId>, HashMap<VarId, FuncId>) {
+        let (mut out, mut vars) = (HashSet::default(), HashMap::default());
+        if in_runtime(&self.funcs[f as usize].package) {
+            return (out, vars);
+        }
+        let mut decls: HashMap<VarId, (u32, Option<FuncId>)> = HashMap::default();
+        let mut through: HashMap<VarId, u32> = HashMap::default();
+        let mut direct: HashMap<FuncId, u32> = HashMap::default();
+        walk(body, &mut |s| match s {
+            Stmt::Declare(v, e) => {
+                let d = decls.entry(*v).or_default();
+                d.0 += 1;
+                d.1 = match e.kind {
+                    ExprKind::Closure(g) | ExprKind::Func(g) => Some(g),
+                    _ => None,
+                };
+            }
+            Stmt::Call { callee: Callee::Value(Expr { kind: ExprKind::Var(v), .. }) | Callee::Known(_, Expr { kind: ExprKind::Var(v), .. }), .. } => {
+                *through.entry(*v).or_default() += 1
+            }
+            Stmt::Call { callee: Callee::Static(g), .. } => *direct.entry(*g).or_default() += 1,
+            _ => {}
+        });
+        let mut count: HashMap<FuncId, u32> = direct;
+        for (v, (n, g)) in &decls {
+            let Some(g) = g else { continue };
+            let x = &self.p.vars[*v as usize];
+            let calls = through.get(v).copied().unwrap_or(0);
+            if *n == 1 && x.owner == f && !x.reassigned && !x.addr_taken {
+                vars.insert(*v, *g);
+                *count.entry(*g).or_default() += calls;
+            } else if calls > 0 {
+                // Called through a variable that may hold something else: not counted, and not inlined.
+                *count.entry(*g).or_default() += 3;
+            }
+        }
+        for (g, n) in count {
+            let x = &self.funcs[g as usize];
+            // Twice: loops have a second version without checks of bounds (bounds.rs), with the same calls.
+            if n <= 2 && x.outer == Some(f) && self.inlinable(g).is_some_and(|c| c.1 <= 2 * MAX_COST) && allocates(&x.body) {
+                out.insert(g);
+            }
+        }
+        (out, vars)
     }
     /// Does `body` end in a panic or a call of a function that never returns?
     fn ends_without_return(&self, body: &[Stmt]) -> bool {
@@ -566,6 +653,12 @@ impl Cost<'_> {
         self.i.p.vars[v as usize].name.starts_with('.') || self.i.passed.contains(&v)
     }
     fn stmt(&mut self, s: &Stmt) {
+        // A closure inlined through a variable counts as its code.
+        if let Stmt::Inlined { func, body } = s {
+            if self.i.expanded.contains(func) {
+                return body.iter().for_each(|s| self.stmt(s));
+            }
+        }
         if let Stmt::Inlined { func, .. } = s {
             let f = *func as usize;
             self.total += 2 + if self.i.calls[f] == 0 { 0 } else { self.i.costs[f].unwrap_or(0) };

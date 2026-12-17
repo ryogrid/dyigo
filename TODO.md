@@ -555,7 +555,9 @@ of internal linkage, about a fifth of all; other modules see the rest as declara
 2. [x] **Cold paths cheap for the inliner** (11, partial inlining) (design/o5/02-cold-paths.md, reviewed): branches that end in a
    panic or return a non-nil error count at most 16; nothing is inlined into them. goopg: 193 more functions inlinable, text 0.5 %
    smaller, `pgbench -S` 0.5 % fewer instructions, TPC-H 0.97.
-3. [ ] **Closures called through a variable inlined** before the escape analysis (1, closure simplification; O3 item 6).
+3. [x] **Closures called through a variable inlined** before the escape analysis (1, closure simplification; O3 item 6)
+   (design/o5/03-closure-inlining.md, reviewed). Narrow version: closures that allocate, called once (twice with loop versions);
+   what they allocate for the caller stays on the stack, as with gc. goopg: 100 closures inlined, the same speed.
 4. [ ] **Non-nil parameters across calls** (6 and 10, redundant nil-check elimination): parameters that every caller gives an address,
    a fresh object or a checked pointer drop their checks.
 5. [ ] **Interprocedural constant propagation** (11): parameters with the same constant at every call, and results that are always a
