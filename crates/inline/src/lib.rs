@@ -25,6 +25,13 @@ const MAX_COPIES: u32 = 16;
 /// Hot calls may cost more. Oracle: inlineHotMaxBudget.
 const MAX_COST_HOT: i32 = 2000;
 
+/// What a cold branch (see `Inliner::is_cold`) counts at most, if it costs at most `COLD_MAX_REAL` and has no loop
+/// (design/o5/02-cold-paths.md). A function is inlinable only if its real cost is at most `2 * MAX_COST`.
+const COLD_MAX: i32 = 16;
+const COLD_MAX_REAL: i32 = 150;
+/// Functions that never return, besides those whose bodies end in a panic.
+const NORETURN: &[&str] = &["os.Exit", "runtime.Goexit", "log.Fatal", "log.Fatalf", "log.Fatalln"];
+
 /// A profile of the program, and what finds the line of a position.
 #[derive(Clone, Copy)]
 pub struct Hints<'a> {
@@ -56,7 +63,9 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
     };
     let calls = funcs.iter().map(|f| if cheap(f) { 0 } else if f.symbol == "runtime.throw" { 80 } else { CALL }).collect();
     let keeps = funcs.iter().map(|f| in_runtime(&f.package) && has_loop(&f.body)).collect();
-    let mut i = Inliner { p, funcs: vec![], costs: vec![None; funcs.len()], full_costs: vec![None; funcs.len()], hints, calls, bulky: vec![false; funcs.len()], keeps, calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default() };
+    let noreturn = funcs.iter().map(|f| NORETURN.contains(&&*f.symbol)).collect();
+    let n = funcs.len();
+    let mut i = Inliner { p, funcs: vec![], costs: vec![None; n], full_costs: vec![None; n], real_costs: vec![None; n], discounted: vec![false; n], noreturn, hints, calls, bulky: vec![false; n], keeps, calls_here: HashMap::default(), at: 0, next_label: 0, passed: HashSet::default(), names: HashMap::default(), stats: (0, 0) };
     let mut all = vec![];
     let order = components_for_inlining(&funcs);
     std::mem::swap(&mut i.funcs, &mut funcs);
@@ -65,12 +74,18 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
         i.calls_here.clear();
         for f in &c {
             walk(&i.funcs[*f as usize].body, &mut |s| match s {
-                Stmt::Call { callee: Callee::Static(g), .. } if i.bulky[*g as usize] => *i.calls_here.entry(*g).or_default() += 1,
+                Stmt::Call { callee: Callee::Static(g), .. } if i.bulky[*g as usize] || i.discounted[*g as usize] => *i.calls_here.entry(*g).or_default() += 1,
                 _ => {}
             });
         }
         for f in &c {
             i.function(*f);
+        }
+        for f in &c {
+            let body = &i.funcs[*f as usize].body;
+            let mut returns = false;
+            walk(body, &mut |s| returns |= matches!(s, Stmt::Return));
+            i.noreturn[*f as usize] |= !returns && i.ends_without_return(body);
         }
         // Closures are in the component of the function around them.
         let mut roots = c.iter().copied().filter(|f| i.funcs[*f as usize].outer.is_none());
@@ -81,14 +96,21 @@ pub fn inline(p: &mut Program, known: &HashSet<String>, hints: Option<Hints>) ->
             // calls stay calls: costs are set only after the component is done, and copies are not inlined into again.
             let recursive = refers(&i.funcs[f as usize].body, f);
             if !special && !c.iter().any(|g| *g != f && refers(&i.funcs[*g as usize].body, f)) {
-                let cost = i.inlinable(f).filter(|_| !recursive || !i.is_bulky(f));
+                let costs = i.inlinable(f).filter(|_| !recursive || !i.is_bulky(f));
+                let (cost, real) = (costs.map(|c| c.0), costs.map(|c| c.1));
                 all.extend(cost.map(|n| (f, n)));
-                i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST);
-                // Not by the larger budget of hot calls.
-                i.full_costs[f as usize] = if recursive { i.costs[f as usize] } else { cost };
+                i.costs[f as usize] = cost.filter(|n| *n <= MAX_COST && real.unwrap() <= 2 * MAX_COST);
+                i.real_costs[f as usize] = real.filter(|n| *n <= MAX_COST);
+                i.discounted[f as usize] = i.costs[f as usize].is_some() && real.unwrap() > MAX_COST;
+                // Not by the larger budget of hot calls, which counts all code.
+                i.full_costs[f as usize] = if recursive { i.real_costs[f as usize] } else { real };
                 i.bulky[f as usize] = cost.is_some() && i.is_bulky(f);
             }
         }
+    }
+    if std::env::var_os("DYIGO_INLINE_STATS").is_some() {
+        let n = i.discounted.iter().filter(|d| **d).count();
+        eprintln!("inline: {n} functions inlinable only with cold paths discounted; {} of their calls inlined", i.stats.1);
     }
     p.funcs = std::mem::take(&mut i.funcs);
     find_unused(p);
@@ -168,6 +190,14 @@ struct Inliner<'a> {
     costs: Vec<Option<i32>>,
     /// Also of functions that are only inlined where that is hot.
     full_costs: Vec<Option<i32>>,
+    /// Costs without the discount of cold branches, for big callers.
+    real_costs: Vec<Option<i32>>,
+    /// Inlinable only because of the discount: limited in copies like bulky ones.
+    discounted: Vec<bool>,
+    /// Functions that never return.
+    noreturn: Vec<bool>,
+    /// For DYIGO_INLINE_STATS.
+    stats: (u32, u32),
     hints: Option<Hints<'a>>,
     /// What a call costs that is not inlined.
     calls: Vec<i32>,
@@ -198,20 +228,23 @@ struct Copied {
 
 impl Inliner<'_> {
     /// The cost of a function, unless it cannot be inlined.
-    fn inlinable(&self, f: FuncId) -> Option<i32> {
+    fn inlinable(&self, f: FuncId) -> Option<(i32, i32)> {
         let x = &self.funcs[f as usize];
         if x.external || x.noinline || x.nosplit && has_loop(&x.body) || x.c_frame || x.uintptr_escapes || x.wrapper || x.frame.is_some() || x.token.is_some() || x.pos == 0 {
             return None;
         }
-        let mut c = Cost { i: self, params: x.params.clone(), total: 0, possible: true };
-        let n = x.body.len();
-        for (i, s) in x.body.iter().enumerate() {
-            // The end of the function is no statement in the source.
-            if !(i + 1 == n && x.results.is_empty() && matches!(s, Stmt::Return)) {
-                c.stmt(s);
+        let cost = |discount: bool| {
+            let mut c = Cost { i: self, params: x.params.clone(), total: 0, possible: true, discount: discount.then_some(f) };
+            let n = x.body.len();
+            for (i, s) in x.body.iter().enumerate() {
+                // The end of the function is no statement in the source.
+                if !(i + 1 == n && x.results.is_empty() && matches!(s, Stmt::Return)) {
+                    c.stmt(s);
+                }
             }
-        }
-        c.possible.then_some(c.total)
+            c.possible.then_some(c.total)
+        };
+        Some((cost(true)?, cost(false)?))
     }
 
     /// Does inlining save little more than the call, although it adds much code? That is so for
@@ -266,17 +299,27 @@ impl Inliner<'_> {
             match s {
                 Stmt::At(pos) => self.at = pos,
                 Stmt::Call { dsts, callee: Callee::Static(f), args, link: Link::Known }
-                    if (self.costs[f as usize].is_some_and(|c| c <= max) || self.is_hot(caller, f))
+                    if max >= 0 && ((if max < MAX_COST { self.real_costs[f as usize] } else { self.costs[f as usize] }).is_some_and(|c| c <= max) || self.is_hot(caller, f))
                         && self.at != 0
                         && f != caller
                         && !(self.keeps[f as usize] && !in_runtime(&self.funcs[caller as usize].package))
                         && self.calls_here.get(&f).is_none_or(|n| *n <= MAX_COPIES) =>
                 {
+                    self.stats.1 += self.discounted[f as usize] as u32;
                     self.expand(caller, f, dsts, args, &mut out);
                     continue;
                 }
                 // Already done.
                 Stmt::Inlined { .. } => {}
+                // Nothing is inlined into cold branches, which are copied into callers as they are.
+                Stmt::If(_, ref mut a, ref mut b) => {
+                    for branch in [a, b] {
+                        let m = if self.is_cold(caller, branch) { -1 } else { max };
+                        let at = self.at;
+                        *branch = self.stmts(caller, std::mem::take(branch), m);
+                        self.at = at;
+                    }
+                }
                 _ => s.blocks_mut(&mut |b| {
                     let at = self.at;
                     *b = self.stmts(caller, std::mem::take(b), max);
@@ -286,6 +329,41 @@ impl Inliner<'_> {
             out.push(s);
         }
         out
+    }
+
+    /// Is `body`, a branch of an `if` in `f`, cold: does it end in a panic, or return a non-nil error (design/o5/02-cold-paths.md)?
+    fn is_cold(&self, f: FuncId, body: &[Stmt]) -> bool {
+        let x = &self.funcs[f as usize];
+        if in_runtime(&x.package) {
+            return false;
+        }
+        if self.ends_without_return(body) {
+            return true;
+        }
+        let Some(Stmt::Return) = body.iter().rev().find(|s| !matches!(s, Stmt::At(_))) else { return false };
+        let Some(&err) = x.results.last() else { return false };
+        if self.p.types.name(self.p.vars[err as usize].ty) != "error" {
+            return false;
+        }
+        let value = body.iter().rev().find_map(|s| match s {
+            Stmt::Assign(Some(Expr { kind: ExprKind::Var(v), .. }), e) if *v == err => Some(e),
+            _ => None,
+        });
+        let value = match value.map(|e| &e.kind) {
+            Some(ExprKind::Var(t)) => body.iter().find_map(|s| match s {
+                Stmt::Declare(v, e) if v == t => Some(e),
+                _ => None,
+            }).or(value),
+            _ => value,
+        };
+        value.is_some_and(|e| !matches!(e.kind, ExprKind::Zero))
+    }
+    /// Does `body` end in a panic or a call of a function that never returns?
+    fn ends_without_return(&self, body: &[Stmt]) -> bool {
+        matches!(body.iter().rev().find(|s| !matches!(s, Stmt::At(_))),
+            Some(Stmt::Panic(_) | Stmt::PanicRangeState(_)))
+            || matches!(body.iter().rev().find(|s| !matches!(s, Stmt::At(_))),
+                Some(Stmt::Call { callee: Callee::Static(g), .. }) if self.noreturn[*g as usize])
     }
 
     /// Is the call of `f` at the current position of `caller` hot, and `f` not too large?
@@ -475,6 +553,8 @@ struct Cost<'a> {
     params: Vec<VarId>,
     total: i32,
     possible: bool,
+    /// The function, if cold branches count less.
+    discount: Option<FuncId>,
 }
 
 /// Counts as gc does for its syntax tree: temporaries that only the lowering has made are free.
@@ -502,6 +582,21 @@ impl Cost<'_> {
             Stmt::If(Expr { kind: ExprKind::Unary(UnOp::Not, c), .. }, body, _) if matches!(body[..], [Stmt::Break(_)]) => return self.expr(c),
             Stmt::Declare(v, Expr { kind: ExprKind::Var(u), .. }) if self.is_temp(*v) && self.params.contains(u) => self.params.push(*v),
             _ => {}
+        }
+        if let (Some(f), Stmt::If(c, a, b)) = (self.discount, s) {
+            self.total += 1;
+            self.expr(c);
+            for branch in [a, b] {
+                if !self.i.is_cold(f, branch) {
+                    branch.iter().for_each(|s| self.stmt(s));
+                    continue;
+                }
+                let mut sub = Cost { i: self.i, params: self.params.clone(), total: 0, possible: true, discount: None };
+                branch.iter().for_each(|s| sub.stmt(s));
+                self.possible &= sub.possible;
+                self.total += if sub.total <= COLD_MAX_REAL && !has_loop(branch) { sub.total.min(COLD_MAX) } else { sub.total };
+            }
+            return;
         }
         self.total += match s {
             Stmt::At(_) | Stmt::Label(_) | Stmt::Block { .. } | Stmt::Goto(_) | Stmt::Break(_) | Stmt::Continue(_) => 0,

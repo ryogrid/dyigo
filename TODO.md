@@ -552,8 +552,9 @@ of internal linkage, about a fifth of all; other modules see the rest as declara
    (design/o5/01-function-attributes.md). After review: calls that only panic are `memory(read) noreturn cold`, so that LLVM infers
    `memory(read)` and the like for functions with checks (before, every function with a check wrote all memory); two calls of a
    checked reader merge. The analysis on TIR for declarations is not built: the frequent callees would gain nothing. goopg the same.
-2. [ ] **Cold paths cheap for the inliner** (11, partial inlining): calls in blocks that end in a panic or return an error do not count
-   fully, so fast paths get inlined.
+2. [x] **Cold paths cheap for the inliner** (11, partial inlining) (design/o5/02-cold-paths.md, reviewed): branches that end in a
+   panic or return a non-nil error count at most 16; nothing is inlined into them. goopg: 193 more functions inlinable, text 0.5 %
+   smaller, `pgbench -S` 0.5 % fewer instructions, TPC-H 0.97.
 3. [ ] **Closures called through a variable inlined** before the escape analysis (1, closure simplification; O3 item 6).
 4. [ ] **Non-nil parameters across calls** (6 and 10, redundant nil-check elimination): parameters that every caller gives an address,
    a fresh object or a checked pointer drop their checks.
