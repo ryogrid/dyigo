@@ -1,6 +1,9 @@
 package runtime
 
-import "unsafe"
+import (
+	"internal/runtime/atomic"
+	"unsafe"
+)
 
 // What the tests listed in overlay/MANIFEST need of the oracle's export_test.go.
 
@@ -92,7 +95,8 @@ func TracebackSystemstack(stk []uintptr, i int) int { return 0 }
 func FPCallers(pcBuf []uintptr) int                 { return callers(0, pcBuf) }
 func UnsafePoint(pc uintptr) bool                   { return false }
 
-func MutexContended(l *mutex) bool { return false }
+// MutexContended reports whether somebody has slept waiting for l (SLEEPING in crates/rt/src/lock.rs).
+func MutexContended(l *mutex) bool { return atomic.Loaduintptr(&l.key) == 2 }
 
 func FuncNamePiecesForPrint(name string) (string, string, string, string, string) {
 	return name, "", "", "", ""

@@ -4263,6 +4263,7 @@ runtime TestRecursivePanic5
 runtime TestRepanickedMiddlePanic
 runtime TestRepanickedPanic
 runtime TestRepanickedPanicSandwich
+runtime TestRuntimeLockMetricsAndProfile
 runtime TestRuntimePanicWithRuntimeError
 runtime TestScanAllocIssue77573
 runtime TestScavChunkDataPack

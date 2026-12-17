@@ -81,7 +81,27 @@ func saveblockevent(cycles, rate int64, skip int, which bucketType) {
 
 func fpTracebackPartialExpand(skip int, fp unsafe.Pointer, pcBuf []uintptr) int { return 0 }
 
-func (prof *mLockProfile) captureStack() {}
+// captureStack records where the M released a lock that others waited for (crates/rt/src/lock.rs). The first frame is
+// runtime.unlock: frames of crates/rt have no Go functions, and these three are skipped.
+func (prof *mLockProfile) captureStack() {
+	if debug.profstackdepth == 0 {
+		return
+	}
+	prof.haveStack = true
+	n := callers(3, prof.stack) // captureStack, recordUnlock, rtRecordUnlock
+	if n < len(prof.stack) {
+		prof.stack[n] = 0
+	}
+}
+
+// rtRecordUnlock and rtStoreLockProfile are called by crates/rt/src/lock.rs.
+func rtRecordUnlock(cycles int64) { getg().m.mLockProfile.recordUnlock(cycles) }
+func rtStoreLockProfile()         { getg().m.mLockProfile.store() }
+
+//go:linkname rt_lock_profile_rate rt_lock_profile_rate
+func rt_lock_profile_rate(rate *uint64)
+
+func init() { rt_lock_profile_rate(&mutexprofilerate) }
 
 func _LostContendedRuntimeLock() { _LostContendedRuntimeLock() }
 
@@ -97,8 +117,8 @@ var casgstatusAlwaysTrack bool // for tests
 //go:linkname totalMutexWaitTime rt_mutex_wait_time
 var totalMutexWaitTime atomic.Int64
 
-// totalMutexWaitTimeNanos is the total time goroutines have spent blocked on sync.Mutex. Not the time
-// of runtime-internal locks, which is not recorded.
+// totalMutexWaitTimeNanos is the total time goroutines have spent blocked on sync.Mutex, and threads on locks of the
+// runtime.
 func totalMutexWaitTimeNanos() int64 { return totalMutexWaitTime.Load() }
 
 // goroutineStacks returns the stacks and labels of all goroutines unless there are more than max.

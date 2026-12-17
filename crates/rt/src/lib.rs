@@ -99,6 +99,9 @@ pub struct Hooks {
     /// A goroutine was runnable for this time before it ran.
     pub time_to_run: extern "C" fn(i64),
     pub wb_flush: extern "C" fn(),
+    /// Contention of a lock of the runtime that the current M released, and storing it (mLockProfile).
+    pub record_unlock: extern "C" fn(i64),
+    pub store_lock_profile: extern "C" fn(),
 }
 use runtime2::{G, M, P};
 #[repr(C)]

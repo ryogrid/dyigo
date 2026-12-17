@@ -109,7 +109,7 @@ static rt_always_track: AtomicBool = AtomicBool::new(false);
 const TRACKING_PERIOD: u8 = 8;
 /// Time that goroutines have spent blocked on a sync.Mutex or sync.RWMutex.
 #[no_mangle]
-static rt_mutex_wait_time: AtomicI64 = AtomicI64::new(0);
+pub(crate) static rt_mutex_wait_time: AtomicI64 = AtomicI64::new(0);
 /// Measures how long goroutines were runnable, and how long they waited for locks. Oracle: the end of
 /// casgstatus.
 unsafe fn track(gp: *mut G, old: u32, new: u32) {

@@ -492,7 +492,9 @@ compatibility with gc. Each gets a design in [design/o4/](design/o4/) that an ag
    [x] D: CPU profiles (crates/rt/src/cpuprof.rs, overlay/runtime/cpuprof_dyigo.go): timers per thread and of the process, SIGPROF
    walks frame pointers into a ring in a Go global, the reader moves samples into the official profBuf; runtime/pprof's CPU tests
    (with MultithreadMagnitude, Label, Inlining), the cgo tests with profiles, net/http/pprof. Not: TestLabelSystemstack (expects gc's
-   runtime.systemstack frame; skipped in ck2, it takes 7 minutes), TestCgoPprofPIE (no -buildmode=pie). Open: E.
+   runtime.systemstack frame; skipped in ck2, it takes 7 minutes), TestCgoPprofPIE (no -buildmode=pie).
+   [x] E: contention of the runtime's locks in the mutex profile, blamed on the M that releases the lock as gc does, and in
+   /sync/mutex/wait/total (crates/rt/src/lock.rs; TestRuntimeLockMetricsAndProfile). Open: F to H (assessed, need designs).
    Originally: method values and method expressions forward the recover handshake; `print` honours `g.writebuf`; frames of
    inlined calls in heap profiles; profiles of contention of the runtime's locks; CPU profiles and the execution tracer; the rest of cgo
    (`SetCgoTraceback`, `c-archive`, `c-shared`); DWARF.

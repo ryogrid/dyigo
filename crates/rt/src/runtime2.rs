@@ -247,6 +247,8 @@ pub struct M {
     pub profilehz: i32,
     pub prof_timer: i32,
     pub prof_timer_set: bool,
+    /// The M has recorded contention of a lock of the runtime that it released, to be stored when it holds no lock.
+    pub lock_prof_pending: bool,
     pub g0_storage: G,
 }
 
