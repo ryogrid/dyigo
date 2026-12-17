@@ -152,6 +152,8 @@ pub struct Emit {
     defers: defers::Defers,
     /// For each function and parameter: dereferenced before the function can return (nonnil.rs).
     checked: Vec<Vec<bool>>,
+    /// For each function and parameter: the literal that every caller passes, and whether the function reads it at all.
+    ipo: (Vec<Vec<Option<Expr>>>, Vec<Vec<bool>>),
     /// Are reflect's own tests in the program? Only they set `reflect.callGC`.
     reflect_tests: bool,
 }
@@ -201,6 +203,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<
         rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], assert_sites: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(), defers: Default::default(),
         reflect_tests: false,
         checked: vec![],
+        ipo: (vec![], vec![]),
     };
     g.reflect_tests = g.p.funcs.iter().any(|f| f.package == "reflect_test");
     g.program();
@@ -254,6 +257,10 @@ impl Emit {
         let funcs = std::mem::take(&mut self.p.funcs);
         self.defers = defers::analyse(&self.p, &funcs);
         self.checked = nonnil::checked_on_entry(&self.p, &funcs);
+        // Constant and unused parameters (design/o5/05, o5/06).
+        self.p.funcs = funcs;
+        self.ipo = self.interprocedural();
+        let funcs = std::mem::take(&mut self.p.funcs);
         self.no_calls = funcs.iter().map(|f| if f.external { self.intrinsics.contains_key(&f.symbol) } else { calls_nothing(&f.body) }).collect();
         self.results = funcs.iter().map(|f| f.results.iter().map(|v| self.p.vars[*v as usize].ty).collect()).collect();
         // Symbols and captures are needed while bodies are emitted.
@@ -440,7 +447,11 @@ impl Emit {
             self.c_frame(&f.params, &f.results);
         }
         for (i, v) in f.params.iter().enumerate() {
-            let x = self.unpack_value(params[i], &format!("%p{i}"));
+            // Every caller passes the same literal (design/o5/05).
+            let x = match self.ipo.0.get(id as usize).and_then(|c| c[i].clone()) {
+                Some(e) => self.expr(&e),
+                None => self.unpack_value(params[i], &format!("%p{i}")),
+            };
             self.declare(*v, &x);
         }
         for v in &f.results {
@@ -1097,6 +1108,61 @@ impl Emit {
         }
     }
     /// Checks `p`, the value of `e`.
+    /// Parameters that every caller of a function with known callers sets to the same literal (design/o5/05), and parameters that
+    /// a function never reads, for which callers pass zero (design/o5/06).
+    fn interprocedural(&self) -> (Vec<Vec<Option<Expr>>>, Vec<Vec<bool>>) {
+        let known = dyigo_tir::callers::known_callers(&self.p);
+        let mut consts = dyigo_tir::callers::constant_args(&self.p, &known);
+        let mut used = vec![false; self.p.vars.len()];
+        // Variants of functions take the memory of their caller as the first parameter, which only `Storage::Caller` refers to.
+        fn expr(e: &Expr, used: &mut Vec<bool>, caller: &mut bool) {
+            if let ExprKind::Var(v) = e.kind {
+                used[v as usize] = true;
+            }
+            *caller |= matches!(e.mem, Storage::Caller(_));
+            e.children(&mut |x| expr(x, used, caller));
+        }
+        for f in &self.p.funcs {
+            let mut caller = false;
+            walk(&f.body, &mut |s| {
+                s.dsts(&mut |v| used[v as usize] = true);
+                s.exprs(&mut |e| expr(e, &mut used, &mut caller));
+                caller |= matches!(
+                    s,
+                    Stmt::MakeSlice { mem: Storage::Caller(_), .. } | Stmt::MakeMap { mem: Storage::Caller(_), .. }
+                        | Stmt::Append { mem: Storage::Caller(_), .. } | Stmt::Defer { mem: Storage::Caller(_), .. }
+                );
+            });
+            if caller {
+                if let Some(p) = f.params.first() {
+                    used[*p as usize] = true;
+                }
+            }
+            for v in f.captures.iter().chain(f.frame.iter()).chain(f.token.iter()) {
+                used[*v as usize] = true;
+            }
+        }
+        // Functions whose bodies emit does not take from TIR read their parameters in ways not seen here.
+        let opaque = |f: &Func| {
+            f.external || f.abi0.is_some() || f.abi0_entry.is_some() || f.c_frame || in_runtime(&f.package) || self.intrinsics.contains_key(&f.symbol)
+                || f.body.is_empty()
+        };
+        let unused: Vec<Vec<bool>> = self.p.funcs.iter().map(|f| f.params.iter().map(|v| !opaque(f) && !used[*v as usize]).collect()).collect();
+        for (i, f) in self.p.funcs.iter().enumerate() {
+            for (k, c) in consts[i].iter_mut().enumerate() {
+                let v = &self.p.vars[f.params[k] as usize];
+                if opaque(f) || v.by_ref() || v.reassigned || c.as_ref().is_some_and(|e| e.ty != v.ty) {
+                    *c = None;
+                }
+            }
+        }
+        if std::env::var_os("DYIGO_IPO_STATS").is_some() {
+            let n: usize = consts.iter().map(|v| v.iter().filter(|c| c.is_some()).count()).sum();
+            let u: usize = unused.iter().map(|v| v.iter().filter(|c| **c).count()).sum();
+            eprintln!("ipo: {n} parameters with a constant from all callers; {u} parameters never read");
+        }
+        (consts, unused)
+    }
     fn check_pointer(&mut self, e: &Expr, p: &str) {
         if !self.not_nil(e) {
             self.nil_check(p);

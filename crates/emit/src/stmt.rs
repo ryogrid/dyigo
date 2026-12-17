@@ -115,8 +115,14 @@ impl Emit {
         // Arguments are evaluated before the callee is checked for nil.
         let runtime = matches!(callee, Callee::Static(f) if self.p.funcs[*f as usize].symbol.starts_with("rt_"));
         let mut list = vec![];
-        for a in args {
+        let unused = match callee {
+            Callee::Static(f) => self.ipo.1.get(*f as usize).cloned().unwrap_or_default(),
+            _ => vec![],
+        };
+        for (i, a) in args.iter().enumerate() {
             let v = self.expr(a);
+            // The callee never reads it: what computes it may go (design/o5/06).
+            let v = if unused.get(i) == Some(&true) { self.zero(a.ty) } else { v };
             // C functions expect extended arguments.
             let ext = match self.p.types.size_align(a.ty).0 {
                 1 | 2 if runtime => if self.p.types.is_unsigned(a.ty) || self.p.types.basic(a.ty) == Some(Basic::Bool) { " zeroext" } else { " signext" },

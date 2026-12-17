@@ -1,0 +1,4 @@
+exit 0
+100 30
+2 3 [side effect again]
+recovered: true [side effect again]

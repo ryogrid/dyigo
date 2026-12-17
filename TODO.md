@@ -561,9 +561,11 @@ of internal linkage, about a fifth of all; other modules see the rest as declara
 4. [x] **Non-nil arguments after calls** (6 and 10, redundant nil-check elimination) (design/o5/04-non-nil-parameters.md, reviewed:
    the original design, non-nil parameters for all callers with LLVM `nonnull`, was unsound and of little use). Built instead: after a
    call of a function that dereferences a parameter first, the argument variable needs no check. goopg: 215 checks fewer, the same speed.
-5. [ ] **Interprocedural constant propagation** (11): parameters with the same constant at every call, and results that are always a
-   constant or an argument.
-6. [ ] **Dead arguments and unused results** (7 and 11) of functions whose callers are all known.
+5. [x] **Interprocedural constant propagation** (11) (design/o5/05, reviewed): parameters of functions with only known callers
+   (`tir::callers::known_callers`) that every caller sets to the same literal. Constant results not built (unsound as designed, and
+   few static calls). goopg: 291 parameters, the same speed.
+6. [x] **Dead arguments** (7 and 11) (design/o5/06, reviewed): signatures stay; callers pass zero for the 1 105 parameters that are
+   never read, so that LLVM drops what computes them. Text 18 KB smaller.
 7. [ ] **Pointer arguments as scalars** (11, by-pointer argument scalarization): non-escaping pointers to small structs that the
    callee only reads.
 8. [ ] **Results written into their destination** (2, copy elision): `g = mk()` without a temporary and a copy.

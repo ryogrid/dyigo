@@ -9,6 +9,7 @@
 pub mod types;
 pub use dyigo_syntax::hash;
 mod scc;
+pub mod callers;
 mod visit;
 
 use num_bigint::BigInt;
