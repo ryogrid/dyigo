@@ -17,6 +17,17 @@ As asked on 2026-12-16; earlier open items keep their place after these.
 5. Then the open items as before: B1-7 (P-256, peak memory; bent again for the suites that build now, and the report), O4 item 7
    (R4, branch `wip/r4-busywait`), O4's items of compatibility.
 
+
+## L: hints and options for LLVM (survey/llvm-hint-and-options), in the survey's order, without profiles
+
+1. [x] **Allocator attributes** (A1 and A4 for new objects): `allockind("alloc,zeroed")`, `dereferenceable`, `align` on the
+   calls in `allocate` (design/llvm-hints/01, reviewed): goopg neutral, text −6.6 KB.
+2. [-] **Tail duplication threshold** (B1): measured (design/llvm-hints/02): text +1.1 %, no gain; not adopted.
+3. [ ] **`noundef`** (A2) on parameters, results and loads with `!range`, after an audit for padding read as words.
+4. [ ] **Function specialization of literal constants** (B2) within modules, measured against O5.11.
+5. [ ] **DFA jump threading and LoopVersioningLICM** (B3), measured.
+6. [ ] **Metadata on loads of runtime data, and `dereferenceable` where non-nil is proven** (A6, the rest of A4).
+
 ## Measurements
 
 | Suite | Pass | Fail | Unsupported | Not applicable or skipped |

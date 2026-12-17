@@ -98,19 +98,26 @@ impl Emit {
         self.allocate(size, &rt, pointers)
     }
     pub(crate) fn allocate(&mut self, size: u64, rt: &str, pointers: bool) -> String {
+        let tiny = !pointers && size < MAX_TINY;
+        // What LLVM may know of the new object (design/llvm-hints/01): its size, and its alignment, which for the tiny allocator
+        // follows the low bits of the size and is 8 otherwise. Not more: objects with pointers above 512 bytes start after a
+        // header of 8 bytes (mallocgcSmallScanHeader).
+        let align = if tiny { (size & size.wrapping_neg()).min(8) } else { 8 };
+        let r = format!("{} align {align} dereferenceable({size})", self.fresh_result());
+        // Zeroed, and removable if unused: these allocators cannot panic. Not in the runtime's own packages, as for `effects`.
+        let kind = if self.f.attributed { " allockind(\"alloc,zeroed\")" } else { "" };
+        let e = self.effects(crate::Effects::Hidden);
         let f = match size {
             _ if size > SPECIALIZED => {
-                let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
-                return self.val(&format!("call {r} ptr @\"runtime.newobject\"(ptr nest null, ptr {rt}){e}"));
+                return self.val(&format!("call {r} ptr @\"runtime.newobject\"(ptr nest null, ptr {rt}){kind}{e}"));
             }
-            _ if !pointers && size < MAX_TINY => "TinySC2".to_string(),
+            _ if tiny => "TinySC2".to_string(),
             _ => {
                 let class = [8, 16, 24, 32, 48, 64, 80].iter().position(|c| size <= *c).unwrap() + 1;
                 format!("Small{}SC{class}", if pointers { "ScanNoHeader" } else { "NoScan" })
             }
         };
-        let (r, e) = (self.fresh_result(), self.effects(crate::Effects::Hidden));
-        self.val(&format!("call {r} ptr @\"runtime.mallocgc{f}\"(ptr nest null, i64 {size}, ptr {rt}, i8 1){e}"))
+        self.val(&format!("call {r} ptr @\"runtime.mallocgc{f}\"(ptr nest null, i64 {size}, ptr {rt}, i8 1){kind}{e}"))
     }
 
     // ---- stores
