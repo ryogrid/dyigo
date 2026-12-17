@@ -78,3 +78,18 @@ It found two holes, and both are now in the design:
 **Left for later.** Two suggestions are not part of this item:
 - `nonnull dereferenceable(size) align 8` on parameters passed by address;
 - making packed words defined (zeroing the alloca in `reinterpret`), so that packed values could get `noundef` too.
+
+## Results
+
+- **Building it.** A first build put `noundef` on functions whose results all go through out-pointers (LLVM type `void`), which the
+  verifier rejects. Those are now left out.
+- **Tests.**
+  - ck2 passes, except the known `issue32477` under stress.
+  - tests/diff/noundef.go (packed round trips, an unread packed parameter, a flag in a loop, `&&` of comparisons, results through a
+    recover, several results) gives the same output as gc, optimized and at -O0.
+- **goopg.**
+  - Text: 5.6 KB smaller.
+  - `pgbench -S`: 650.9 → 650.5 k instructions per transaction; cycles 1 016 → 1 024 k, within the noise.
+  - TPC-H geometric means: 1.01 and 1.00.
+
+  Neutral.

@@ -401,11 +401,16 @@ impl Emit {
         let tys = |v: &[VarId]| -> Vec<Ty> { v.iter().map(|v| self.p.vars[*v as usize].ty).collect() };
         let (params, results) = (tys(&f.params), tys(&f.results));
         let key = f.symbol.clone();
-        let p: Vec<_> = params.iter().map(|t| format!(", {}", self.llparam(*t))).collect();
+        // Go has no undefined values: parameters and results of functions with a Go body are noundef, except words packed from
+        // structs, whose padding is undefined (design/llvm-hints/03).
+        let defined = !f.external && !f.c_frame && f.abi0.is_none() && !self.intrinsics.contains_key(&key) && std::env::var_os("DYIGO_NO_NOUNDEF").is_none();
+        let nu = |e: &Self, t: Ty| if defined && e.packed(t).is_none() { " noundef" } else { "" };
+        let ret_nu = if defined && self.llty_results(&results) != "void" && results.iter().all(|t| self.packed(*t).is_none()) { "noundef " } else { "" };
+        let p: Vec<_> = params.iter().map(|t| format!(", {}{}", self.llparam(*t), nu(self, *t))).collect();
         // A nosplit function does not check the stack guard, so a call of it is no safe point: loops that call nothing else need
         // their poll, or a collection waits for them (forEachP) with the write barrier on.
         let leaf = if f.nosplit { " \"gc-leaf-function\"" } else { "" };
-        let decl = format!("{CC} {} {symbol}(ptr nest{}{}) nounwind{leaf}\n", self.llty_results(&results), self.out_params(&results, |_| String::new()), p.concat());
+        let decl = format!("{CC} {ret_nu}{} {symbol}(ptr nest{}{}) nounwind{leaf}\n", self.llty_results(&results), self.out_params(&results, |_| String::new()), p.concat());
         if let Some(entry) = &f.abi0_entry {
             self.abi0_entry(entry, &symbol);
         }
@@ -506,7 +511,7 @@ impl Emit {
             s.calls.insert(String::new());
         }
         self.calls.insert(units::key(&symbol), (s.calls, s.frame_size));
-        let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {} %p{i}", self.llparam(*t))).collect();
+        let p: Vec<_> = params.iter().enumerate().map(|(i, t)| format!(", {}{} %p{i}", self.llparam(*t), nu(self, *t))).collect();
         let out = self.out_params(&results, |i| format!(" %r{i}"));
         // The optimiser takes more than linear time on huge functions. Those without loops are initialisers
         // of tables in practice and run once. Others are parsers and interpreters, where it matters.
@@ -528,7 +533,7 @@ impl Emit {
         let gc = if f.nosplit || in_runtime(&f.package) { "" } else { GC };
         // A section of its own lets the linker drop unused functions.
         let text = format!(
-            "define hidden {CC} {} {symbol}(ptr nest noalias readonly %ctx{out}{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
+            "define hidden {CC} {ret_nu}{} {symbol}(ptr nest noalias readonly %ctx{out}{}) {attributes}{attrs} section \".text.go.{:x}\" {gc} !dbg {} {{\nallocas:\n{}  br label %entry\nentry:\n{}}}\n",
             self.llty_results(&results), p.concat(), hash128(key.as_bytes()), units::SUBPROGRAM, s.allocas, s.body
         );
         let (name, linkage_name) = debug_names(f);
@@ -1405,7 +1410,7 @@ impl Emit {
             let mut parts = vec![("ptr", base)];
             for i in 1..words {
                 let a = self.offset(p, i * 8);
-                parts.push(("i64", self.val(&format!("load i64, ptr {a}, align 8, !range !{{i64 0, i64 -9223372036854775808}}"))));
+                parts.push(("i64", self.val(&format!("load i64, ptr {a}, align 8, !range !{{i64 0, i64 -9223372036854775808}}, !noundef !{{}}"))));
             }
             let parts: Vec<(&str, &str)> = parts.iter().map(|(t, v)| (*t, v.as_str())).collect();
             return self.aggregate(&ll, &parts);
