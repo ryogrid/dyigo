@@ -867,16 +867,44 @@ impl Emit {
         let from = self.here();
         self.br(&done);
         self.label(&heap);
-        let q = self.val(&call);
         let q = if fixed.is_some() {
+            self.val(&call);
             self.term("unreachable"); // it has panicked
             None
+        } else if !self.p.types.has_pointers(el) {
+            // Too large for the frame: the array from the heap is kept in the frame and used again, cleared, while it is large
+            // enough. Storage on the stack means that each evaluation may get the same memory (design/o5/09).
+            let slot = self.alloca_ll("{ptr, i64}", 8);
+            self.f.allocas.push_str(&format!("  store {{ptr, i64}} zeroinitializer, ptr {slot}\n"));
+            let cached = self.val(&format!("load ptr, ptr {slot}"));
+            let at = self.offset(&slot, 8);
+            let room = self.val(&format!("load i64, ptr {at}"));
+            let (reuse, fresh, join) = (self.new_label("reuse"), self.new_label("fresh"), self.new_label("join"));
+            let fits = self.val(&format!("icmp ule i64 {c}, {room}"));
+            let ok_n = self.val(&format!("icmp ule i64 {n}, {c}"));
+            let fits = self.val(&format!("and i1 {ok_n}, {fits}"));
+            self.cond_br(&fits, &reuse, &fresh);
+            self.label(&reuse);
+            let bytes = self.val(&format!("mul nuw i64 {c}, {size}"));
+            self.emit(&format!("call void @llvm.memset.p0.i64(ptr align 8 {cached}, i8 0, i64 {bytes}, i1 false)"));
+            self.br(&join);
+            self.label(&fresh);
+            let new = self.val(&call);
+            self.emit(&format!("store ptr {new}, ptr {slot}"));
+            self.emit(&format!("store i64 {c}, ptr {at}"));
+            self.br(&join);
+            self.label(&join);
+            Some(self.val(&format!("phi ptr [{cached}, %{reuse}], [{new}, %{fresh}]")))
         } else {
-            Some(q)
+            Some(self.val(&call))
         };
+        let last = self.here();
+        if q.is_some() {
+            self.br(&done);
+        }
         self.label(&done);
         let p = match q {
-            Some(q) => self.val(&format!("phi ptr [{p}, %{from}], [{q}, %{heap}]")),
+            Some(q) => self.val(&format!("phi ptr [{p}, %{from}], [{q}, %{last}]")),
             None => p,
         };
         self.aggregate(SLICE, &[("ptr", &p), ("i64", n), ("i64", c)])

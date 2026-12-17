@@ -570,7 +570,9 @@ of internal linkage, about a fifth of all; other modules see the rest as declara
    built; replaced by item 11.
 8. [-] **Results written into their destination** (2) (design/o5/08, reviewed): aliasing, barriers and panics make the general case
    unsafe; `return f()` with large results is 47 sites. Not built; another item after 9 and 10.
-9. [ ] **Buffers reused in loops** (9, in-loop allocation hoisting): `make` of a loop-invariant size that does not escape the iteration.
+9. [x] **Buffers reused in loops** (9) (design/o5/09, reviewed): narrowed after review; the heap fallback of a `Stack` `make`
+   that is too large for the frame keeps its array in the frame and reuses it, cleared (3 allocations instead of 10 071 in a
+   micro-benchmark; goopg neutral).
 10. [ ] **One lookup for "insert if absent"** in maps (6, redundancy elimination): `if _, ok := m[k]; !ok { m[k] = v }` and the like.
 11. [ ] **Function specialization** (11) in place of 7: clones of a function for calls with a literal argument that the callee branches
     on (3 529 static calls of 548 functions on goopg), so that the branch folds.
