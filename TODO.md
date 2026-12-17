@@ -558,8 +558,9 @@ of internal linkage, about a fifth of all; other modules see the rest as declara
 3. [x] **Closures called through a variable inlined** before the escape analysis (1, closure simplification; O3 item 6)
    (design/o5/03-closure-inlining.md, reviewed). Narrow version: closures that allocate, called once (twice with loop versions);
    what they allocate for the caller stays on the stack, as with gc. goopg: 100 closures inlined, the same speed.
-4. [ ] **Non-nil parameters across calls** (6 and 10, redundant nil-check elimination): parameters that every caller gives an address,
-   a fresh object or a checked pointer drop their checks.
+4. [x] **Non-nil arguments after calls** (6 and 10, redundant nil-check elimination) (design/o5/04-non-nil-parameters.md, reviewed:
+   the original design, non-nil parameters for all callers with LLVM `nonnull`, was unsound and of little use). Built instead: after a
+   call of a function that dereferences a parameter first, the argument variable needs no check. goopg: 215 checks fewer, the same speed.
 5. [ ] **Interprocedural constant propagation** (11): parameters with the same constant at every call, and results that are always a
    constant or an argument.
 6. [ ] **Dead arguments and unused results** (7 and 11) of functions whose callers are all known.

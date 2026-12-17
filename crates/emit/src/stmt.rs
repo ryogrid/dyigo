@@ -18,11 +18,21 @@ fn null_for(ll: &str, v: &str) -> String {
 
 impl Emit {
     pub(crate) fn stmts(&mut self, v: &[Stmt]) {
+        // Known only for the rest of the list, and not at a label, which a jump may reach.
+        let saved = self.f.after_calls.clone();
+        self.stmts_in(v);
+        self.f.after_calls = saved;
+    }
+    fn stmts_in(&mut self, v: &[Stmt]) {
+        let start = self.f.after_calls.clone();
         let mut skip = 0;
         for (i, s) in v.iter().enumerate() {
             if skip > 0 {
                 skip -= 1;
                 continue;
+            }
+            if matches!(s, Stmt::Label(_)) {
+                self.f.after_calls = start.clone();
             }
             self.make_copy(&v[i..]);
             self.append_in_place(&v[i..]);
@@ -33,6 +43,7 @@ impl Emit {
                     }
                 }
                 skip = n - 1;
+                self.f.after_calls = start.clone();
                 continue;
             }
             for v in self.f.ranges.begin.remove(&(s as *const Stmt)).unwrap_or_default() {
@@ -471,7 +482,19 @@ impl Emit {
                 let volatile = self.is_volatile(p);
                 self.store_volatile(p.ty, &v, &a, volatile);
             }
-            Stmt::Call { dsts, callee, args, .. } => self.call(s, dsts, callee, args),
+            Stmt::Call { dsts, callee, args, .. } => {
+                self.call(s, dsts, callee, args);
+                if let Callee::Static(g) = callee {
+                    for (i, a) in args.iter().enumerate() {
+                        if let (ExprKind::Var(v), Some(true)) = (&a.kind, self.checked.get(*g as usize).and_then(|c| c.get(i))) {
+                            let x = &self.p.vars[*v as usize];
+                            if !x.reassigned && !x.by_ref() {
+                                self.f.after_calls.insert(*v);
+                            }
+                        }
+                    }
+                }
+            }
             Stmt::If(c, a, b) => {
                 let c = self.cond(c);
                 let (t, f, end) = (self.new_label("then"), self.new_label("else"), self.new_label("endif"));

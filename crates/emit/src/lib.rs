@@ -12,6 +12,7 @@ mod readonly;
 mod expr;
 mod lifetime;
 mod liveness;
+mod nonnil;
 mod rtype;
 mod runtime;
 mod stmt;
@@ -105,6 +106,9 @@ struct FuncState {
     open: Option<Vec<(String, FuncId, bool)>>,
     /// Variables that never change and are not nil.
     not_nil: HashSet<VarId>,
+    /// Not nil after a call of a function that dereferences them first (nonnil.rs), up to the end of the current list of statements
+    /// or the next label.
+    after_calls: HashSet<VarId>,
     /// The number of caches for itabs.
     sites: u32,
 }
@@ -146,6 +150,8 @@ pub struct Emit {
     /// Calls and the size of the frame, see `drop_checks`.
     calls: HashMap<String, (HashSet<String>, u64)>,
     defers: defers::Defers,
+    /// For each function and parameter: dereferenced before the function can return (nonnil.rs).
+    checked: Vec<Vec<bool>>,
     /// Are reflect's own tests in the program? Only they set `reflect.callGC`.
     reflect_tests: bool,
 }
@@ -194,6 +200,7 @@ pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<
         externals: HashMap::default(), cwd: std::env::current_dir().unwrap_or_default().display().to_string(), f: FuncState::default(), strings: HashMap::default(), next: 0, rtypes: HashMap::default(),
         rtype_queue: vec![], type_ids: HashMap::default(), type_names: HashMap::default(), itabs: HashMap::default(), static_itabs: vec![], assert_sites: vec![], zero_size: 8, ntypelinks: 0, results: vec![], no_calls: vec![], level, profile, bigs: RefCell::default(), calls: HashMap::default(), defers: Default::default(),
         reflect_tests: false,
+        checked: vec![],
     };
     g.reflect_tests = g.p.funcs.iter().any(|f| f.package == "reflect_test");
     g.program();
@@ -246,6 +253,7 @@ impl Emit {
         self.p.globals = globals;
         let funcs = std::mem::take(&mut self.p.funcs);
         self.defers = defers::analyse(&self.p, &funcs);
+        self.checked = nonnil::checked_on_entry(&self.p, &funcs);
         self.no_calls = funcs.iter().map(|f| if f.external { self.intrinsics.contains_key(&f.symbol) } else { calls_nothing(&f.body) }).collect();
         self.results = funcs.iter().map(|f| f.results.iter().map(|v| self.p.vars[*v as usize].ty).collect()).collect();
         // Symbols and captures are needed while bodies are emitted.
@@ -1083,7 +1091,7 @@ impl Emit {
         match &e.kind {
             // What it is part of has been checked.
             ExprKind::Addr(_) | ExprKind::New(_) | ExprKind::Func(_) | ExprKind::Closure(_) => true,
-            ExprKind::Var(v) => self.f.not_nil.contains(v),
+            ExprKind::Var(v) => self.f.not_nil.contains(v) || self.f.after_calls.contains(v),
             ExprKind::Convert(x) => matches!(self.p.types.ukind(x.ty), Kind::Pointer(_)) && self.not_nil(x),
             _ => false,
         }
