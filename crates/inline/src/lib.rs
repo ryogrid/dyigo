@@ -522,6 +522,9 @@ impl Inliner<'_> {
         self.funcs.push(copy);
         self.costs.push(None);
         self.full_costs.push(None);
+        self.real_costs.push(None);
+        self.discounted.push(false);
+        self.noreturn.push(false);
         self.bulky.push(false);
         self.keeps.push(false);
         self.calls.push(CALL);
