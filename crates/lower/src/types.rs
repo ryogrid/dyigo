@@ -470,9 +470,7 @@ impl Lower<'_> {
         self.p.funcs[f as usize].params.insert(0, recv);
         let r = self.var(recv);
         let callee = self.method_callee(r, &path, &found, vec![], &mut args);
-        if let Callee::Static(m) = callee {
-            self.p.funcs[f as usize].wrapper_of = Some(m);
-        }
+        self.forward(&callee);
         self.call_and_return(callee, args);
         self.leave();
         f
@@ -521,9 +519,7 @@ impl Lower<'_> {
             }
         }
         let callee = self.method_callee(recv, &path, &found, vec![], &mut args);
-        if let Callee::Static(m) = callee {
-            self.p.funcs[f as usize].wrapper_of = Some(m);
-        }
+        self.forward(&callee);
         self.call_and_return(callee, args);
         self.leave();
         f

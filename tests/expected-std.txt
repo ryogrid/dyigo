@@ -3949,6 +3949,10 @@ regexp/syntax TestSimplify
 regexp/syntax TestString
 regexp/syntax TestToStringEquivalentParse
 runtime FuzzPIController
+runtime FuzzPrintComplex128
+runtime FuzzPrintComplex64
+runtime FuzzPrintFloat32
+runtime FuzzPrintFloat64
 runtime TestAbort
 runtime TestAbortInCgo
 runtime TestAbortedPanic
@@ -4077,6 +4081,8 @@ runtime TestGroupSizeZero
 runtime TestGrowWithNaN
 runtime TestGrowWithNegativeZero
 runtime TestHeapObjectsCanMove
+runtime TestHexdumpWords
+runtime TestHexdumper
 runtime TestHmapSize
 runtime TestHugeGCInfo
 runtime TestIdleMarkWorkerCount
@@ -4228,6 +4234,7 @@ runtime TestPinnerTwoPinner
 runtime TestPreemption
 runtime TestPreemptionAfterSyscall
 runtime TestPreemptionGC
+runtime TestPrintQuoted
 runtime TestPseudoRandomSend
 runtime TestRangeStringCast
 runtime TestReadMemStats

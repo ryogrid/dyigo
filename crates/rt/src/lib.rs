@@ -143,6 +143,19 @@ static CRASHING: AtomicPtr<runtime2::G> = AtomicPtr::new(std::ptr::null_mut());
 pub extern "C" fn rt_crash_fd(fd: usize) -> usize {
     CRASH_FD.swap(fd, SeqCst)
 }
+/// Lets only the first thread that reports a fatal error go on; others wait for it to end the program, as with gc
+/// (startpanic_m). The same thread may go on, to report an error while it reports one.
+pub fn first_fatal() {
+    static THREAD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    let me = unsafe { libc::gettid() };
+    match THREAD.compare_exchange(0, me, SeqCst, SeqCst) {
+        Ok(_) => {}
+        Err(t) if t == me => {}
+        Err(_) => loop {
+            unsafe { libc::pause() };
+        },
+    }
+}
 #[no_mangle]
 pub extern "C" fn rt_crashing() {
     CRASHING.store(asm::getg(), SeqCst);

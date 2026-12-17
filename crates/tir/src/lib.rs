@@ -341,6 +341,9 @@ pub enum Stmt {
     Defer { frame: VarId, closure: Expr, direct: bool, mem: Storage },
     /// In a deferred thunk: names the function about to be called.
     DeferCallee(Callee),
+    /// In a function that stands between a deferred call and a method it calls (`wrapper`): passes the right to recover on to the
+    /// callee, which is not static (design/o4/08-compatibility.md, A).
+    Forward { wrapper: FuncId, callee: Callee },
     Go(Expr),
     Recover { dst: Option<VarId>, token: Option<VarId> },
     Panic(Expr),

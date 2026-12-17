@@ -1,0 +1,20 @@
+exit 0
+value recovered: 1
+pointer recovered: 2
+method value recovered: 3
+method expr recovered: 4
+ptr method expr recovered: 5
+iface recovered: 6
+iface method value recovered: 7
+iface method expr recovered: 8
+method expr value recovered: 9
+embedded iface via itab
+rec: true
+embedded iface method value
+rec: true
+S.M expr
+rec: true
+direct s.M()
+rec: true
+I.M
+rec: true

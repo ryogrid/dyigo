@@ -339,6 +339,7 @@ impl Lower<'_> {
             self.check_iface(&x);
             let c = self.closure(t, "bound", |l, p| {
                 let x = l.reuse(x);
+                l.forward(&Callee::Method(x.clone(), i));
                 l.call_and_return(Callee::Method(x, i), p)
             });
             return self.named(c, value_name);
@@ -346,9 +347,18 @@ impl Lower<'_> {
         let (callee, bound) = self.freeze(callee, args);
         let c = self.closure(t, "bound", |l, p| {
             let args = bound.into_iter().map(|a| l.reuse(a)).chain(p).collect();
+            l.forward(&callee);
             l.call_and_return(callee, args)
         });
         self.named(c, value_name)
+    }
+    /// The current function stands between a deferred call and `callee`: it passes the right to recover on.
+    pub(crate) fn forward(&mut self, callee: &Callee) {
+        let f = self.cur();
+        match callee {
+            Callee::Static(m) => self.p.funcs[f as usize].wrapper_of = Some(*m),
+            c => self.push(Stmt::Forward { wrapper: f, callee: c.clone() }),
+        }
     }
     /// Gives the function of a closure another name.
     fn named(&mut self, c: TE, name: String) -> TE {

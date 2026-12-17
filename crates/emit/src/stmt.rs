@@ -535,6 +535,12 @@ impl Emit {
                 let (code, ..) = self.callee(c);
                 self.emit(&format!("call void @rt_defer_callee(ptr {code})"));
             }
+            Stmt::Forward { wrapper, .. } if !self.defers.may_recover[*wrapper as usize] => {}
+            Stmt::Forward { wrapper, callee } => {
+                let (code, ..) = self.callee(callee);
+                let w = self.symbol(*wrapper);
+                self.emit(&format!("call void @rt_defer_forward(ptr {w}, ptr {code})"));
+            }
             Stmt::Go(c) => {
                 let c = self.expr(c);
                 // Goroutines of the runtime do not count as those of the program (isSystemGoroutine).
@@ -1117,6 +1123,12 @@ impl Emit {
         self.emit(&format!("call void @rt_print_string(ptr {p}, i64 {})", s.len()));
     }
     fn print(&mut self, v: &str, t: Ty) {
+        // Values of the runtime's type `quoted` are printed quoted, as gc does (walkPrint).
+        if self.p.types.name(t) == "runtime.quoted" {
+            let (p, n) = self.parts(t, v);
+            self.emit(&format!("call void @rt_print_quoted(ptr {p}, i64 {n})"));
+            return;
+        }
         let types = &self.p.types;
         match types.ukind(t) {
             Kind::Basic(Basic::Bool) => self.emit(&format!("call void @rt_print_bool(i8 zeroext {v})")),

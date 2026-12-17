@@ -243,7 +243,7 @@ impl Inliner<'_> {
         self.next_label = 0;
         let mut size = 0;
         walk_mut(&mut body, &mut |s| {
-            skip |= matches!(s, Stmt::DeferCallee(_));
+            skip |= matches!(s, Stmt::DeferCallee(_) | Stmt::Forward { .. });
             self.next_label = self.next_label.max(s.label_mut().map_or(0, |l| *l));
             size += 1;
             s.exprs(&mut |e| size += nodes(e));

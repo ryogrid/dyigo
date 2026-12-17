@@ -87,7 +87,7 @@ pub fn direct_calls(p: &mut Program, hints: Option<Hints>) {
         // Deferred wrappers name the function that they call, for `recover`.
         let g = &mut x.p.funcs[f];
         let mut skip = g.wrapper_of.is_some() || in_runtime(&g.package);
-        walk(&g.body, &mut |s| skip |= matches!(s, Stmt::DeferCallee(_)));
+        walk(&g.body, &mut |s| skip |= matches!(s, Stmt::DeferCallee(_) | Stmt::Forward { .. }));
         if !skip {
             let body = std::mem::take(&mut g.body);
             x.f = f as FuncId;

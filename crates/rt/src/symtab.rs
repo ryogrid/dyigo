@@ -778,6 +778,7 @@ unsafe fn level() -> usize {
 
 /// Reports an error for which no goroutine in particular is to blame. On g0.
 pub unsafe fn fatal_all(msg: &str) -> ! {
+    crate::first_fatal();
     crate::rt_crashing();
     crate::write_stderr(format!("fatal error: {msg}\n").as_bytes());
     if level() > 0 {
@@ -801,6 +802,7 @@ unsafe fn print_runtime_stack(g0: *mut G, pc: usize, trap: bool, fp: usize) {
 /// Reports an error of the current goroutine found by this library.
 #[inline(never)]
 pub unsafe fn fatal(msg: &str) -> ! {
+    crate::first_fatal();
     crate::rt_crashing();
     crate::write_stderr(format!("fatal error: {msg}\n").as_bytes());
     if level() > 0 && !getg().is_null() {

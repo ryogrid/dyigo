@@ -45,7 +45,7 @@ macro_rules! walkers {
                             f(e);
                         }
                     }
-                    Stmt::DeferCallee(callee) => {
+                    Stmt::DeferCallee(callee) | Stmt::Forward { callee, .. } => {
                         if let Callee::Value(e) | Callee::Known(_, e) | Callee::Method(e, _) = callee {
                             f(e);
                         }
