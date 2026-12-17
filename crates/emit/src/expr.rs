@@ -711,7 +711,7 @@ impl Emit {
         self.cond_br(&c, &b, &a);
         self.label(&a);
         let t = self.offset(&w, 8);
-        let t = self.val(&format!("load ptr, ptr {t}, !invariant.load !{{}}"));
+        let t = self.val(&format!("load ptr, ptr {t}, !invariant.load !{{}}, !nonnull !{{}}, !noundef !{{}}"));
         self.label(&b);
         self.val(&format!("phi ptr [null, %{from}], [{t}, %{a}]"))
     }

@@ -25,9 +25,12 @@ As asked on 2026-12-16; earlier open items keep their place after these.
 2. [-] **Tail duplication threshold** (B1): measured (design/llvm-hints/02): text +1.1 %, no gain; not adopted.
 3. [x] **`noundef`** (A2) on parameters, results and loads with `!range`, except packed words (design/llvm-hints/03, reviewed):
    goopg neutral, text −5.6 KB. `DYIGO_NO_NOUNDEF` turns it off.
-4. [ ] **Function specialization of literal constants** (B2) within modules, measured against O5.11.
-5. [ ] **DFA jump threading and LoopVersioningLICM** (B3), measured.
-6. [ ] **Metadata on loads of runtime data, and `dereferenceable` where non-nil is proven** (A6, the rest of A4).
+4. [-] **Function specialization of literal constants** (B2): measured (design/llvm-hints/04-05-options.md): text +10 %, TPC-H
+   within noise; not adopted. O5.11 stays.
+5. [x] **DFA jump threading and LoopVersioningLICM** (B3): DFA no change, not adopted; LoopVersioningLICM on by default (TPC-H 2–4 %
+   faster, text +13 KB).
+6. [x] **`dereferenceable_or_null`/`align` on pointers to structs with pointers, `!nonnull` on itab and func value words** (A4, A6)
+   (design/llvm-hints/06, reviewed): text −43 KB, speed within noise.
 
 ## Measurements
 

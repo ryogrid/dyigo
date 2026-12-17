@@ -77,7 +77,7 @@ impl Emit {
                 let f = self.expr(e);
                 self.check_pointer(e, &f);
                 let f = null(&f).to_string();
-                (self.val(&format!("load ptr, ptr {f}")), f, None)
+                (self.val(&format!("load ptr, ptr {f}, !nonnull !{{}}, !noundef !{{}}")), f, None)
             }
             Callee::Known(f, e) => {
                 let v = self.expr(e);
@@ -89,7 +89,8 @@ impl Emit {
                 let (itab, data) = self.parts(e.ty, &v);
                 self.nil_check(&itab);
                 let slot = self.offset(&itab, 24 + 8 * *i as u64);
-                (self.val(&format!("load ptr, ptr {slot}, !invariant.load !{{}}")), "null".into(), Some(data))
+                // Every slot of an itab holds a method (design/llvm-hints/06).
+                (self.val(&format!("load ptr, ptr {slot}, !invariant.load !{{}}, !nonnull !{{}}, !noundef !{{}}")), "null".into(), Some(data))
             }
         }
     }

@@ -104,6 +104,11 @@ impl Target {
         if !args.iter().any(|a| a.starts_with("-inline-threshold")) {
             args.push(format!("-inline-threshold={INLINE_THRESHOLD}"));
         }
+        // Loops versioned on run-time checks of aliasing, so that loads and stores can leave them: TPC-H on goopg 2 to 4 %
+        // faster, text 0.03 % larger (design/llvm-hints/04-05-options.md).
+        if !args.iter().any(|a| a.starts_with("-enable-loop-versioning-licm")) {
+            args.push("-enable-loop-versioning-licm".into());
+        }
         Target { opt, cpu, features: features.into(), passes: std::env::var("DYIGO_PASSES").ok(), args }
     }
     /// For the processor of this machine.

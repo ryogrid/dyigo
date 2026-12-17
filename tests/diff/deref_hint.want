@@ -1,0 +1,5 @@
+exit 0
+5 9 true
+15
+7
+runtime error: invalid memory address or nil pointer dereference

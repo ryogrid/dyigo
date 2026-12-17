@@ -404,8 +404,19 @@ impl Emit {
         // Go has no undefined values: parameters and results of functions with a Go body are noundef, except words packed from
         // structs, whose padding is undefined (design/llvm-hints/03).
         let defined = !f.external && !f.c_frame && f.abi0.is_none() && !self.intrinsics.contains_key(&key) && std::env::var_os("DYIGO_NO_NOUNDEF").is_none();
-        let nu = |e: &Self, t: Ty| if defined && e.packed(t).is_none() { " noundef" } else { "" };
-        let ret_nu = if defined && self.llty_results(&results) != "void" && results.iter().all(|t| self.packed(*t).is_none()) { "noundef " } else { "" };
+        let nu = |e: &Self, t: Ty| match (defined && e.packed(t).is_none(), e.deref_hint(t)) {
+            (false, _) => String::new(),
+            (true, Some(h)) => format!(" noundef {h}"),
+            (true, None) => " noundef".into(),
+        };
+        let ret_nu = if defined && self.llty_results(&results) != "void" && results.iter().all(|t| self.packed(*t).is_none()) {
+            match results[..] {
+                [t] if !self.by_address(t) => self.deref_hint(t).map_or("noundef ".into(), |h| format!("noundef {h} ")),
+                _ => "noundef ".to_string(),
+            }
+        } else {
+            String::new()
+        };
         let p: Vec<_> = params.iter().map(|t| format!(", {}{}", self.llparam(*t), nu(self, *t))).collect();
         // A nosplit function does not check the stack guard, so a call of it is no safe point: loops that call nothing else need
         // their poll, or a collection waits for them (forEachP) with the write barrier on.
@@ -1416,7 +1427,23 @@ impl Emit {
             return self.aggregate(&ll, &parts);
         }
         let align = self.p.types.size_align(t).1;
+        if let Some((size, a)) = self.deref_size(t) {
+            return self.val(&format!("load {ll}, ptr {p}, align {align}, !dereferenceable_or_null !{{i64 {size}}}, !align !{{i64 {a}}}"));
+        }
         self.val(&format!("load {ll}, ptr {p}, align {align}"))
+    }
+    /// For a pointer to a struct with pointers of 8 to 512 bytes, whose last field has a size: the size and alignment that LLVM
+    /// may assume of what it points to, unless it is nil (design/llvm-hints/06). With pointers, the collector and checkptr
+    /// require a real object of that type; a trailing field of size 0 makes Go's size larger than that of C's overlays.
+    fn deref_size(&self, t: Ty) -> Option<(u64, u64)> {
+        let Kind::Pointer(e) = *self.p.types.ukind(t) else { return None };
+        let Kind::Struct(f) = self.p.types.ukind(e) else { return None };
+        let (size, align) = self.p.types.size_align(e);
+        let last = f.last().map_or(0, |f| self.p.types.size_align(f.ty).0);
+        (self.p.types.has_pointers(e) && (8..=512).contains(&size) && last > 0 && std::env::var_os("DYIGO_NO_DEREF").is_none()).then_some((size, align))
+    }
+    fn deref_hint(&self, t: Ty) -> Option<String> {
+        self.deref_size(t).map(|(size, align)| format!("dereferenceable_or_null({size}) align {align}"))
     }
     fn to_first_class(&mut self, t: Ty, v: &str) -> String {
         if self.by_address(t) && !self.huge(t) {
