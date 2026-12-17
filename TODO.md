@@ -13,7 +13,8 @@ As asked on 2026-12-16; earlier open items keep their place after these.
 2. [x] **M7 cgo in the standard library** (`net`, `os/user`): the files that import "C", as gc builds them with cgo.
 3. [x] **M7 the rest of the cgo contract**: `runtime.SetCgoTraceback`, forwarding of signals to handlers of C. Open:
    `runtime/cgo/*.c` and library modes (M7 below); tests that need CPU profiles.
-4. Then the open items as before: B1-7 (P-256, peak memory; bent again for the suites that build now, and the report), O4 item 7
+4. **O5** (below): ten techniques of the catalogue, in order (asked on 2026-12-17).
+5. Then the open items as before: B1-7 (P-256, peak memory; bent again for the suites that build now, and the report), O4 item 7
    (R4, branch `wip/r4-busywait`), O4's items of compatibility.
 
 ## Measurements
@@ -539,6 +540,29 @@ Requested: the suites sweet and bent of golang/benchmarks, gc go1.27.4 with `GOA
    99 benchmarks of all 47 suites, time 0.815; sweet 8 benchmarks of 7 programs with tile38, time 0.947, peak RSS 1.20 (was 1.39).
 8. [ ] After the second run: assembly or the Go version per package (xxhash's DigestBytes/100B 25.7 ns with its assembly, 3.9 ns with
    its Go version, gc 16.4); go-metrics Histogram (1.34); the rest of P-256 in ecies (1.18); memory per goroutine (etcd 1.5).
+
+## O5 Techniques of the catalogue (design/go-appricable-optimization-methods.md, sections 1 to 11)
+
+Asked on 2026-12-17: ten techniques of sections 1 to 11 that dyigo lacks, that LLVM does not do from dyigo's IR, and whose benefit is
+worth the cost, in this order. Chosen with an agent's survey of the code and probes. LLVM's interprocedural passes only reach functions
+of internal linkage, about a fifth of all; other modules see the rest as declarations with nothing but `nounwind`. Each gets a design in
+[design/o5/](design/o5/) that an agent reviews before it is built.
+
+1. [ ] **Attributes of functions for other modules** (11, attribute inference, side-effect analysis): memory effects, `willreturn`,
+   `nonnull`/`noalias`/`align` results, `returned` arguments, inferred for the whole program and put on declarations.
+2. [ ] **Cold paths cheap for the inliner** (11, partial inlining): calls in blocks that end in a panic or return an error do not count
+   fully, so fast paths get inlined.
+3. [ ] **Closures called through a variable inlined** before the escape analysis (1, closure simplification; O3 item 6).
+4. [ ] **Non-nil parameters across calls** (6 and 10, redundant nil-check elimination): parameters that every caller gives an address,
+   a fresh object or a checked pointer drop their checks.
+5. [ ] **Interprocedural constant propagation** (11): parameters with the same constant at every call, and results that are always a
+   constant or an argument.
+6. [ ] **Dead arguments and unused results** (7 and 11) of functions whose callers are all known.
+7. [ ] **Pointer arguments as scalars** (11, by-pointer argument scalarization): non-escaping pointers to small structs that the
+   callee only reads.
+8. [ ] **Results written into their destination** (2, copy elision): `g = mk()` without a temporary and a copy.
+9. [ ] **Buffers reused in loops** (9, in-loop allocation hoisting): `make` of a loop-invariant size that does not escape the iteration.
+10. [ ] **One lookup for "insert if absent"** in maps (6, redundancy elimination): `if _, ok := m[k]; !ok { m[k] = v }` and the like.
 
 ## S1 Goroutine stacks
 
