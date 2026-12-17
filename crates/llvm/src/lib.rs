@@ -44,6 +44,7 @@ extern "C" {
     fn LLVMDisposeTargetMachine(t: Ref);
     fn LLVMGetHostCPUName() -> *mut c_char;
     fn LLVMGetHostCPUFeatures() -> *mut c_char;
+    fn LLVMPassBuilderOptionsSetDebugLogging(o: Ref, on: c_int);
     fn LLVMCreatePassBuilderOptions() -> Ref;
     fn LLVMDisposePassBuilderOptions(o: Ref);
     fn LLVMRunPasses(m: Ref, passes: *const c_char, tm: Ref, o: Ref) -> Ref;
@@ -213,6 +214,10 @@ fn compile_module(name: &str, ir: String, t: &Target, out: Option<&Path>, print:
         let passes = t.passes.as_deref().unwrap_or(if opt == OptLevel::None { "default<O0>" } else { "default<O3>" });
         let passes = CString::new(format!("{passes},function(place-safepoints)")).unwrap();
         let opts = Guard::new(LLVMCreatePassBuilderOptions(), LLVMDisposePassBuilderOptions);
+        // For finding out what runs: DYIGO_PASS_LOG prints each pass of LLVM's pipeline as it runs.
+        if std::env::var_os("DYIGO_PASS_LOG").is_some() {
+            LLVMPassBuilderOptionsSetDebugLogging(opts.get(), 1);
+        }
         let err = LLVMRunPasses(module.get(), passes.as_ptr(), tm.get(), opts.get());
         if !err.is_null() {
             let m = LLVMGetErrorMessage(err);
