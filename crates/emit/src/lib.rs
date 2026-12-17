@@ -150,6 +150,19 @@ pub struct Emit {
     reflect_tests: bool,
 }
 
+/// The attributes of calls that only panic. A panic runs deferred functions inside the call, which may read anything; what they
+/// write is seen where execution resumes, at a checkpoint (`returns_twice`), never after the call (design/o2/02,
+/// design/o5/01-function-attributes.md). So LLVM may infer that a function whose only writes are such calls reads memory.
+/// At -O0 only `noreturn cold`: LLVM's FastISel drops calls that do not write memory and whose result is unused.
+pub(crate) fn panics() -> &'static str {
+    if OPTIMIZE.load(std::sync::atomic::Ordering::Relaxed) { " memory(read) noreturn cold" } else { " noreturn cold" }
+}
+static OPTIMIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Whether LLVM will optimise the modules (not -O0).
+pub fn set_optimize(on: bool) {
+    OPTIMIZE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Variables of more bytes are not split, see `keep_whole`.
 const WHOLE: u64 = 256;
 
@@ -1010,7 +1023,7 @@ impl Emit {
         let (bad, ok) = (self.new_label("bad"), self.new_label("ok"));
         self.cond_br(c, &bad, &ok);
         self.label(&bad);
-        self.emit(&format!("call void {call}"));
+        self.emit(&format!("call void {call}{}", panics()));
         self.term("unreachable");
         self.label(&ok);
     }
@@ -1092,7 +1105,7 @@ impl Emit {
         // LLVM's pass ImplicitNullChecks may leave the check to the processor, see crates/rt/src/signal.rs.
         self.term(&format!("br i1 {c}, label %{bad}, label %{ok}, !make.implicit !{{}}"));
         self.label(&bad);
-        self.emit("call void @rt_panic_nil(ptr nest null)");
+        self.emit(&format!("call void @rt_panic_nil(ptr nest null){}", panics()));
         self.term("unreachable");
         self.label(&ok);
     }

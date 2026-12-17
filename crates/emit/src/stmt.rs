@@ -554,7 +554,7 @@ impl Emit {
             }
             Stmt::Panic(e) => {
                 let v = self.expr(e);
-                self.emit(&format!("call void @\"runtime.gopanic\"(ptr nest null, {{ptr, ptr}} {v}) cold noreturn"));
+                self.emit(&format!("call void @\"runtime.gopanic\"(ptr nest null, {{ptr, ptr}} {v}){}", crate::panics()));
                 self.term("unreachable");
             }
             Stmt::Print { args, newline } => {
@@ -753,7 +753,7 @@ impl Emit {
             }
             Stmt::PanicRangeState(e) => {
                 let v = self.expr(e);
-                self.emit(&format!("call void @rt_panic_range_state(ptr nest null, i64 {v})"));
+                self.emit(&format!("call void @rt_panic_range_state(ptr nest null, i64 {v}){}", crate::panics()));
                 self.term("unreachable");
             }
         }
@@ -798,7 +798,7 @@ impl Emit {
             self.cond_br(&hit, &good, &bad);
             self.label(&bad);
             let (st, wt) = (self.rtype(x.ty), self.rtype(t));
-            self.emit(&format!("call void @rt_panic_assert(ptr nest null, ptr {st}, ptr {w}, ptr {wt})"));
+            self.emit(&format!("call void @rt_panic_assert(ptr nest null, ptr {st}, ptr {w}, ptr {wt}){}", crate::panics()));
             self.term("unreachable");
         }
         self.label(&good);

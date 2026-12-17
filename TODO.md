@@ -548,8 +548,10 @@ worth the cost, in this order. Chosen with an agent's survey of the code and pro
 of internal linkage, about a fifth of all; other modules see the rest as declarations with nothing but `nounwind`. Each gets a design in
 [design/o5/](design/o5/) that an agent reviews before it is built.
 
-1. [ ] **Attributes of functions for other modules** (11, attribute inference, side-effect analysis): memory effects, `willreturn`,
-   `nonnull`/`noalias`/`align` results, `returned` arguments, inferred for the whole program and put on declarations.
+1. [x] **Attributes of functions for other modules** (11, attribute inference, side-effect analysis)
+   (design/o5/01-function-attributes.md). After review: calls that only panic are `memory(read) noreturn cold`, so that LLVM infers
+   `memory(read)` and the like for functions with checks (before, every function with a check wrote all memory); two calls of a
+   checked reader merge. The analysis on TIR for declarations is not built: the frequent callees would gain nothing. goopg the same.
 2. [ ] **Cold paths cheap for the inliner** (11, partial inlining): calls in blocks that end in a panic or return an error do not count
    fully, so fast paths get inlined.
 3. [ ] **Closures called through a variable inlined** before the escape analysis (1, closure simplification; O3 item 6).
