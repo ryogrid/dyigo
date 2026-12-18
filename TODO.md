@@ -31,6 +31,9 @@ As asked on 2026-12-16; earlier open items keep their place after these.
    faster, text +13 KB).
 6. [x] **`dereferenceable_or_null`/`align` on pointers to structs with pointers, `!nonnull` on itab and func value words** (A4, A6)
    (design/llvm-hints/06, reviewed): text −43 KB, speed within noise.
+7. [x] **Fields and globals read in loops, out of them** (from bench/fft): versioned loops with a run-time check that the written
+   slices do not overlap what is read (design/llvm-hints/07, reviewed). Methods looping over slice fields are vectorized (micro-
+   benchmark 2x); goopg and the FFT neutral.
 
 ## Measurements
 

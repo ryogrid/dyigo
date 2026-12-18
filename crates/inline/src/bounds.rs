@@ -27,9 +27,11 @@ pub fn split_loops(p: &mut Program) {
     for f in &mut p.funcs {
         walk_mut(&mut f.body, &mut |s| next = s.label_mut().map_or(next, |l| next.max(*l)));
     }
+    // First the headers of slices, so that the loops here see them as variables (design/llvm-hints/07).
+    let skip = if std::env::var_os("DYIGO_NO_HOIST").is_none() { super::hoist::hoist_headers(p, &mut next) } else { HashSet::default() };
     let mut funcs = std::mem::take(&mut p.funcs);
-    for f in funcs.iter_mut().filter(|f| !super::in_runtime(&f.package)) {
-        let mut b = Splitter { p, next };
+    for (id, f) in funcs.iter_mut().enumerate().filter(|(_, f)| !super::in_runtime(&f.package)) {
+        let mut b = Splitter { p, next, skip: &skip, func: id as FuncId };
         b.list(&mut f.body);
         next = b.next;
     }
@@ -39,6 +41,9 @@ pub fn split_loops(p: &mut Program) {
 struct Splitter<'a> {
     p: &'a Program,
     next: LabelId,
+    /// Loops that run only if something overlaps (hoist.rs): not worth a third and fourth version.
+    skip: &'a HashSet<(FuncId, LabelId)>,
+    func: FuncId,
 }
 
 /// What a loop does with its counter.
@@ -53,7 +58,10 @@ struct Counted {
 impl Splitter<'_> {
     fn list(&mut self, list: &mut [Stmt]) {
         for s in list {
-            if let Stmt::Loop { body, post, .. } = s {
+            if let Stmt::Loop { label, body, post } = s {
+                if self.skip.contains(&(self.func, *label)) {
+                    continue;
+                }
                 if let Some((cond, fast)) = self.split(body, post) {
                     let Stmt::Loop { label, post, .. } = &*s else { unreachable!() };
                     let mut fast = Stmt::Loop { label: *label, body: fast, post: post.clone() };
