@@ -1,5 +1,0 @@
-# task: page-13.5-a1
-# transport: task packet
-# rc: 0
-
-EDITED: added stack::resume step before rt_resume (unwind flowchart + note), Stmt::Forward emission of rt_defer_forward for non-static callees, panics() call attributes, new sources stack.rs/call.rs, re-pointed changed-file links

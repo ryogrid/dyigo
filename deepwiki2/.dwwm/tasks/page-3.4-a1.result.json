@@ -1,1 +1,0 @@
-{"text": "EDITED: noted that Go assembly objects now also come from std packages with the overlay asm rule (Package::std_asm), re-pointed links of changed sources"}

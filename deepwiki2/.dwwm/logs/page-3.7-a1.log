@@ -1,5 +1,0 @@
-# task: page-3.7-a1
-# transport: task packet
-# rc: 0
-
-EDITED: documented std packages opted into Go assembly via overlay rule asm / Package::std_asm (intro, collect responsibility, sequence-diagram filter label, Rule re-quoted with asm field, overlay paragraph, scope-limit edge case, key-files rows, added overlay/MANIFEST source), updated newstack calls to the 3-arg form, fixed TIR Function line numbers, re-pointed changed-file links

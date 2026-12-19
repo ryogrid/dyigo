@@ -1,5 +1,0 @@
-# task: page-5-a1
-# transport: task packet
-# rc: 0
-
-EDITED: re-quoted Package with new std_asm field and explained it; added asm to MANIFEST rule list; updated assembly-policy bullet for std asm packages; fixed Program/Found line numbers; re-pointed changed-file links and added goasm.rs to sources

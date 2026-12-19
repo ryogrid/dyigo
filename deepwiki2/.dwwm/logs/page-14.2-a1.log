@@ -1,5 +1,0 @@
-# task: page-14.2-a1
-# transport: task packet
-# rc: 0
-
-EDITED: documented the new MANIFEST `asm` rule (Rule.asm, Package.std_asm; crypto/internal/fips140/nistec keeps gc assembly with purego/noasm off) in the intro, Responsibilities and Internal structure; re-pointed links for MANIFEST, overlay.rs, lib.rs

@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: diff only touches driver usage text, emit set_optimize call and load std_asm/purego tag logic; none affect scanner, SourceMap, parse/add flow or print_errors described on the page"}

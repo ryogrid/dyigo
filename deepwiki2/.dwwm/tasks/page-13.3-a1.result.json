@@ -1,1 +1,0 @@
-{"text": "EDITED: re-pointed changed-source links, added stack::release in rt_gdestroy, G::runs in execute, cpuprof hooks (link to 13.13), runtime-lock contention accounting bullet, and deep-stack segment limit"}

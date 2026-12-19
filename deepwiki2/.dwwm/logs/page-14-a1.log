@@ -1,5 +1,0 @@
-# task: page-14-a1
-# transport: task packet
-# rc: 0
-
-EDITED: added the new MANIFEST asm rule (Rule.asm quote, Package::std_asm tag clearing, nistec P-256 exception), noted cgo for net and os/user, updated 14.1 rule list, re-pointed changed-file links and added goasm.rs source

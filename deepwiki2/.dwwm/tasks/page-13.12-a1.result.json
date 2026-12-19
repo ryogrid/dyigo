@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: diff only adds rt_print_quoted declaration, cpuprof module, lock-profile hooks and first_fatal, none of which touch the crypto/CRC/memmove/bytealg/getrandom primitives this page documents"}

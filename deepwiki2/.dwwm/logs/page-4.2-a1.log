@@ -1,5 +1,0 @@
-# task: page-4.2-a1
-# transport: task packet
-# rc: 0
-
-NO_CHANGE: load/src/lib.rs diff only adds Package.std_asm and purego/noasm tag logic for std assembly; the page only cites Loader.next_id passed to parse, which is unchanged

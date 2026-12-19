@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: the diff only adds nonnull/noundef metadata to type_word and itab loads, panic call-site attributes, rt_print_quoted, slice-buffer reuse, new lock-profile hooks, first_fatal, the cpuprof module and the rt_abort change; nothing the page describes (rt_eq, rt_iface_eq, strings, rt_small_ints, type_dyigo/map_dyigo overlay, CALLED entries, header fields) changed"}

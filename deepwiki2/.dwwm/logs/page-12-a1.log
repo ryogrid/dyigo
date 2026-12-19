@@ -1,5 +1,0 @@
-# task: page-12-a1
-# transport: task packet
-# rc: 0
-
-EDITED: added -enable-loop-versioning-licm default arg, DYIGO_PASS_LOG and compile example PRINT mode; updated Module/OptLevel/Target line numbers and re-pointed changed-file source links

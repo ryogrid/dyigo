@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: the diff only touches driver cgo help text, an emit set_optimize call and the loader std_asm flag, none of which this page describes (Loader::parse, branch checks and error reporting are unchanged)"}

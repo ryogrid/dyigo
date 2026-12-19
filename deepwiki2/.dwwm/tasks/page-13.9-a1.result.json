@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: diff only adds asm rule, cpuprof hooks, segmented-stack and profiling fields, and new MANIFEST entries (profbuf.go, net/os/user cgo), none of which alter netpoll, timer, trace stub or quoted Schedt content"}

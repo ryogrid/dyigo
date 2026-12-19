@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: main.rs diff only edits the usage text and adds a dyigo_emit::set_optimize call before emit, so POOL, the release call sites and free_front_end described on the page are unchanged"}

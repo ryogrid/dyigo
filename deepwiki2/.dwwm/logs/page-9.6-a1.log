@@ -1,5 +1,0 @@
-# task: page-9.6-a1
-# transport: task packet
-# rc: 0
-
-EDITED: noted the two new HOOKS entries (runtime.rtRecordUnlock, runtime.rtStoreLockProfile) and matching Hooks fields record_unlock/store_lock_profile in the runtime function tables section; re-pointed the 5 changed source links to the new commit

@@ -1,5 +1,0 @@
-# task: page-10.3-a1
-# transport: task packet
-# rc: 0
-
-EDITED: documented hoist_headers pre-pass and skip set in split_loops/Splitter (re-quoted Splitter, updated sequence and split flowcharts, key files, responsibilities, edge cases, linked 10.7), added hoist.rs to sources, re-pointed source links

@@ -1,5 +1,0 @@
-# task: page-10.1-a1
-# transport: task packet
-# rc: 0
-
-EDITED: documented cold-branch cost discount (is_cold, COLD_MAX, real_costs/discounted, noreturn), closure expansion through variables (closure_calls/closure_target/expanded), Stmt::Forward skip; re-quoted Inliner and Cost, updated three diagrams, line refs, constants, links and sources

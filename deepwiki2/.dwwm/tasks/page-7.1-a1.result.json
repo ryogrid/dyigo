@@ -1,1 +1,0 @@
-{"text": "NO_CHANGE: main.rs diff only updates the cgo help text and adds dyigo_emit::set_optimize before emit; the directives/gccheck::check call sites, in_std filtering and complete option the page describes are unchanged"}

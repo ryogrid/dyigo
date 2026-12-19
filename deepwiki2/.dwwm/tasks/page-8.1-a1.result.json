@@ -1,1 +1,0 @@
-{"text": "EDITED: added Stmt::Forward to the Stmt quote with a bullet explaining it (lowering forward/wrapper_of, emit rt_defer_forward, devirt/inliner skip), noted new pub mod callers (known_callers) in responsibilities/key files/re-exports/sources, noted set_optimize call in front_end, shifted tir line citations by +1, re-pointed changed-file links to the new commit"}
