@@ -1,0 +1,5 @@
+# task: page-5.4-a1
+# transport: task packet
+# rc: 0
+
+EDITED: noted in the Standard library edge case that the driver usage text now names net and os/user as std packages that may import C (unless CGO_ENABLED=0 or netgo/osusergo), and re-pointed main.rs/lib.rs source links to the current commit; loader cgo logic unchanged

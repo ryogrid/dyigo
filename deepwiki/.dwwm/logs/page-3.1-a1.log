@@ -1,0 +1,5 @@
+# task: page-3.1-a1
+# transport: task packet
+# rc: 0
+
+EDITED: noted USAGE's new cgo paragraph (net/os/user, netgo/osusergo), added -enable-loop-versioning-licm to Target.args, DYIGO_PASS_LOG env var, dyigo_emit::set_optimize call for -O0, refreshed shifted line numbers, re-pointed main.rs/lib.rs links and added crates/emit/src/lib.rs to sources

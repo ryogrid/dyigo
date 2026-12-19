@@ -1,0 +1,12 @@
+{
+  "id": "page-5.3-a1",
+  "kind": "patch",
+  "title": "patch page: Build Tags and File Selection",
+  "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-5.3-a1.prompt.md",
+  "expected": {
+    "target_file": "/home/claude/dyigo/deepwiki2/5-Package-Loading/5.3-Build-Tags-and-File-Selection.md",
+    "result_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-5.3-a1.result.json"
+  },
+  "attempt": 1,
+  "issued_at": "2026-12-19T04:39:39Z"
+}

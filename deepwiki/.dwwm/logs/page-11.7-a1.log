@@ -1,0 +1,5 @@
+# task: page-11.7-a1
+# transport: task packet
+# rc: 0
+
+EDITED: noted nonnull/noundef metadata on itab Fun-slot and itab.Type loads, panics() attributes on rt_panic_assert calls, re-pointed changed-file source links to 6b7e8bc

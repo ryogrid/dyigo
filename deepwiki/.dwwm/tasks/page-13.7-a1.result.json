@@ -1,0 +1,1 @@
+{"text": "EDITED: re-quoted Table (read field) and documented release/MAPPED madvise, executable-range check in find, rt_cgo_frames and SetCgoTraceback (no longer a no-op), cgo callback PCs in collect_pcs, walk_physical/expand_physical with link to 13.13, stack::top bound, first_fatal; updated source lists and links"}

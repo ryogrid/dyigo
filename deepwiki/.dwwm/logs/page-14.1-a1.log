@@ -1,0 +1,5 @@
+# task: page-14.1-a1
+# transport: task packet
+# rc: 0
+
+EDITED: added the new MANIFEST asm rule (Rule.asm, Package::std_asm, purego/noasm clearing, goasm), new MANIFEST entries nistec asm and net/os/user cgo, updated syntax words, sequence label, and re-pointed changed-file links

@@ -1,0 +1,1 @@
+{"text": "EDITED: added set_optimize/panics(), nonnil::checked_on_entry, Emit::interprocedural (constant/unused params), reflect_tests liveness skip and noundef/dereferenceable hints; re-quoted Emit with checked/ipo/reflect_tests, updated line numbers, both diagrams, source links and nonnil.rs in sources"}

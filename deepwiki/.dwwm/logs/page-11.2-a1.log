@@ -1,0 +1,5 @@
+# task: page-11.2-a1
+# transport: task packet
+# rc: 0
+
+EDITED: updated tir Global/Data line citations (174->175, 184->185) and re-pointed links for the four changed source files to the current commit; the rest of the change (noundef/deref hints, IPO, panics attrs, set_optimize) does not affect this page

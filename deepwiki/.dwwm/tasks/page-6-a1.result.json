@@ -1,0 +1,1 @@
+{"text": "NO_CHANGE: driver diff only touches the cgo help text and adds dyigo_emit::set_optimize before emit; the Checker setup and check_package calls the page describes are unchanged"}

@@ -1,0 +1,5 @@
+# task: page-6.1-a1
+# transport: task packet
+# rc: 0
+
+NO_CHANGE: driver diff only edits the cgo usage text and adds dyigo_emit::set_optimize before emit, neither touches how the Checker is configured or check_package is driven

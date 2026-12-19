@@ -1,0 +1,5 @@
+# task: page-11.8-a1
+# transport: task packet
+# rc: 0
+
+EDITED: added edge-case note that Emit::func skips liveness analysis for reflect functions unless reflect_test is present (callGC), and re-pointed lib.rs, panic.rs, overlay.rs source links to the new commit

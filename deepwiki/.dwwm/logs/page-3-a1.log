@@ -1,0 +1,5 @@
+# task: page-3-a1
+# transport: task packet
+# rc: 0
+
+EDITED: noted std_asm packages in goasm.rs summary and design note, added dyigo_emit::set_optimize step to data flow, updated Module line number to 192, re-pointed changed-file links

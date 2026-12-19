@@ -1,0 +1,5 @@
+# task: page-14.3-a1
+# transport: task packet
+# rc: 0
+
+EDITED: intro now notes the new MANIFEST asm rule exception (crypto/internal/fips140/nistec assembled, overlay-adapted packages never); re-pointed source links of the 8 changed files to 6b7e8bcc; rest unaffected (EscapeNonString, goamd64, uintptrescapes, rt_cpuid unchanged)
