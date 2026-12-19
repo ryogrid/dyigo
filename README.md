@@ -1,114 +1,194 @@
 # dyigo (DYI — Dive, Yield, Innovate)
 
-A compiler for Go **1.27.4** written in Rust, generating code through LLVM, with
-a Rust port of the Go runtime. It is derived from the official Go distribution,
-which is included as the submodule `reference/go` and serves as the reference
-for all behaviour. The only target is x86-64 Linux.
+A compiler for Go **1.27.4** written in Rust, generating code through LLVM 18, with a Rust port of the Go runtime. The official Go
+distribution is the submodule `reference/go`: its standard library is compiled from source, and it is the reference for all
+behaviour. The only target is x86-64 Linux.
 
-The aim is programs that are **faster than those of the official compiler**, by the optimiser of LLVM and by
-optimisations that the official compiler leaves out to compile quickly. Compiling may take longer in return.
+The aim is programs that are **faster than those of the official compiler (gc)**, by LLVM's optimiser and by optimisations that gc
+leaves out to compile quickly. Compiling takes longer in return.
 
 ## Status
 
-- **Language:** all of Go 1.27. Of the official tests in `test/`, 2423 pass, one fails, which needs precise scanning of
-  stacks, and 10 need something that is not supported yet.
-- **Standard library:** compiled from the official sources, with small adaptations in `overlay/`. Nearly all of its own
-  tests pass.
-- **Runtime:** the scheduler is a port of the official one to Rust. Allocator and concurrent garbage collector are the official
-  Go files. Stacks are scanned conservatively.
-- **cgo** works in both directions, with the official calling convention between Go and C.
-- **Modules:** `go.mod` with `replace`, `vendor` and the module cache. Nothing is downloaded.
-- **Go assembly:** `.s` files of packages outside the standard library are assembled by gc's assembler (from the oracle
-  toolchain, `tools/build-oracle.sh`) and linked through ABI0 wrappers (design/goasm); the standard library's assembly is replaced by
-  Go and Rust variants.
-- **Missing:** CPU profiles and execution traces of the compiled programs.
-
-The state in detail and the plans are in [TODO.md](TODO.md), the design is in [design/](design/README.md). Every
-optimisation gets a design, is reviewed before it is built, and is checked with the official tests, the tests of the library,
-differential tests against go1.27.4 (`tests/diff`) under stress of the collector, and goopg.
-
-## Speed
-
-The first large program is goopg, a clone of PostgreSQL in Go. Compared with go1.27.4 on the same machine (16 threads;
-commit f59c9f8; other jobs ran on the machine at times, so the elapsed times vary by a few per cent):
-
-| | go1.27.4 | dyigo |
-|---|---|---|
-| TPC-H at scale factor 1, 22 queries, elapsed time, geometric mean, `GOGC=off` | 1.00 | **0.78** |
-| The same with `GOGC=100` | 1.00 | **0.80** |
-| CPU time of the server for these | 268–272 s | 184 s |
-| Instructions executed by the server, 12 of the queries, geometric mean | 1.00 | 0.68 |
-| `pgbench -S` with 100 clients, CPU time per transaction | 312 us | 287 us |
-| The same, instructions per transaction | about 870 k | 660 k |
-| The same, transactions per second (varies with the load of the machine) | 44,100 | 46,800 |
-| Building the program without a cache | 28 s | 140–150 s |
-| Size of the program | 61 MB | 85 MB |
-
-Since the previous measurement (commit 353439e: TPC-H 0.84, `pgbench -S` 283 against 300 us), the optimisations at the level of
-Go below were added.
-
-By default, programs need an x86-64-v3 processor with the instructions for AES, SHA and carry-less multiplication, such as
-AMD Zen 3. `-march=v1` to `v4`, or `GOAMD64`, choose another level.
-
-## Optimisations
-
-LLVM (`O3`, with its inliner at a threshold of 600) does the work of gc's SSA passes and more. dyigo adds what needs knowledge of Go, on
-its own typed intermediate code (TIR) and in its code generator; each has a design in [design/](design/README.md):
-
-- **Inlining on TIR** with gc's cost model and a budget of 200, also of recursive functions into others; devirtualisation of interface
-  and func value calls with few possible targets; iterators of range-over-func loops are inlined, so that such loops allocate nothing.
-- **Escape analysis** beyond gc's: stores through pointers, variable sizes up to 128 bytes on the stack, and variants of functions that
-  put returned objects into memory of the caller.
-- **Bounds checks:** loops are split into a version without checks when the indices are known to be in range; facts about lengths
-  (`!range`, `nuw`) for LLVM.
-- **Defers and panics:** defers without checkpoints where no recover can reach them, deferred calls made directly.
-- **Calls of the runtime** described to LLVM by what they read and write; read-only package variables as constants visible to other
+- **Language:** all of Go 1.27. Of the official tests in `reference/go/test`, 2423 pass, one fails (it needs precise scanning of
+  stacks), and 10 need something unsupported.
+- **Standard library:** compiled from the official sources, with small adaptations in `overlay/`; nearly all of its own tests pass.
+- **Runtime:** the scheduler is ported to Rust. The allocator and the concurrent garbage collector are gc's Go code.
+- **Also supported:**
+  - cgo, both ways;
+  - Go assembly of third-party packages, assembled by gc's assembler;
+  - modules with `replace`, `vendor` and the module cache;
+  - CPU profiles.
+- **Not supported:** the execution tracer, `-race`, `-cover`, fuzzing, `-buildmode=pie` and other build modes, and downloading
   modules.
-- **Switches:** type switches by a jump table on the hashes of types, switches over strings by length and words.
-- **Interfaces:** caches of several types per assertion, as gc; equality without interpreting type descriptors; constant literals in
-  interfaces without allocation.
-- **Slices and maps:** `m[k] = append(m[k], v)` with one lookup, appends to slices in memory that store only the length, first
-  arrays of appends in the frame (also for spreads), `make` and `copy` without clearing, idioms of clearing.
 
-What was examined and left out, with the reasons, is in [TODO.md](TODO.md) (sections O1 to O3) and in the surveys
-[design/go-appricable-optimization-methods.md](design/go-appricable-optimization-methods.md) and
-[survey/official-optimization-survey](survey/official-optimization-survey/README.md).
+Details and plans: [TODO.md](TODO.md). Designs: [design/](design/README.md).
 
-## Building
+## Installing and using it on your own code
 
-Requirements: Rust, a C compiler, `lld`, and the LLVM 18 *shared library* (package
-`libllvm18`; no development files). Set `DYIGO_LLVM_LIB` if it is in an unusual place.
+**Requirements:**
+- Rust (stable), a C compiler, `lld`, and the LLVM 18 shared library: `libllvm18` on Debian and Ubuntu, no development files. If it
+  is somewhere unusual, set `DYIGO_LLVM_LIB` to the `.so` file when running `cargo build`.
+- An installed Go (1.24.6 or later), to build gc's tools once.
 
-    git submodule update --init
-    cargo build
-    target/debug/dyigo run hello.go
-    target/debug/dyigo run ./directory
-    target/debug/dyigo build -o hello hello.go
-    target/debug/dyigo emit-llvm hello.go
+**Build:**
 
-For use rather than development, `cargo build --release` gives a compiler in
-`target/release` that is itself about a fifth faster. It needs the library `libdyigo_rt.a` next to it, and this source tree.
-`-O0` compiles without optimisation; `dyigo` alone lists all commands and flags.
+    git clone https://github.com/ryogrid/dyigo.git
+    cd dyigo
+    git submodule update --init     # reference/go, about 1 GB, from go.googlesource.com
+    cargo build --release           # target/release/dyigo and its runtime, target/release/libdyigo_rt.a
+    tools/build-oracle.sh           # gc 1.27.4 in target/oracle
 
-Programs may contain `import "C"`. That needs the tool `cgo` of go1.27.4, which
-`tools/build-oracle.sh` builds (with an installed Go), or which `DYIGO_CGO` names. As with gc, `net` and `os/user` then use
-libc's resolver and user lookups; `CGO_ENABLED=0` or the tags `netgo` and `osusergo` select their Go implementations.
+**Why gc's tools are needed.** dyigo uses gc's `cgo` tool and its assembler from `target/oracle`:
+- `cgo` for `net` and `os/user` (as gc does), so for nearly every program that uses the network;
+- the assembler for third-party `.s` files.
 
-## Testing
+Without `target/oracle`, such programs fail to build. Build with `CGO_ENABLED=0` to avoid needing `cgo`. Or name the tools with
+`DYIGO_CGO` and `DYIGO_ASM`.
 
-    cargo build && cargo test --workspace
-    target/debug/dyigo-testdir --ratchet tests/expected-pass.txt
-    target/debug/dyigo-testdir --typesdata
-    target/debug/dyigo test -short strings fmt encoding/json
+**Keep the clone where it is.** The compiler finds `reference/go`, `overlay/` and `target/oracle` through the path of the clone,
+fixed at build time. It finds `libdyigo_rt.a` next to its own executable.
 
-The last three commands run the official tests in `reference/go/test`, the test data of
-the official type checker, and the tests of library packages.
-`tools/build-oracle.sh` builds the official toolchain for comparisons, and
-`tools/record-diff.sh` uses it to record the expected results of `tests/diff`.
-`tests/gc/run.sh` tests the write barriers under stress, and [tools/tpch](tools/tpch/README) has the scripts for the
-measurements above.
+**Calling it from anywhere.** Put it on your `PATH`. A symbolic link works, because the runtime library is found next to the real
+file:
+
+    ln -s "$PWD/target/release/dyigo" ~/.local/bin/dyigo     # or: export PATH="$PWD/target/release:$PATH"
+
+Then, in your own module (or with single files):
+
+    cd ~/src/myproject
+    /path/to/dyigo/target/oracle/bin/go mod download     # only with dependencies: dyigo downloads nothing
+    dyigo build -o myprog ./cmd/myprog
+    dyigo run .
+    dyigo test ./...
+
+**No environment variables are needed.** These flags and variables are the ones most often useful (`dyigo` alone lists all
+flags):
+
+| Flag or variable | Meaning |
+|---|---|
+| `-o file` | output of `build` |
+| `-march=v1` … `v4`, `zen3`, `native`; or `GOAMD64` | the processor the program needs (below) |
+| `-tags=a,b`, `-O0`, `-pgo=file` | build tags; no optimisation; a CPU profile (`default.pgo` is used if present, as with gc) |
+| `GOMODCACHE`, `GOPATH` | where the module cache is, as for `go` (default `~/go/pkg/mod`) |
+| `CGO_ENABLED`, `CC`, `CGO_CFLAGS`, … | as for `go` |
+| `DYIGO_CACHE` | the build cache, `~/.cache/dyigo` by default; `off` disables it |
+
+### The default target requires x86-64-v3 and more
+
+**By default dyigo's programs need x86-64-v3 (AVX2, FMA, BMI2) plus AES, PCLMUL, VAES, VPCLMULQDQ, SHA and ADX, and are tuned for
+AMD Zen 3.** gc's default is x86-64-v1.
+
+**On other processors.** Where these are missing, the program prints that it needs such a processor and exits with status 1, as
+gc's programs do. That includes:
+- all Intel processors before Ice Lake;
+- AMD Zen 1 and Zen 2, which have no VAES.
+
+**Choosing the level.**
+- `-march=v1` gives programs for any x86-64.
+- `-march=v3` matches gc with `GOAMD64=v3`.
+- `-march=native` takes the highest of `v4`, `zen3`, `v3` and `v2` that the building machine supports.
+
+## Performance against gc
+
+Ratios are **dyigo / gc**: below 1 means dyigo is faster or smaller.
+
+**Common conditions.**
+
+| | |
+|---|---|
+| gc | go1.27.4 with `GOAMD64=v3`, so that both compilers use AVX2 and FMA |
+| dyigo | its default target |
+| Machine | AMD Ryzen 7 5700X (Zen 3, 8 cores, 16 threads, 32 MB L3), 31 GB of memory, Ubuntu 24.04 under WSL2 (Linux 6.18) |
+| Frequency | not fixed |
+| Other load | other jobs ran at times |
+
+### goopg (a PostgreSQL clone in Go, about 700 k lines)
+
+2026-12-19, dyigo at commit `f0254e9`.
+
+| | gc | dyigo | dyigo / gc |
+|---|---|---|---|
+| TPC-H SF 1, elapsed time per query, geometric mean, `GOGC=off` | | | **0.82, 0.83** |
+| The same with `GOGC=100` | | | **0.81, 0.84** |
+| TPC-H, CPU time of the server per round, `GOGC=off` | 271 s | 180 s | **0.67** |
+| TPC-H, peak RSS of the server, `GOGC=off` | 7.1 GB | 7.2 GB | 1.01 |
+| `pgbench -S`, user-mode instructions per transaction | 829 k | 662 k | **0.80** |
+| `pgbench -S`, user-mode cycles per transaction | 1 200 k | 1 011 k | **0.84** |
+| Size of the executable | 61 MB | 85 MB | 1.38 |
+| Build without a cache | 42 s | 89–173 s | 2–4 |
+
+**TPC-H.**
+- **The data** is at scale factor 1, loaded once.
+- **Each round** starts one server per binary, with `GOMEMLIMIT=8GiB` and a memory limit of 12 GB. A client on the same machine runs
+  the 22 queries one after another, three times: a warm-up and two measured runs.
+- **Three rounds** per setting of `GOGC`, the binaries alternating.
+- **The ratio** is the geometric mean, over the queries, of the median times. Q15's three statements count separately, and queries
+  under 0.05 s are left out.
+- **Both orders.** The whole was run twice, gc first and dyigo first: the two values in the table.
+
+**pgbench.** `pgbench -S` (select only) on pgbench's tables at scale 10, 100 clients and 4 threads for 8 s after 3 s of warm-up,
+`GOGC=100`. `perf stat` counts the server's user-mode instructions and cycles, divided by the transactions. Six rounds, the same
+order in each; the mean.
+
+The measuring scripts are not part of this repository.
+
+### golang/benchmarks: bent and sweet
+
+2026-12-17, commit `395448a`. Method, data and per-benchmark results: [analysis/perf](analysis/perf/README.md).
+
+**bent** (99 microbenchmarks of 47 packages)
+- **0.815** on the geometric mean of time.
+- 75 benchmarks are more than 5 % faster, 13 more than 5 % slower.
+- **How:** each suite's test binary is built by both compilers and run with `-test.benchmem -test.short -test.count=1`, `GOGC=100`.
+  Six rounds, the order alternating; the median per benchmark.
+
+**sweet** (7 programs: etcd, tile38, bleve, markdown, gopher-lua, biogo-igor and biogo-krishna)
+- **0.947** on the geometric mean of time.
+- From 0.86 (biogo-igor) to 1.12 (etcd Put, within the noise).
+- **How:** `sweet run -count 6` with its defaults; not pinned to processors.
+
+**A pure-Go FFT** ([bench/fft](bench/fft/README.md)): 0.78–0.89 on `complex128` data, 0.91–0.94 over the whole run. Pinned to one
+processor, seven interleaved rounds.
+
+### Costs
+
+- **Memory.**
+  - On sweet, peak RSS is 1.20 of gc's on the geometric mean, and 1.5 in etcd.
+  - Large heaps are the same as gc's (goopg above).
+  - The difference is a fixed overhead (larger code, libc, the runtime's metadata) plus about a page of stack per goroutine, against
+    2 to 8 KiB with gc, so programs with many goroutines feel it most.
+- **Size and build time.** Executables are about 40 % larger; builds without a cache take 2 to 4 times as long. The build cache
+  makes rebuilds after small changes fast.
+- **Slower cases in bent.**
+  - Code generated by msgp in minio: 1.1–1.25.
+  - Small inputs to packages that call Go assembly through dyigo's ABI0 wrappers: xxhash `DigestBytes/100B`, 1.57.
+  - go-metrics' Histogram: 1.34.
+  - P-256 in go-ethereum's ecies: 1.18.
+
+### Which programs gain
+
+**Gain most: CPU-bound Go code.**
+- Parsers and codecs: protobuf, capnproto, thrift and JSON (bent: 0.34–0.64).
+- Query execution: goopg.
+- Data structures: tries and bit arrays.
+- Loops over slices and arrays that LLVM can vectorise.
+
+These gain from LLVM's optimiser, deeper inlining, more objects on the stack and fewer bounds checks.
+
+**Gain little or nothing:**
+- programs bound by I/O, the network or system calls;
+- programs whose time is in the runtime: allocation, garbage collection, maps, channels and scheduling are much the same code as
+  gc's;
+- code in assembly: crypto and hashing in the standard library, and packages with `.s` files;
+- many small goroutines, where memory grows;
+- tools that are built far more often than they run.
+
+## Development
+
+Tests: `cargo test --workspace`; the official tests with `target/debug/dyigo-testdir --ratchet tests/expected-pass.txt`; library
+packages with `target/debug/dyigo test -short <packages>`; differential tests against gc in `tests/diff`.
 
 ## Licence
 
-BSD-style, as Go itself: see [LICENSE](LICENSE) and [NOTICE](NOTICE). This project
-is not affiliated with or endorsed by Google or the Go project.
+BSD-style, as Go itself: see [LICENSE](LICENSE) and [NOTICE](NOTICE). This project is not affiliated with or endorsed by Google or
+the Go project.
