@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: documented new allocate() result attributes (align, dereferenceable, allockind alloc,zeroed) in Effects and edge cases; re-pointed changed-file source links to 6b7e8bc

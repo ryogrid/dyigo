@@ -4,14 +4,15 @@
 <summary>Relevant source files</summary>
 
 - [`crates/rt/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/Cargo.toml)
-- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/lib.rs)
-- [`crates/rt/src/proc.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/proc.rs)
-- [`crates/rt/src/runtime2.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/runtime2.rs)
+- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/lib.rs)
+- [`crates/rt/src/proc.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/proc.rs)
+- [`crates/rt/src/runtime2.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/runtime2.rs)
 - [`overlay/runtime/rt.go`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/overlay/runtime/rt.go)
 - [`overlay/runtime/proc.go`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/overlay/runtime/proc.go)
-- [`crates/lower/src/link.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/lower/src/link.rs)
-- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/lib.rs)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/lower/src/link.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/lower/src/link.rs)
+- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/lib.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
+- [`crates/rt/src/cpuprof.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/cpuprof.rs)
 
 </details>
 
@@ -36,6 +37,7 @@ Control enters the crate in three ways:
 - [13.10 cgo Calls Between Go and C](13-Runtime-crates-rt/13.10-cgo-Calls-Between-Go-and-C.md): `cgo.rs`: `rt_cgocall`, callbacks, and extra Ms.
 - [13.11 Runtime Types, Interfaces, Maps and Strings](13-Runtime-crates-rt/13.11-Runtime-Types-Interfaces-Maps-and-Strings.md): `types.rs`, `iface.rs`, `strings.rs`.
 - [13.12 Accelerated Primitives: Crypto, CRC, Memory and Randomness](13-Runtime-crates-rt/13.12-Accelerated-Primitives-Crypto-CRC-Memory-and-Randomness.md): `aes.rs`, `sha.rs`, `crc32.rs`, `bytealg.rs`, `memmove.rs`, `chacha8.rs`, `getrandom.rs`, `goasm.rs`, `level.rs`.
+- [13.13 CPU Profiling](13-Runtime-crates-rt/13.13-Cpu-Profiling.md): `cpuprof.rs`: per-thread CPU-time timers, the `SIGPROF` sampler, and the sample ring read by `runtime/pprof`.
 
 ## Subsystem diagram
 
@@ -53,6 +55,7 @@ flowchart TD
     PROC --> R2["runtime2.rs: G, M, P, Schedt"]
     PROC --> ASM["asm.rs: context switch"]
     PROC --> NET["netpoll.rs"]
+    PROC -->|"sync_thread, stop_thread"| PROF["cpuprof.rs: CPU profile timers"]
     OVL -->|"rt_panic"| PANIC["panic.rs"]
     PANIC --> SYM["symtab.rs: tracebacks"]
     SIG -->|"hooks.sigpanic"| OVL
@@ -127,7 +130,7 @@ pub struct Root {
 }
 ```
 
-`Hooks` (`crates/rt/src/lib.rs:Hooks`) is a `#[repr(C)]` table of 29 `extern "C" fn` pointers. These are the Go functions that the Rust side calls: `main`, `error`, `fatal_panic`, `sigpanic`, `goexit`, the timer hooks (`check_timers`, `take_timers`), the bubble hooks, `cgocallback`, and the scheduler and GC hooks (`schedinit`, `minit`, `proc_init`, `acquirep`, `find_gc_worker`, `sysmon`, `wb_flush`, ...). Its field order must match `HOOKS` in `crates/lower/src/link.rs`, which names the Go symbols. For example, the first entries are `runtime.rtMain`, `runtime.rtError`, `runtime.rtFatalPanic`, `runtime.rtSigpanic` and `runtime.rtGoexit`.
+`Hooks` (`crates/rt/src/lib.rs:Hooks`) is a `#[repr(C)]` table of 31 `extern "C" fn` pointers. These are the Go functions that the Rust side calls: `main`, `error`, `fatal_panic`, `sigpanic`, `goexit`, the timer hooks (`check_timers`, `take_timers`), the bubble hooks, `cgocallback`, and the scheduler and GC hooks (`schedinit`, `minit`, `proc_init`, `acquirep`, `find_gc_worker`, `sysmon`, `wb_flush`, ...), and the two lock-profile hooks `record_unlock` and `store_lock_profile` (`runtime.rtRecordUnlock` and `runtime.rtStoreLockProfile`), which record contention of a runtime lock that the current M released and store it once the M holds no lock. Its field order must match `HOOKS` in `crates/lower/src/link.rs`, which names the Go symbols. For example, the first entries are `runtime.rtMain`, `runtime.rtError`, `runtime.rtFatalPanic`, `runtime.rtSigpanic` and `runtime.rtGoexit`.
 
 The goroutine, thread and processor records `G`, `M`, `P` and `Schedt` in `runtime2.rs` are shared between Rust and Go. Their definitions are covered in [13.2 Scheduler Data Structures](13-Runtime-crates-rt/13.2-Scheduler-Data-Structures.md).
 
@@ -149,5 +152,6 @@ Sources:
 - crates/lower/src/link.rs
 - crates/emit/src/lib.rs
 - crates/driver/src/main.rs
+- crates/rt/src/cpuprof.rs
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: updated main.rs line citations 405->406 (embeds call shifted by usage-text change) and re-pointed main.rs source link to new blob base

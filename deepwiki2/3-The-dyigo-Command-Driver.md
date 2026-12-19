@@ -5,13 +5,13 @@
 
 - [`Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/Cargo.toml)
 - [`crates/driver/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/Cargo.toml)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
 - [`crates/driver/src/test.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/test.rs)
 - [`crates/driver/src/embed.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/embed.rs)
-- [`crates/driver/src/goasm.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/goasm.rs)
+- [`crates/driver/src/goasm.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/goasm.rs)
 - [`crates/driver/src/pool.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/pool.rs)
 - [`crates/lower/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/lower/src/lib.rs)
-- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/lib.rs)
+- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/lib.rs)
 - [`crates/emit/src/units.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/units.rs)
 
 </details>
@@ -28,7 +28,7 @@ Control enters at `crates/driver/src/main.rs:main`, which runs `run` on a thread
 - [3.4 Linking the Executable](3-The-dyigo-Command-Driver/3.4-Linking-the-Executable.md): `link`, cgo objects, the call-graph ordering file and the linker command line.
 - [3.5 The dyigo test Subcommand](3-The-dyigo-Command-Driver/3.5-The-dyigo-test-Subcommand.md): `test.rs`, which compiles each package's test program in a child `dyigo test -one` process.
 - [3.6 go:embed Resolution](3-The-dyigo-Command-Driver/3.6-go-embed-Resolution.md): `embed.rs:embeds`, which reads the files selected by `//go:embed` patterns.
-- [3.7 Go Assembly Integration](3-The-dyigo-Command-Driver/3.7-Go-Assembly-Integration.md): `goasm.rs`, which assembles `.s` files of non-standard packages and converts them with `dyigo_goobj`.
+- [3.7 Go Assembly Integration](3-The-dyigo-Command-Driver/3.7-Go-Assembly-Integration.md): `goasm.rs`, which assembles `.s` files of non-standard packages (and of standard-library packages with the overlay rule `asm`) and converts them with `dyigo_goobj`.
 - [3.8 Compiler Memory Allocator](3-The-dyigo-Command-Driver/3.8-Compiler-Memory-Allocator.md): `pool.rs`, the `#[global_allocator]` with per-thread size-class free lists and `pool::release`.
 
 ## Subsystem diagram
@@ -62,7 +62,7 @@ flowchart TD
 1. **Argument parsing.** `crates/driver/src/main.rs:run` builds `Options::default()` and consumes the arguments: `-complete`, `-pkg` (only for `escape`/`inline`), the shared flags handled by `main.rs:flag`, `-o`, `-I path=source`, `-lang=`, `.go` files and a directory. `test` is handed off to `test.rs:main` before this loop. Details: [3.1](3-The-dyigo-Command-Driver/3.1-Command-Line-Interface-and-Options.md).
 2. **Loading.** `main.rs:loader` creates a `dyigo_load::Loader` rooted at `goroot()` (`DYIGO_GOROOT`, or `reference/go`), applies the overlay from `overlay()` (`DYIGO_OVERLAY`, or `overlay/`), sets the build tags `purego`, `math_big_pure_go`, `amd64.vN`, `dyigo.zen3` and the user's `-tags`, enables cgo unless `CGO_ENABLED=0`, and finds the module by searching ancestors for `go.mod`. `main.rs:check` then calls `load_test`, `load_dir`, `load_paths` or `load_files`, and prepends the `runtime` package when code is to be generated.
 3. **Checking.** `main.rs:check` runs `dyigo_syntax::branches::check_branches` and `dyigo_gccheck::directives` on non-standard files, stops on syntax errors, then type checks each package in import order with `Checker::check_package`. It resolves `//go:embed` files via `embed::embeds`, records assembly packages via `goasm::collect`, and runs `dyigo_gccheck::check` on clean non-standard packages. Its result is one `dyigo_lower::Package` per package. For `build`, it verifies a `main` package with a `main` function.
-4. **Lowering and optimisation.** `main.rs:front_end` calls `dyigo_lower::lower`, then `free_front_end` drops the checker and the leaked syntax trees and `pool::release` returns memory. Unless `-O0`, `dyigo_inline::inline` runs (with PGO hints from `Options::profile`). It patches the globals `runtime.defaultGOROOT` and `internal/cpu.goamd64`, runs `dyigo_escape::analyze`, `dyigo_inline::split_loops`, and finally `dyigo_emit::emit`, which yields `dyigo_emit::Modules`. Details: [3.2](3-The-dyigo-Command-Driver/3.2-Front-End-Pipeline-Load-Check-Lower.md).
+4. **Lowering and optimisation.** `main.rs:front_end` calls `dyigo_lower::lower`, then `free_front_end` drops the checker and the leaked syntax trees and `pool::release` returns memory. Unless `-O0`, `dyigo_inline::inline` runs (with PGO hints from `Options::profile`). It patches the globals `runtime.defaultGOROOT` and `internal/cpu.goamd64`, runs `dyigo_escape::analyze`, `dyigo_inline::split_loops`, tells the emitter whether LLVM will optimise via `dyigo_emit::set_optimize` (off at `-O0`), and finally `dyigo_emit::emit`, which yields `dyigo_emit::Modules`. Details: [3.2](3-The-dyigo-Command-Driver/3.2-Front-End-Pipeline-Load-Check-Lower.md).
 5. **Object generation.** `main.rs:link` sorts modules largest first and, via `parallel`, calls `object` for each under a memory `Budget`. `object` hashes the IR plus compiler identity and target into a cache key, and on a miss calls `compile_apart`, which runs `dyigo llvm-compile` in a child process and retries with `-enable-implicit-null-checks=false` if that process crashes. Details: [3.3](3-The-dyigo-Command-Driver/3.3-Object-Generation-Caching-and-Parallelism.md).
 6. **Linking.** `link` compiles cgo sources, adds cgo objects and `goasm::assemble` output, locates `libdyigo_rt.a` (`DYIGO_RT`, or next to the executable), writes the call graph as an ordering file, and runs the linker with `-fuse-ld=lld -no-pie -Wl,--gc-sections` plus `-lpthread -lm -ldl`. Details: [3.4](3-The-dyigo-Command-Driver/3.4-Linking-the-Executable.md).
 7. **Running.** For `run`, `main.rs:run` builds into a `TempDir`, executes the program, and reports a non-zero exit as `exit status N`.
@@ -160,7 +160,7 @@ pub struct Modules {
 ```
 
 ```rust
-// crates/emit/src/lib.rs:Module (line 169)
+// crates/emit/src/lib.rs:Module (line 192)
 pub struct Module {
     pub name: String,
     pub ir: String,
@@ -175,7 +175,7 @@ The driver uses only `Modules::len`, `Modules::size` (for ordering and budgeting
 - **Memory-bounded parallelism.** `Budget::limit` takes half of the available memory (the minimum of `/proc/meminfo` and cgroup v2 limits), divided by 12, clamped to 100 to 512 MB of IR text in flight; `DYIGO_BUDGET_MB` overrides it.
 - **Content-addressed object cache.** Objects live in `DYIGO_CACHE`, `$XDG_CACHE_HOME/dyigo` or `~/.cache/dyigo`, keyed by a 128-bit FNV-1a hash; `prune_cache` keeps it under 2 GiB at most once an hour. `DYIGO_CACHE=off` disables it.
 - **Front end freed before code generation.** `free_front_end` and `pool::release` drop the checker and syntax trees (about half the memory in use at that point) before LLVM runs.
-- **No Go assembler for the standard library.** `loader` sets `purego` and `math_big_pure_go`; only non-standard packages go through `goasm.rs` (see [3.7](3-The-dyigo-Command-Driver/3.7-Go-Assembly-Integration.md)).
+- **No Go assembler for most of the standard library.** `loader` sets `purego` and `math_big_pure_go`; only non-standard packages, plus standard-library packages that the overlay marks with the rule `asm` (`Package::std_asm`), go through `goasm.rs` (see [3.7](3-The-dyigo-Command-Driver/3.7-Go-Assembly-Integration.md)).
 - **Release and dev profiles abort on panic** (`panic = "abort"` in the workspace `Cargo.toml`), and the runtime crate `dyigo-rt` is always built at `opt-level = 3` because it "Goes into every compiled program."
 - **Diagnostics mimic gc.** `print_errors` sorts errors, removes duplicates and keeps only the first syntax error per line, as `cmd/compile/internal/base` does.
 - **Timing.** `DYIGO_TIMES` makes `time` print per-phase durations and RSS; `DYIGO_TRACE_MODULES` and `DYIGO_DUMP_MODULES` help reproduce LLVM crashes.
@@ -194,4 +194,4 @@ Sources:
 - `crates/emit/src/lib.rs`
 - `crates/emit/src/units.rs`
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

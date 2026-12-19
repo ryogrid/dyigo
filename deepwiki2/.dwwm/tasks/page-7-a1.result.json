@@ -1,0 +1,1 @@
+{"text": "NO_CHANGE: the main.rs diff only rewords the cgo usage text and adds dyigo_emit::set_optimize before emit; gccheck call sites (directives, import_error, check) are untouched"}

@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: re-cited Expr quote to crates/tir/src/lib.rs:209 (line shift from new pub mod callers) and re-pointed call.rs and tir/lib.rs source links to 6b7e8bc; the Forward/forward change concerns method-value closures and deferred recovery (page 9.4), not expressions or builtins

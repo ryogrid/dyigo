@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: noted std_asm: false on the synthesized main and external test packages (Loader::load_test/add_tests), re-pointed main.rs and load/src/test.rs source links to 6b7e8bc; main.rs changes (cgo usage text, set_optimize) do not affect this page

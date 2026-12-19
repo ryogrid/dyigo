@@ -1,0 +1,1 @@
+{"text": "EDITED: added Lower::forward (wrapper_of for static callees, new Stmt::Forward otherwise) to responsibilities, key files, API list and method-value section; quoted Stmt::Forward in the Stmt excerpt; updated types.rs caller note, Callee/Link line numbers and blob links for changed files"}

@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: re-pointed links of the 5 changed files to the new blob base; noted that is_hot compares MAX_COST_HOT against the real full cost (cold branches included), per the new cold-path inlining budget

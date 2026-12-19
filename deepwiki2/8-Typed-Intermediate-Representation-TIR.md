@@ -4,11 +4,12 @@
 <summary>Relevant source files</summary>
 
 - [`crates/tir/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/Cargo.toml)
-- [`crates/tir/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/src/lib.rs)
+- [`crates/tir/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/tir/src/lib.rs)
 - [`crates/tir/src/types.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/src/types.rs)
 - [`crates/tir/src/scc.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/src/scc.rs)
-- [`crates/tir/src/visit.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/src/visit.rs)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/tir/src/visit.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/tir/src/visit.rs)
+- [`crates/tir/src/callers.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/tir/src/callers.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
 
 </details>
 
@@ -18,7 +19,7 @@ Data enters TIR when the driver calls `dyigo_lower::lower`, which turns the type
 
 ## Components
 
-- [8.1 Program, Functions and Statements](8-Typed-Intermediate-Representation-TIR/8.1-Program-Functions-and-Statements.md): `crates/tir/src/lib.rs`. The `Program` container, `Func`, `Var`, `Global`/`Data`, the expression language (`Expr`, `ExprKind`, operators) and the statement language (`Stmt`, `Callee`, `Link`, `Storage`).
+- [8.1 Program, Functions and Statements](8-Typed-Intermediate-Representation-TIR/8.1-Program-Functions-and-Statements.md): `crates/tir/src/lib.rs`. The `Program` container, `Func`, `Var`, `Global`/`Data`, the expression language (`Expr`, `ExprKind`, operators) and the statement language (`Stmt`, `Callee`, `Link`, `Storage`). It also covers the public module `callers` (`crates/tir/src/callers.rs:known_callers`), which tells for each function whether all its callers are static calls visible in TIR.
 - [8.2 Interned Concrete Types](8-Typed-Intermediate-Representation-TIR/8.2-Interned-Concrete-Types.md): `crates/tir/src/types.rs`. The hash-consed `Types` table, where `Ty = u32` and type identity is index equality. It also covers layout, pointer-ness, comparability and type names.
 - [8.3 Traversal and Call-Graph Components](8-Typed-Intermediate-Representation-TIR/8.3-Traversal-and-Call-Graph-Components.md): `crates/tir/src/visit.rs` and `crates/tir/src/scc.rs`. These cover operand and child enumeration, the pre-order walkers `walk`/`walk_mut`, the static call graph `callees`, and Tarjan SCCs `components`/`components_for_inlining`.
 
@@ -55,7 +56,7 @@ flowchart TD
 3. **Link-time globals.** The driver overwrites `Global::init` of `runtime.defaultGOROOT` with `Data::Str` and of `internal/cpu.goamd64` with `Data::Int`. The source comment says: "cmd/link does this in the oracle."
 4. **Escape analysis.** `dyigo_escape::analyze(&mut p, None)` always runs. It processes the SCCs from `crates/tir/src/scc.rs:components`, decides `Var::heap`, and sets the `Storage` of allocating expressions (`Expr::mem`) and statements (the `mem` fields of `Stmt`).
 5. **Loop splitting.** With optimisation on, `dyigo_inline::split_loops(&mut p)` rewrites loops once more.
-6. **Consumption.** `dyigo_emit::emit(p, source, o.level, profile)` takes ownership of the `Program` and lowers it to LLVM IR modules.
+6. **Consumption.** The driver first calls `dyigo_emit::set_optimize(o.opt != dyigo_llvm::OptLevel::None)`, then `dyigo_emit::emit(p, source, o.level, profile)` takes ownership of the `Program` and lowers it to LLVM IR modules.
 
 ```mermaid
 sequenceDiagram
@@ -70,6 +71,7 @@ sequenceDiagram
     D->>D: "patch Global::init of two globals"
     D->>E: "analyze(&mut p, None)"
     D->>I: "split_loops(&mut p) if optimising"
+    D->>M: "set_optimize(opt != None)"
     D->>M: "emit(p, source, level, profile)"
     M-->>D: "Modules"
 ```
@@ -79,7 +81,7 @@ sequenceDiagram
 All entities are addressed by plain `u32` indices into flat vectors of `Program`:
 
 ```rust
-// crates/tir/src/lib.rs (lines 19-23)
+// crates/tir/src/lib.rs (lines 20-24)
 pub type VarId = u32;
 pub type FuncId = u32;
 pub type GlobalId = u32;
@@ -87,7 +89,7 @@ pub type GlobalId = u32;
 pub type LabelId = u32;
 ```
 
-`crates/tir/src/lib.rs:Program` (line 26) is the one value that every middle-end pass receives:
+`crates/tir/src/lib.rs:Program` (line 27) is the one value that every middle-end pass receives:
 
 ```rust
 #[derive(Default)]
@@ -127,7 +129,7 @@ pub struct Program {
 Every expression node carries its type and its allocation placement:
 
 ```rust
-// crates/tir/src/lib.rs:Expr (line 208)
+// crates/tir/src/lib.rs:Expr (line 209)
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub ty: Ty,
@@ -141,7 +143,7 @@ pub struct Expr {
 ```
 
 ```rust
-// crates/tir/src/lib.rs:Storage (line 89)
+// crates/tir/src/lib.rs:Storage (line 90)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Storage {
     #[default]
@@ -161,10 +163,10 @@ pub enum Storage {
 
 `Storage` defaults to `Heap`, and `Expr::new` builds every expression with `Storage::Heap`. The lowering therefore produces safe heap placement, and the escape analysis is the pass that moves allocations to `Stack`, `Caller` or `Shared`. It uses `Site(n)` only as a temporary numbering while it runs.
 
-Calls are statements (`Stmt::Call { dsts, callee, args, link }`), and their target is a `Callee`:
+Calls are statements (`Stmt::Call { dsts, callee, args, link }`), and their target is a `Callee`. A `Callee` also appears in `Stmt::DeferCallee` and in `Stmt::Forward { wrapper, callee }`, which passes the right to recover from a method wrapper on to a callee that is not static:
 
 ```rust
-// crates/tir/src/lib.rs:Callee (line 298)
+// crates/tir/src/lib.rs:Callee (line 299)
 #[derive(Clone, Debug)]
 pub enum Callee {
     Static(FuncId),
@@ -194,6 +196,7 @@ Sources:
 - crates/tir/src/types.rs
 - crates/tir/src/scc.rs
 - crates/tir/src/visit.rs
+- crates/tir/src/callers.rs
 - crates/driver/src/main.rs
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

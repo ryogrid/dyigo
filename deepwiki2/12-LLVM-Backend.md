@@ -5,13 +5,13 @@
 
 - [`crates/llvm/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/Cargo.toml)
 - [`crates/llvm/build.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/build.rs)
-- [`crates/llvm/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/src/lib.rs)
+- [`crates/llvm/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/llvm/src/lib.rs)
 - [`crates/llvm/src/late.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/src/late.rs)
 - [`crates/llvm/src/keep.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/src/keep.rs)
-- [`crates/llvm/examples/compile.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/examples/compile.rs)
+- [`crates/llvm/examples/compile.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/llvm/examples/compile.rs)
 - [`crates/rt/src/level.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/level.rs)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
-- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/lib.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
+- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/lib.rs)
 
 </details>
 
@@ -62,11 +62,11 @@ flowchart TD
 ## Data flow
 
 1. **Build time.** `crates/llvm/build.rs:main` searches `DYIGO_LLVM_LIB`, then `/usr/lib/llvm-18/lib`, `/usr/lib/x86_64-linux-gnu` and `/usr/lib64` for `libLLVM.so.18.1` or `libLLVM-18.so`, panics if none exists, and emits `cargo:rustc-link-lib=dylib:+verbatim=...` for the first hit. Only the shared library is needed, not LLVM's development headers.
-2. **Choosing a target.** The driver's `Options::target` returns `Target::native(opt)` for `-march=native` and `Target::level(opt, level)` otherwise (`crates/driver/src/main.rs:target`). `Target::level` maps level `1` to CPU `x86-64`, `ZEN3` (35) to `x86-64-v3` plus `+aes,+pclmul,+vaes,+vpclmulqdq,+sha,+adx`, and `n` to `x86-64-v{n}`; it reads `DYIGO_LLVM_ARGS` and `DYIGO_PASSES`, and appends `-inline-threshold=600` unless one was given (`crates/llvm/src/lib.rs:Target::level`).
+2. **Choosing a target.** The driver's `Options::target` returns `Target::native(opt)` for `-march=native` and `Target::level(opt, level)` otherwise (`crates/driver/src/main.rs:target`). `Target::level` maps level `1` to CPU `x86-64`, `ZEN3` (35) to `x86-64-v3` plus `+aes,+pclmul,+vaes,+vpclmulqdq,+sha,+adx`, and `n` to `x86-64-v{n}`; it reads `DYIGO_LLVM_ARGS` and `DYIGO_PASSES`, and appends `-inline-threshold=600` and `-enable-loop-versioning-licm` unless the respective option was already given (`crates/llvm/src/lib.rs:Target::level`). Loop versioning on run-time aliasing checks lets loads and stores be hoisted out of loops; the source comment cites TPC-H on goopg running 2 to 4 % faster for 0.03 % more text.
 3. **Crossing the process boundary.** `compile_apart` writes the module IR to a `.ll` file and runs `dyigo llvm-compile <name> <input> <out> <Target::to_args()>`. The child rebuilds the target with `Target::from_args` and calls `compile` (`crates/driver/src/main.rs:run`). If the child dies from a signal, `compile_apart` retries once with `-enable-implicit-null-checks=false`, working around an LLVM 18 crash in the implicit-null-check pass.
 4. **Global initialisation.** `crates/llvm/src/lib.rs:init` runs once per process (`std::sync::Once`): it initialises the X86 target, MC layer, asm printer and parser, and passes `-spp-no-entry`, `-enable-implicit-null-checks` (or `=false`) plus `Target::args` to `LLVMParseCommandLineOptions`. Because LLVM options are process-global, the retry with different options needs a fresh process — the reason for step 3.
 5. **Parse and verify.** `compile_module` creates a fresh `LLVMContext`, copies the IR into a memory buffer, drops the Rust string, parses with `LLVMParseIRInContext` and verifies with `LLVMVerifyModule`. Value names are discarded unless printing. Modules larger than `LARGE_MODULE` (6 MiB of text) get a `function-inline-threshold=225` attribute on every function.
-6. **Optimise.** A target machine is created for `x86_64-unknown-linux-gnu` with static relocation and the default code model, then `LLVMRunPasses` runs `default<O3>` (or `default<O0>` for `OptLevel::None`, or `DYIGO_PASSES`) followed by `function(place-safepoints)`.
+6. **Optimise.** A target machine is created for `x86_64-unknown-linux-gnu` with static relocation and the default code model, then `LLVMRunPasses` runs `default<O3>` (or `default<O0>` for `OptLevel::None`, or `DYIGO_PASSES`) followed by `function(place-safepoints)`. With `DYIGO_PASS_LOG` set, `LLVMPassBuilderOptionsSetDebugLogging` makes LLVM print each pass of the pipeline as it runs.
 7. **dyigo's late passes.** `late::remove_marks` always runs; at `OptLevel::Default` the module then goes through `keep::drop_frame_barriers`, `late::change` and finally `keep::run`, each skippable for debugging via `DYIGO_NO_LATE` (`all`, `frame`, `change`, `keep`). `DYIGO_VERIFY` re-verifies afterwards. Details: [12.2](12-LLVM-Backend/12.2-Post-Optimization-Passes-Late-Changes-and-Keep-Alive.md).
 8. **Emit.** With `print`, the module is printed to a string; with an output path, `LLVMTargetMachineEmitToFile` writes an object file and `rename_sections` patches section names in place: `.note.GNU-split-stack` becomes `.note.xNU-split-stack` (so linkers do not rewrite stack checks in functions calling C) and `.llvm_faultmaps` becomes `go_faultmaps` (a name for which linkers define start/stop symbols).
 9. **Cleanup.** `compile` calls `malloc_trim(0)` after modules over 1 MiB of IR so memory LLVM freed returns to the system.
@@ -95,7 +95,7 @@ sequenceDiagram
 The input to the subsystem is the code generator's module, which carries nothing but a name and IR text:
 
 ```rust
-// crates/emit/src/lib.rs:Module (line 169)
+// crates/emit/src/lib.rs:Module (line 192)
 pub struct Module {
     pub name: String,
     pub ir: String,
@@ -107,7 +107,7 @@ pub struct Module {
 Code-generation settings are described by two types in `crates/llvm/src/lib.rs`:
 
 ```rust
-// crates/llvm/src/lib.rs:OptLevel (line 58)
+// crates/llvm/src/lib.rs:OptLevel (line 59)
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OptLevel {
     None,
@@ -116,7 +116,7 @@ pub enum OptLevel {
 ```
 
 ```rust
-// crates/llvm/src/lib.rs:Target (line 71)
+// crates/llvm/src/lib.rs:Target (line 72)
 /// How to generate code.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Target {
@@ -157,7 +157,7 @@ Internally, `Guard(NonNull<c_void>, unsafe extern "C" fn(Ref))` owns an LLVM obj
 - **`ZEN3` is the default level.** With `GOAMD64` unset the driver picks `ZEN3` (`crates/driver/src/main.rs:default_level`), i.e. `x86-64-v3` plus the AES/CLMUL/SHA/ADX extensions the library's hash and crypto code uses.
 - **Safepoints only in loops.** `-spp-no-entry` restricts `place-safepoints` to loop backedges, because generated functions already begin with a stack check.
 - **Correctness passes after LLVM.** Conservative stack scanning can lose objects after strength reduction; `keep.rs` repairs this after LLVM's optimiser instead of constraining it (risk R1 in `design/00-overview.md`, see [12.2](12-LLVM-Backend/12.2-Post-Optimization-Passes-Late-Changes-and-Keep-Alive.md)).
-- **Debug knobs via environment.** `DYIGO_LLVM_LIB`, `DYIGO_LLVM_ARGS`, `DYIGO_PASSES`, `DYIGO_NO_LATE` and `DYIGO_VERIFY` change behaviour without recompiling; `crates/llvm/examples/compile.rs` compiles a single `.ll` file the way dyigo does, for reproducing LLVM crashes.
+- **Debug knobs via environment.** `DYIGO_LLVM_LIB`, `DYIGO_LLVM_ARGS`, `DYIGO_PASSES`, `DYIGO_PASS_LOG`, `DYIGO_NO_LATE` and `DYIGO_VERIFY` change behaviour without recompiling; `crates/llvm/examples/compile.rs` compiles a single `.ll` file the way dyigo does, for reproducing LLVM crashes, and with `PRINT` set prints the module after LLVM's passes and dyigo's own instead of just reporting `ok`.
 
 Sources:
 - crates/llvm/Cargo.toml
@@ -170,4 +170,4 @@ Sources:
 - crates/driver/src/main.rs
 - crates/emit/src/lib.rs
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

@@ -1387,6 +1387,32 @@
       "diagrams": [
         "flowchart"
       ]
+    },
+    {
+      "id": "10.7",
+      "title": "Hoisting Fields and Globals out of Loops",
+      "file": "10-TIR-Optimizations/10.7-Hoisting-Fields-And-Globals-Out-Of-Loops.md",
+      "parent": "10",
+      "kind": "leaf",
+      "sources": [
+        "crates/inline/src/bounds.rs",
+        "crates/inline/src/hoist.rs",
+        "crates/inline/src/lib.rs"
+      ]
+    },
+    {
+      "id": "13.13",
+      "title": "CPU Profiling",
+      "file": "13-Runtime-crates-rt/13.13-Cpu-Profiling.md",
+      "parent": "13",
+      "kind": "leaf",
+      "sources": [
+        "crates/rt/src/cpuprof.rs",
+        "crates/rt/src/proc.rs",
+        "crates/rt/src/runtime2.rs",
+        "crates/rt/src/signal.rs",
+        "overlay/runtime/cpuprof_dyigo.go"
+      ]
     }
   ]
 }

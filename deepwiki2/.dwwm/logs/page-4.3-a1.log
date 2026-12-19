@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+NO_CHANGE: diff only touches cgo usage text, emit optimize flag and the new Package::std_asm field, none of which affect parsing or branch checks

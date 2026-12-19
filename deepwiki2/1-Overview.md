@@ -5,23 +5,23 @@
 
 - [`Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/Cargo.toml)
 - [`.cargo/config.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/.cargo/config.toml)
-- [`README.md`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/README.md)
-- [`TODO.md`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/TODO.md)
+- [`README.md`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/README.md)
+- [`TODO.md`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/TODO.md)
 - [`crates/driver/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/Cargo.toml)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
 - [`crates/lower/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/lower/src/lib.rs)
-- [`crates/tir/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/src/lib.rs)
-- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/lib.rs)
+- [`crates/tir/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/tir/src/lib.rs)
+- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/lib.rs)
 - [`crates/emit/src/units.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/units.rs)
 - [`crates/rt/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/Cargo.toml)
-- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/lib.rs)
-- [`crates/llvm/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/src/lib.rs)
-- [`crates/load/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/lib.rs)
+- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/lib.rs)
+- [`crates/llvm/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/llvm/src/lib.rs)
+- [`crates/load/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/lib.rs)
 - [`crates/gccheck/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/gccheck/src/lib.rs)
 - [`crates/goobj/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/goobj/src/lib.rs)
 - [`crates/pgo/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/pgo/src/lib.rs)
 - [`crates/regex/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/regex/src/lib.rs)
-- [`overlay/MANIFEST`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/overlay/MANIFEST)
+- [`overlay/MANIFEST`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/overlay/MANIFEST)
 
 </details>
 
@@ -79,12 +79,12 @@ flowchart TD
 The `build` command shows the whole path. `run` does the same into a temporary directory and then executes the result.
 
 1. **Start.** `crates/driver/src/main.rs:main` spawns a thread with a 1 GiB stack, because deeply nested programs need it, and calls `run`. `run` sends `test` to `test::main`, handles the internal `llvm-compile` subcommand, and parses flags into `Options` (`-O0`, `-march=`, `-pgo=`, `-tags=`, `-lang=`, `-I`, `-o`).
-2. **Load.** `crates/driver/src/main.rs:loader` builds a `dyigo_load::Loader` rooted at `goroot()` (`reference/go` or `DYIGO_GOROOT`). It applies `overlay()` (`overlay/` or `DYIGO_OVERLAY`), sets the `purego`, `math_big_pure_go`, `amd64.vN` and `dyigo.zen3` tags, configures cgo unless `CGO_ENABLED=0`, and detects `go.mod`. `check` loads the files, directory or test package, and adds `runtime` in front when code is to be generated.
+2. **Load.** `crates/driver/src/main.rs:loader` builds a `dyigo_load::Loader` rooted at `goroot()` (`reference/go` or `DYIGO_GOROOT`). It applies `overlay()` (`overlay/` or `DYIGO_OVERLAY`), sets the `purego`, `math_big_pure_go`, `amd64.vN` and `dyigo.zen3` tags, configures cgo unless `CGO_ENABLED=0`, and detects `go.mod`. As with gc, cgo also covers the standard library's `net` and `os/user` (the `cgo` rule in `overlay/MANIFEST`), unless the tags `netgo` and `osusergo` are given. `check` loads the files, directory or test package, and adds `runtime` in front when code is to be generated.
 3. **Syntax and gc checks.** For packages outside the standard library, `check` runs `dyigo_syntax::branches::check_branches` and `dyigo_gccheck::directives`. A syntax error stops the build here.
 4. **Type check.** One `dyigo_types2::Checker` checks every package in import order (`c.check_package`). It collects `//go:embed` files (`embed::embeds`) and runs `dyigo_gccheck::check` on non-standard packages. The result is a list of `dyigo_lower::Package`.
 5. **Lower.** `crates/driver/src/main.rs:front_end` calls `dyigo_lower::lower`, which produces a `dyigo_tir::Program`. Then `free_front_end` drops the checker and the syntax trees.
 6. **Optimise TIR.** Unless `-O0` is given: `dyigo_inline::inline` (with optional PGO `Hints`), then `dyigo_escape::analyze`, then `dyigo_inline::split_loops`. The driver also patches the globals `runtime.defaultGOROOT` and `internal/cpu.goamd64`, which is cmd/link's job in gc.
-7. **Emit.** `dyigo_emit::emit` returns `Modules`. This set of LLVM IR units also holds `@go.program`, the C `main`, and a profile-weighted `call_graph`.
+7. **Emit.** `dyigo_emit::set_optimize` tells the emitter whether LLVM will optimise (not `-O0`), then `dyigo_emit::emit` returns `Modules`. This set of LLVM IR units also holds `@go.program`, the C `main`, and a profile-weighted `call_graph`.
 8. **Compile objects.** `crates/driver/src/main.rs:link` orders modules largest first. It compiles them with `parallel` under a memory `Budget`, and each module goes through `object`, which uses a content-hashed cache in `~/.cache/dyigo`. `compile_apart` runs `dyigo llvm-compile` in a child process, which calls `dyigo_llvm::compile`. If LLVM crashes, it compiles again with `-enable-implicit-null-checks=false`.
 9. **Link.** cgo objects and Go assembly objects (`goasm::assemble`) are added, then `cc -fuse-ld=lld -no-pie ... --gc-sections` links everything with `libdyigo_rt.a`, which is found next to the compiler or through `DYIGO_RT`, plus `-lpthread -lm -ldl`.
 10. **Run.** The generated `main(argc, argv)` calls `rt_start(@go.program, argc, argv)` (`crates/emit/src/lib.rs:Emit::program`). `crates/rt/src/lib.rs:rt_start` checks the CPU level, then initialises the GC, stacks and signals, and enters `proc::run_main`.
@@ -135,7 +135,7 @@ pub struct Package {
 TIR's root type is the unit that the optimisers and the emitter work on:
 
 ```rust
-// crates/tir/src/lib.rs:Program (line 26)
+// crates/tir/src/lib.rs:Program (line 27)
 #[derive(Default)]
 pub struct Program {
     /// Go functions that the runtime calls, in the order it expects them.
@@ -170,7 +170,7 @@ Functions, variables and globals are flat vectors indexed by `FuncId`, `VarId` a
 The emitter produces modules that the driver compiles one at a time:
 
 ```rust
-// crates/emit/src/lib.rs:Module (line 169)
+// crates/emit/src/lib.rs:Module (line 192)
 pub struct Module {
     pub name: String,
     pub ir: String,
@@ -205,10 +205,10 @@ pub struct Program {
 
 - **The oracle is the reference.** Comments throughout cite the gc source a piece of code follows, for example "Oracle: goamd64 in internal/buildcfg/cfg.go". `goroot()` points at `reference/go`.
 - **The runtime is split between Rust and Go.** `overlay/MANIFEST` limits package `runtime` to the official allocator, GC, map, channel and similar files (`runtime: only malloc.go ...`). The scheduler, stacks and signals come from `crates/rt` and `overlay/runtime`. Rules marked `noarch` select the pure-Go variants of `internal/bytealg`, `math`, `hash/crc32` and `internal/runtime/gc/scan`.
-- **No gc assembler for the standard library.** The loader sets the `purego` and `math_big_pure_go` tags, and the overlay supplies Go or Rust replacements. Only `.s` files outside the standard library are assembled, by the oracle's assembler, and converted by `crates/goobj`.
+- **Almost no gc assembler for the standard library.** The loader sets the `purego` and `math_big_pure_go` tags, and the overlay supplies Go or Rust replacements. The exception is standard library packages with the `asm` rule in `overlay/MANIFEST`, currently `crypto/internal/fips140/nistec` (P-256): the loader marks them `std_asm` and keeps their assembly, as with gc. Apart from those, only `.s` files outside the standard library are assembled, by the oracle's assembler, and converted by `crates/goobj`.
 - **Textual IR and one LLVM crate.** `crates/emit` writes IR as strings. `crates/llvm` is the only crate that touches LLVM, loading the LLVM 18 shared library.
 - **Modules are compiled in separate processes, with a cache.** Objects are cached under a 128-bit FNV-1a hash of compiler identity, target and IR text, and the cache is pruned to 2 GiB. A separate process lets the driver retry modules that crash LLVM.
-- **The default target is "zen3".** By default the target is x86-64-v3 with AES, SHA and CLMUL. `-march` or `GOAMD64` changes it, and `rt_start` refuses to run on a processor below the level the code needs.
+- **The default target is "zen3".** By default the target is x86-64-v3 with AES, PCLMUL, VAES, VPCLMULQDQ, SHA and ADX (`crates/llvm/src/lib.rs:Target::level`), and the README says it is tuned for AMD Zen 3. `-march` or `GOAMD64` changes it, and `rt_start` refuses to run on a processor below the level the code needs.
 - **Frame pointers everywhere.** `.cargo/config.toml` sets `-Cforce-frame-pointers=yes` because `crates/rt` walks stacks by frame pointer, including through its own code. Stacks are scanned conservatively.
 - **The compiler manages its own memory.** The driver installs `pool::Pool` as `#[global_allocator]`, and `free_front_end` drops the front-end data before code generation.
 
@@ -233,4 +233,4 @@ Sources:
 - `crates/regex/src/lib.rs`
 - `overlay/MANIFEST`
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

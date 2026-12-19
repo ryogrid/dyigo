@@ -1,0 +1,40 @@
+{
+ "related": [],
+ "assign": [
+  {
+   "file": "crates/tir/src/callers.rs",
+   "page": "8.3"
+  },
+  {
+   "file": "crates/emit/src/nonnil.rs",
+   "page": "11.4"
+  }
+ ],
+ "new_pages": [
+  {
+   "parent": "10",
+   "title": "Hoisting Fields and Globals out of Loops",
+   "slug": "hoisting-fields-and-globals-out-of-loops",
+   "kind": "leaf",
+   "sources": [
+    "crates/inline/src/hoist.rs",
+    "crates/inline/src/bounds.rs",
+    "crates/inline/src/lib.rs"
+   ]
+  },
+  {
+   "parent": "13",
+   "title": "CPU Profiling",
+   "slug": "cpu-profiling",
+   "kind": "leaf",
+   "sources": [
+    "crates/rt/src/cpuprof.rs",
+    "overlay/runtime/cpuprof_dyigo.go",
+    "crates/rt/src/signal.rs",
+    "crates/rt/src/proc.rs",
+    "crates/rt/src/runtime2.rs"
+   ]
+  }
+ ],
+ "remove": []
+}

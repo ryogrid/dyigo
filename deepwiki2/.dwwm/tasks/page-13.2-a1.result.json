@@ -1,0 +1,1 @@
+{"text": "EDITED: re-quoted G (new overflow-segment fields seg/seg_size/base/base_size/seg_ret and runs/scan_runs), M (cgo_ctxt, CPU-profile timer fields, lock_prof_pending) and Stack (derive Clone, Copy) verbatim, described the new fields, re-pointed changed-file links, added cpuprof.rs to sources"}

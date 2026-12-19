@@ -1,0 +1,1 @@
+{"text": "EDITED: documented new C-handler forwarding (FWD/HANDLING, forwarded, die_from_signal) incl. key-data section, fault diagram branch and new Forwarding subsection; SIGPROF handler install in init with link to 13.13; cgo C-frame traceback in fatal_in_c; re-pointed changed-file links and added cpuprof.rs/os.rs sources"}

@@ -490,7 +490,7 @@
       "id": "14.3",
       "file": "14-Standard-Library-Overlay/14.3-CPU-Detection-ABI-and-System-Call-Shims.md",
       "status": "done",
-      "attempts": 2
+      "attempts": 1
     },
     {
       "id": "14.4",
@@ -519,6 +519,18 @@
     {
       "id": "15.4",
       "file": "15-Official-Test-Runner-dyigo-testdir/15.4-Regular-Expression-Matcher.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "10.7",
+      "file": "10-TIR-Optimizations/10.7-Hoisting-Fields-And-Globals-Out-Of-Loops.md",
+      "status": "done",
+      "attempts": 1
+    },
+    {
+      "id": "13.13",
+      "file": "13-Runtime-crates-rt/13.13-Cpu-Profiling.md",
       "status": "done",
       "attempts": 1
     }

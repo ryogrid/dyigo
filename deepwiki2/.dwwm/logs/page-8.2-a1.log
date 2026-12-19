@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+NO_CHANGE: diff only adds the callers module and Stmt::Forward in tir/src/lib.rs and replaces wrapper_of assignments with self.forward in lower wrapper functions; none of the interned type table, re-exports, Program::types or named-type lowering described on the page changed

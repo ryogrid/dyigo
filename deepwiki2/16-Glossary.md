@@ -3,11 +3,14 @@
 <details>
 <summary>Relevant source files</summary>
 
-- [`README.md`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/README.md)
-- [`crates/tir/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/src/lib.rs)
+- [`README.md`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/README.md)
+- [`crates/tir/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/tir/src/lib.rs)
 - [`crates/escape/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/escape/src/lib.rs)
-- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/lib.rs)
-- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/lib.rs)
+- [`crates/emit/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/lib.rs)
+- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/lib.rs)
+- [`crates/tir/src/callers.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/tir/src/callers.rs)
+- [`crates/emit/src/nonnil.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/nonnil.rs)
+- [`crates/rt/src/cpuprof.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/cpuprof.rs)
 
 </details>
 
@@ -68,6 +71,11 @@ pub fn analyze(p: &mut Program, log: Option<&mut Vec<Decision>>)
 
 // crates/emit/src/lib.rs
 pub fn emit(p: Program, map: Rc<RefCell<SourceMap>>, level: u8, profile: Option<Profile>) -> Modules
+pub fn set_optimize(on: bool)
+
+// crates/tir/src/callers.rs
+pub fn known_callers(p: &Program) -> Vec<bool>
+pub fn constant_args(p: &Program, known: &[bool]) -> Vec<Vec<Option<Expr>>>
 
 // crates/rt/src/lib.rs
 #[no_mangle]
@@ -76,6 +84,7 @@ pub fn program() -> &'static Program
 pub fn crashing() -> bool
 pub unsafe fn runtime_error(msg: &str) -> !
 pub unsafe fn plain_error(msg: &str) -> !
+pub fn first_fatal()
 ```
 
 ## Key data structures
@@ -229,9 +238,9 @@ The layout must match the LLVM type that `Emit::program` writes for `@go.program
 | **gc** | The official Go compiler (`cmd/compile`). dyigo copies its cost models and limits, and compares escape decisions with gc's `-m` output (`Decision`). | `crates/escape/src/lib.rs:Decision` |
 | **overlay** | `overlay/`: small adaptations of the standard library sources. `overlay/runtime` holds the Go side of the runtime, including the hook functions. | `README.md`, `crates/rt/src/lib.rs` |
 | **goopg** | A PostgreSQL clone written in Go. It is the first large benchmark program (TPC-H and `pgbench -S`). | `README.md` |
-| **differential tests** | `tests/diff`: compares program output against go1.27.4. `tools/record-diff.sh` records the expected results. | `README.md` |
+| **differential tests** | `tests/diff`: compares program output against go1.27.4 (gc). `tools/record-diff.sh` records the expected results. | `README.md`, `tools/` |
 | **ratchet** | `dyigo-testdir --ratchet tests/expected-pass.txt`: the list of official tests that must keep passing. See [15 Official Test Runner (dyigo-testdir)](15-Official-Test-Runner-dyigo-testdir.md). | `README.md` |
-| **design/** | Every optimization gets a design document (for example `design/o2/02-runtime-calls.md`, `design/o3/02`, `design/goasm/03`). Many comments cite these documents. | `README.md`, all crates |
+| **design/** | Design documents of the optimizations (for example `design/o2/02-runtime-calls.md`, `design/o3/02`, `design/goasm/03`, `design/o5/05`, `design/llvm-hints/03`). Many comments cite these documents. | `README.md`, all crates |
 
 ### TIR terms ([8 Typed Intermediate Representation (TIR)](8-Typed-Intermediate-Representation-TIR.md))
 
@@ -250,6 +259,8 @@ The layout must match the LLVM type that `Emit::program` writes for `@go.program
 | **`IfaceMethod::func` / `direct`** | The method entry that takes the interface data word as receiver, and the one that takes the receiver itself (present only if reflection can ask for it). |
 | **`c_frame`** | `//go:cgo_unsafe_args`: parameters and results form one C struct, and the function passes the address of the first one. |
 | **`nosplit`** | Runtime function that is no preemption point and does not check the stack. Emitted with `"gc-leaf-function"`. |
+| **`Stmt::Forward`** | In a `wrapper` that stands between a deferred call and a method it calls: passes the right to recover on to the callee, which is not static (design/o4/08-compatibility.md). |
+| **known callers** | A function called only by static calls (`Callee::Static`) visible in TIR: not a hook, not in `called`, not `start`, not a method entry (`callers::known_callers`). `callers::constant_args` finds the literal that all of them pass for a parameter (design/o5/05). |
 
 ### Escape analysis terms ([10 TIR Optimizations](10-TIR-Optimizations.md))
 
@@ -276,10 +287,13 @@ The layout must match the LLVM type that `Emit::program` writes for `@go.program
 | **roots** | Global variables with pointers, written as `rt::Root` entries in `@go.roots` for the collector to scan. Constants and foreign globals are excluded. |
 | **itabs / assert sites** | Static itabs go in `@go.itabs`. Assertion caches (`assert_sites`) are added as roots because they point to tables on the heap. |
 | **read-only globals** | Globals that `readonly::find` proves are never written. They are emitted as `constant`, and if no larger than `MAX_COPY`, they are made `available_externally` in other modules. |
-| **attributed** | Runtime calls carry memory-effect attributes (`Effects::Read`, `Hidden`, `Args`), except in runtime-internal packages. |
+| **attributed** | Runtime calls carry memory-effect attributes (`Effects::Read`, `Hidden`, `Args`), except in runtime-internal packages. Calls that only panic get `panics()`: `memory(read) noreturn cold`, or only `noreturn cold` at `-O0` (`set_optimize`). |
+| **ipo** | Interprocedural parameter facts (`Emit::interprocedural`, `Emit::ipo`): a parameter for which every known caller passes the same literal is replaced by that literal in the body (design/o5/05), and a parameter never read gets zero from callers (design/o5/06). `DYIGO_IPO_STATS` prints the counts. |
+| **checked / after_calls** | `nonnil::checked_on_entry` marks parameters dereferenced on every path before a function can return (`Emit::checked`). After a call of it, the variables passed for them are not nil up to the end of the statement list or the next label (`FuncState::after_calls`), so their nil checks are dropped (design/o5/04). |
+| **noundef / dereferenceable_or_null** | Parameters and results of functions with a Go body are `noundef`, except words packed from structs (design/llvm-hints/03, `DYIGO_NO_NOUNDEF`). Pointers to structs with pointers of 8 to 512 bytes whose last field has a size also get `dereferenceable_or_null(size) align a` (`Emit::deref_size`, design/llvm-hints/06, `DYIGO_NO_DEREF`). |
 | **open defers** | Deferred calls that are called directly at function end (`FuncState::open`, `defers.rs`). |
 | **resumable / checkpoint** | A function whose defer frame takes a checkpoint that recover can resume at (`FuncState::resumable`). |
-| **dead variables** | In collecting functions, variables cleared before calls that collect (`liveness::dead_variables`, `clear_dead`). |
+| **dead variables** | In collecting functions, variables cleared before calls that collect (`liveness::dead_variables`, `clear_dead`). Skipped in package `reflect` unless reflect's own tests are in the program (`Emit::reflect_tests`), since only they set `reflect.callGC`. |
 | **drop_checks** | Functions that call nothing unsafe and whose total frame is at most `ROOM` (16 KiB) skip the stack check. They are then no preemption point, so loops that call only them get a poll. |
 | **static closure** | The constant func value `<symbol>$f` of a function without captures. |
 
@@ -288,9 +302,11 @@ The layout must match the LLVM type that `Emit::program` writes for `@go.program
 | Term | Meaning |
 |---|---|
 | **`rt_*` functions** | Rust functions called by generated code and by `overlay/runtime`. They run on the goroutine stack, are never preempted, and must not block for long except through `proc::rt_gopark` or a system call the scheduler knows about. |
-| **hooks** | Go functions in `overlay/runtime` that the Rust runtime calls (`Hooks`: `main`, `error`, `fatal_panic`, `goexit`, scheduler and GC-worker callbacks, `wb_flush`, ...). Their order follows `HOOKS` in `crates/lower/src/link.rs`. |
+| **hooks** | Go functions in `overlay/runtime` that the Rust runtime calls (`Hooks`: `main`, `error`, `fatal_panic`, `goexit`, scheduler and GC-worker callbacks, `wb_flush`, `record_unlock` and `store_lock_profile` for mLockProfile, ...). Their order follows `HOOKS` in `crates/lower/src/link.rs`. |
 | **error kinds** | `Hooks::error` takes a kind code: 0 `errorString`, 1 `plainError`, 2 uncomparable type, 3 nil dereference. |
-| **level** | Required x86-64 microarchitecture level. `ZEN3` (35) is the default: v3 plus AES, PCLMULQDQ, VAES, VPCLMULQDQ, SHA and ADX. Chosen with `-march=v1..v4` or `GOAMD64`. |
+| **level** | Required x86-64 microarchitecture level. `ZEN3` (35) is the default: v3 plus AES, PCLMULQDQ, VAES, VPCLMULQDQ, SHA and ADX. Chosen with `-march=v1..v4`, `zen3`, `native` or `GOAMD64`. |
+| **first_fatal** | Lets only the first thread that reports a fatal error go on. Others wait (`pause`) for it to end the program, as gc's `startpanic_m`. |
+| **CPU profiling** | `crates/rt/src/cpuprof.rs`: per-thread CPU-time timers send `SIGPROF`, whose handler pushes frame-pointer stacks into a lock-free ring that the Go side drains into gc's `profBuf`. See [13.13 CPU Profiling](13-Runtime-crates-rt/13.13-Cpu-Profiling.md). |
 | **crash fd** | `rt_crash_fd` (from `debug.SetCrashOutput`). The crashing goroutine's stderr output is copied to it. |
 | **conservative scanning** | Goroutine stacks are scanned conservatively. This is why one official test fails (README). |
 | **ABI0** | gc's assembly calling convention. `.s` files of non-std packages are linked through ABI0 thunks and entries (`Func::abi0`, `abi0_entry`). |
@@ -345,5 +361,8 @@ Sources:
 - crates/escape/src/lib.rs
 - crates/emit/src/lib.rs
 - crates/rt/src/lib.rs
+- crates/tir/src/callers.rs
+- crates/emit/src/nonnil.rs
+- crates/rt/src/cpuprof.rs
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

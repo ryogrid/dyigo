@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+NO_CHANGE: driver main.rs diff only touches cgo usage text and adds dyigo_emit::set_optimize before emit; the gccheck invocation, import_error use and Options passing described on the page are unchanged

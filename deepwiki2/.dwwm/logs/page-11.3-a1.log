@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: type_word itab load now noted with !nonnull and !noundef metadata, re-pointed changed source links to new blob base

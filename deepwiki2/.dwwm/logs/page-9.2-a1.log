@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: wrappers now call forward(&callee) (wrapper_of for static callees, Stmt::Forward otherwise); noted Stmt::Forward in tir/lib.rs row, added call.rs source, re-pointed changed-file links

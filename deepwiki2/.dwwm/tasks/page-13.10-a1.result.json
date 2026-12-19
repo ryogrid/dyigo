@@ -1,0 +1,1 @@
+{"text": "EDITED: documented SetCgoTraceback support (Callback.ctxt, M.cgo_ctxt, crosscall2 context, context-calling _cgo_wait_runtime_init_done/_cgo_release_context, TracebackArg/SymbolizerArg, traceback/symbolize/print_traceback), signal forwarding and C frames in fatal_in_c; updated diagram, API, tables, stubs, sources and changed-file links"}

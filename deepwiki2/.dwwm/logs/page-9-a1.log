@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+NO_CHANGE: diff only adds lock-profile runtime hooks, a forward() helper for method wrappers, std-library assembly selection in goasm collect, set_optimize before emit and cgo help text; none of this alters the page overview, diagrams or quoted types

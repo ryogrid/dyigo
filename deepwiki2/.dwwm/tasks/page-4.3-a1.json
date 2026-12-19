@@ -1,11 +1,12 @@
 {
   "id": "page-4.3-a1",
-  "kind": "page",
-  "title": "write page: Parser and Branch Checks",
+  "kind": "patch",
+  "title": "patch page: Parser and Branch Checks",
   "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-4.3-a1.prompt.md",
   "expected": {
-    "target_file": "/home/claude/dyigo/deepwiki2/4-Syntax-Scanner-AST-and-Parser/4.3-Parser-and-Branch-Checks.md"
+    "target_file": "/home/claude/dyigo/deepwiki2/4-Syntax-Scanner-AST-and-Parser/4.3-Parser-and-Branch-Checks.md",
+    "result_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-4.3-a1.result.json"
   },
   "attempt": 1,
-  "issued_at": "2026-12-16T12:28:46Z"
+  "issued_at": "2026-12-19T04:39:39Z"
 }

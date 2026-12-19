@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: linked new child 10.7 and added hoist.rs to sources; documented hoist_headers running first inside split_loops (DYIGO_NO_HOIST, skip set) in intro, components, both diagrams, -O0 note, data flow and runtime design bullet; noted cold-path inlining discount and emit set_optimize; re-pointed changed-file links

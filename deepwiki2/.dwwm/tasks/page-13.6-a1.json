@@ -1,11 +1,12 @@
 {
   "id": "page-13.6-a1",
-  "kind": "page",
-  "title": "write page: Garbage Collector Integration",
+  "kind": "patch",
+  "title": "patch page: Garbage Collector Integration",
   "prompt_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-13.6-a1.prompt.md",
   "expected": {
-    "target_file": "/home/claude/dyigo/deepwiki2/13-Runtime-crates-rt/13.6-Garbage-Collector-Integration.md"
+    "target_file": "/home/claude/dyigo/deepwiki2/13-Runtime-crates-rt/13.6-Garbage-Collector-Integration.md",
+    "result_file": "/home/claude/dyigo/deepwiki2/.dwwm/tasks/page-13.6-a1.result.json"
   },
   "attempt": 1,
-  "issued_at": "2026-12-16T12:28:46Z"
+  "issued_at": "2026-12-19T04:39:41Z"
 }

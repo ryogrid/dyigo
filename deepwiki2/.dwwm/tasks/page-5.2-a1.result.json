@@ -1,0 +1,1 @@
+{"text": "EDITED: noted that std packages with the overlay asm rule (Package::std_asm) also get purego/noasm cleared; re-pointed lib.rs and main.rs links to the new commit"}

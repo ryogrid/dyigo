@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: added -enable-loop-versioning-licm default arg, DYIGO_PASS_LOG pass logging, PRINT mode of examples/compile.rs, fixed type line numbers, re-pointed changed-file links

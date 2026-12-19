@@ -1,0 +1,1 @@
+{"text": "EDITED: added Stmt::Forward to the skipped-function rule (direct_calls and Inliner::function, incl. flowchart node), noted Forward in defers.rs recover analysis, updated shifted line citations (Hints, inline, Inliner::function, IfaceMethod, Program::targets, Callee), re-pointed changed-file source links to 6b7e8bc"}

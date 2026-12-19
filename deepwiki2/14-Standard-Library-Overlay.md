@@ -3,11 +3,12 @@
 <details>
 <summary>Relevant source files</summary>
 
-- [`crates/load/src/overlay.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/overlay.rs)
-- [`overlay/MANIFEST`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/overlay/MANIFEST)
-- [`crates/load/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/lib.rs)
+- [`crates/load/src/overlay.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/overlay.rs)
+- [`overlay/MANIFEST`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/overlay/MANIFEST)
+- [`crates/load/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/lib.rs)
 - [`crates/load/src/tags.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/tags.rs)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
+- [`crates/driver/src/goasm.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/goasm.rs)
 
 </details>
 
@@ -17,7 +18,7 @@ Control enters the subsystem once, when the driver builds its `Loader` (`crates/
 
 ## Components
 
-- [14.1 Overlay Mechanism and MANIFEST](14-Standard-Library-Overlay/14.1-Overlay-Mechanism-and-MANIFEST.md): the merge algorithm in `crates/load/src/overlay.rs` (`Rules`, `Rule`, `Declared`), where `crates/load/src/lib.rs` calls it, the `original_F` convention, and the MANIFEST rule syntax (`noarch`, `cgo`, `only`, `string`).
+- [14.1 Overlay Mechanism and MANIFEST](14-Standard-Library-Overlay/14.1-Overlay-Mechanism-and-MANIFEST.md): the merge algorithm in `crates/load/src/overlay.rs` (`Rules`, `Rule`, `Declared`), where `crates/load/src/lib.rs` calls it, the `original_F` convention, and the MANIFEST rule syntax (`noarch`, `cgo`, `asm`, `only`, `string`).
 - [14.2 Assembly Replacements in Crypto and Hashing](14-Standard-Library-Overlay/14.2-Assembly-Replacements-in-Crypto-and-Hashing.md): overlay files in `crypto/...`, `hash/crc32`, `internal/bytealg`, `internal/chacha8rand`, `internal/runtime/maps` and `math/bits` that call Rust functions in `crates/rt` instead of assembly, with run-time CPU-feature probes.
 - [14.3 CPU Detection, ABI and System Call Shims](14-Standard-Library-Overlay/14.3-CPU-Detection-ABI-and-System-Call-Shims.md): bodies for the bodyless declarations of `internal/cpu`, `golang.org/x/sys/cpu`, `internal/abi`, `syscall` and `golang.org/x/sys/unix`.
 - [14.4 Testing Package Support](14-Standard-Library-Overlay/14.4-Testing-Package-Support.md): the slim `testing/internal/testdeps` that the generated test `main` (from `crates/load/src/test.rs`) hands to `testing.MainStart`.
@@ -50,7 +51,7 @@ flowchart TD
 
 1. **Rules are read once.** `crates/driver/src/main.rs:loader` calls `Loader::set_overlay(&overlay())`. `crates/load/src/lib.rs:Loader::set_overlay` reads `dir/MANIFEST` with `crates/load/src/overlay.rs:Rules::read` and remembers the directory. `Rules::read` strips `#` comments, splits each line at the first `:` into a package path and words, and rejects unknown words.
 2. **Packages are found in the overlay too.** `Loader::std_dir_exists` accepts a standard-library path if it is a directory in either `GOROOT/src` or the overlay, so the overlay could also add whole packages.
-3. **Rule lookup.** `Loader::parse_package` (the `Source::Dir` branch) takes the rule for a standard-library package, or for a package of a required module, with `Rules::get`. That looks for an exact entry first, then the longest `prefix/...` entry. `rule.cgo` turns on the `cgo` tag. `rule.noarch` turns off `amd64`. External packages that the overlay does not adapt lose `purego`/`noasm` so that their assembly is used.
+3. **Rule lookup.** `Loader::parse_package` (the `Source::Dir` branch) takes the rule for a standard-library package, or for a package of a required module, with `Rules::get`. That looks for an exact entry first, then the longest `prefix/...` entry. `rule.cgo` turns on the `cgo` tag (MANIFEST sets it for `net` and `os/user`, so they use libc's resolver and user lookups as with gc). `rule.noarch` turns off `amd64`. External packages that the overlay does not adapt lose `purego`/`noasm` so that their assembly is used. A standard-library package whose rule says `asm` gets `Package::std_asm` set and loses `purego`/`noasm` the same way (both unless `DYIGO_PUREGO` is set). MANIFEST uses this for `crypto/internal/fips140/nistec` (P-256).
 4. **Directory listing.** `Loader::list` reads the original directory into a `BTreeMap` keyed by file name, then reads `overlay/<rel>` into the same map. An overlay file therefore replaces the original of the same name. A `vendor/` prefix is stripped so that vendored `golang.org/x/...` copies match the overlay too.
 5. **File filtering.** For each file, `only` drops originals not listed (overlay files, recognised by `path.starts_with(overlay)`, are always kept). It also keeps listed `_test.go` files regardless of build tags. `string x f` drops the generated `zx.go`.
 6. **Declaration merge.** Overlay files go through `Declared::add` and into `Part.ours`. Originals go into `Part.originals`. `Part::files` then calls `Declared::remove_from` on every original. That drops each declaration whose name an overlay file declares, and renames a function kept through a bodyless `original_F` stub to `original_F`.
@@ -65,6 +66,8 @@ flowchart TD
 pub struct Rule {
     pub noarch: bool,
     pub cgo: bool,
+    /// A package of the standard library whose assembly is assembled (design/goasm), without the tag purego.
+    pub asm: bool,
     /// The name of a constant and the file with its value.
     pub string: Option<(String, String)>,
     pub only: Option<Vec<String>>,
@@ -74,7 +77,7 @@ pub struct Rule {
 pub struct Rules(HashMap<String, Rule>);
 ```
 
-`Rules` maps a MANIFEST package path (possibly ending in `/...`) to its `Rule`. A package without a rule gets `Rule::default()`: no flags, nothing filtered. `noarch` selects files as for an unknown architecture. `cgo` lets a standard-library package import `"C"` and keep foreign-language files. `string` holds the constant name and the distribution-relative file. `only`, once it appears on a line, swallows every following word as a file name. So it must be the last word of a rule.
+`Rules` maps a MANIFEST package path (possibly ending in `/...`) to its `Rule`. A package without a rule gets `Rule::default()`: no flags, nothing filtered. `noarch` selects files as for an unknown architecture. `cgo` lets a standard-library package import `"C"` and keep foreign-language files. `asm` makes a standard-library package use its own assembly, which the driver assembles in `crates/driver/src/goasm.rs` (for packages with `std_asm`). `string` holds the constant name and the distribution-relative file. `only`, once it appears on a line, swallows every following word as a file name. So it must be the last word of a rule.
 
 ```rust
 // crates/load/src/overlay.rs:Declared
@@ -106,7 +109,7 @@ struct Part {
 
 - **Replace declarations, not files.** Because `Declared::remove_from` works on parsed `Decl`s, an overlay file only has to contain the functions that differ. Upstream code around them is compiled unchanged.
 - **`original_F` for wrapping.** A bodyless `func original_F(...)` in an overlay file lets the new `F` call the upstream implementation (for example `original_GC` in `overlay/runtime/gc_dyigo.go`).
-- **No assembler for the standard library.** `crates/load/src/tags.rs:Tags::default` includes `purego` and `noasm`, and the driver adds `purego` and `math_big_pure_go`. Packages under the overlay keep these portable variants. The overlay supplies Go or Rust-backed bodies where upstream has only assembly.
+- **No assembler for the standard library.** `crates/load/src/tags.rs:Tags::default` includes `purego` and `noasm`, and the driver adds `purego` and `math_big_pure_go`. Packages under the overlay keep these portable variants. The overlay supplies Go or Rust-backed bodies where upstream has only assembly. The exception is a standard-library package with the MANIFEST `asm` rule (currently `crypto/internal/fips140/nistec`), whose assembly is used as with gc.
 - **`runtime` is mostly selected, not overlaid.** The MANIFEST `runtime: only ...` rule keeps the allocator, GC, maps, channels and similar portable files and a listed set of tests. The rest comes from `overlay/runtime` and `crates/rt`.
 - **Only standard library and adapted modules.** A program's own package named `runtime` is not affected, because rules apply only when `p.in_std` or the package comes from a required module.
 
@@ -117,5 +120,6 @@ Sources:
 - `crates/load/src/lib.rs`
 - `crates/load/src/tags.rs`
 - `crates/driver/src/main.rs`
+- `crates/driver/src/goasm.rs`
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

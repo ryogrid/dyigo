@@ -4,11 +4,12 @@
 <summary>Relevant source files</summary>
 
 - [`crates/load/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/Cargo.toml)
-- [`crates/load/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/lib.rs)
-- [`crates/load/src/overlay.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/overlay.rs)
-- [`crates/load/src/test.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/test.rs)
+- [`crates/load/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/lib.rs)
+- [`crates/load/src/overlay.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/overlay.rs)
+- [`crates/load/src/test.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/test.rs)
 - [`crates/load/src/patterns.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/src/patterns.rs)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
+- [`crates/driver/src/goasm.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/goasm.rs)
 
 </details>
 
@@ -131,14 +132,15 @@ pub struct Package {
     pub cgo: Option<cgo::Build>,
     pub go_version: String,
     pub in_std: bool,
+    pub std_asm: bool,
     pub imports: BTreeMap<String, String>,
 }
 ```
 
-(Doc comments omitted.) `files` and `file_names` are parallel; files are leaked boxes (`Loader::add_file`) because the checker keeps references into the tree, and the driver's `free_front_end` frees them. `name` is the package clause of the first file added. `imports` maps each import path as written to the resolved package path (they differ for vendored or relative imports) and excludes `unsafe` and failed imports. `in_std` selects overlay rules and std vendoring.
+(Doc comments omitted.) `files` and `file_names` are parallel; files are leaked boxes (`Loader::add_file`) because the checker keeps references into the tree, and the driver's `free_front_end` frees them. `name` is the package clause of the first file added. `imports` maps each import path as written to the resolved package path (they differ for vendored or relative imports) and excludes `unsafe` and failed imports. `in_std` selects overlay rules and std vendoring. `std_asm` marks a standard-library package that keeps its assembly because its overlay `MANIFEST` rule says `asm` (`crates/load/src/lib.rs:Loader::parse_package`); the driver's `crates/driver/src/goasm.rs` assembles such packages alongside non-std ones.
 
 ```rust
-// crates/load/src/lib.rs:Program (line 62)
+// crates/load/src/lib.rs:Program (line 64)
 #[derive(Default)]
 pub struct Program {
     /// Every package comes after those it imports.
@@ -153,7 +155,7 @@ pub struct Program {
 The output of every load call. The ordering invariant lets the driver type-check packages front to back.
 
 ```rust
-// crates/load/src/lib.rs:Found (line 104)
+// crates/load/src/lib.rs:Found (line 106)
 struct Found {
     path: String,
     source: Source,
@@ -169,8 +171,8 @@ The `Loader` itself (fields `goroot`, `tags`, `cgo`, `overlay`, `rules`, `module
 ## Key design decisions
 
 - **Local modules only.** Resolution never downloads; a required module missing from the cache yields `module ... is not in ...; try: go mod download` (`crates/load/src/lib.rs:Loader::find`).
-- **The overlay replaces, not adds.** `Loader::list` reads the overlay directory instead of the original when it exists, and `Part::files` removes from original files the names that overlay files declare (`overlay::Declared`). Per-package `MANIFEST` rules (`noarch`, `cgo`, `string`, `only`) further shape selection; see [14 Standard Library Overlay](14-Standard-Library-Overlay.md).
-- **Assembly policy.** Packages outside std that the overlay does not adapt get `purego` and `noasm` turned off, so their assembly is used, unless `DYIGO_PUREGO` is set (`crates/load/src/lib.rs:Loader::parse_package`).
+- **The overlay replaces, not adds.** `Loader::list` reads the overlay directory instead of the original when it exists, and `Part::files` removes from original files the names that overlay files declare (`overlay::Declared`). Per-package `MANIFEST` rules (`noarch`, `cgo`, `asm`, `string`, `only`) further shape selection; see [14 Standard Library Overlay](14-Standard-Library-Overlay.md).
+- **Assembly policy.** Packages outside std that the overlay does not adapt, and std packages whose overlay rule is `asm` (`overlay::Rule::asm`, recorded as `Package::std_asm`), get `purego` and `noasm` turned off, so their assembly is used, unless `DYIGO_PUREGO` is set ([`crates/load/src/lib.rs:Loader::parse_package`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/load/src/lib.rs)).
 - **One shared `SourceMap` and expression-id counter** (`Loader::source_map`, `Loader::next_id`) across all files, so positions and `ExprId`s are unique program-wide for the checker.
 - **Errors are collected, not fatal.** Missing packages and cycles go to `Program::import_errors` at the import's position; the driver decides which to report (see [3 The dyigo Command (Driver)](3-The-dyigo-Command-Driver.md)).
 - **Variable injection like `-X`.** `Loader::set_strings` rewrites string variables at parse time via `test::set_string`; `load_test` uses it to set `testing.testBinary`.
@@ -182,5 +184,6 @@ Sources:
 - crates/load/src/test.rs
 - crates/load/src/patterns.rs
 - crates/driver/src/main.rs
+- crates/driver/src/goasm.rs
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

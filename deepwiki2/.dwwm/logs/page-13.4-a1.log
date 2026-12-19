@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: documented 512 KiB slots plus overflow segments (enter_segment, rt_leave_segment, rt_unsplit, release, rt_shrink_stack, top/rt_stack_base); replaced the prologue, newstack and address-layout diagrams; re-quoted Stack, G fields and stack.rs constants; updated newstack signature, callers, memory release, limits, sources and blob links

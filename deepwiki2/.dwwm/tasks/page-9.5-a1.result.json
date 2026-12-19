@@ -1,0 +1,1 @@
+{"text": "EDITED: re-pointed the call.rs, tir/lib.rs and emit/stmt.rs source links to the new commit and noted that rt_panic_range_state now carries crate::panics() attributes (noreturn cold, plus memory(read) when optimising) before unreachable"}

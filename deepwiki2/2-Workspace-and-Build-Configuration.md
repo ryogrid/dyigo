@@ -7,26 +7,26 @@
 - [`Cargo.lock`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/Cargo.lock)
 - [`.cargo/config.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/.cargo/config.toml)
 - [`.gitmodules`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/.gitmodules)
-- [`README.md`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/README.md)
+- [`README.md`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/README.md)
 - [`crates/driver/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/Cargo.toml)
-- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/driver/src/main.rs)
+- [`crates/driver/src/main.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/driver/src/main.rs)
 - [`crates/emit/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/Cargo.toml)
-- [`crates/emit/src/runtime.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/emit/src/runtime.rs)
+- [`crates/emit/src/runtime.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/emit/src/runtime.rs)
 - [`crates/escape/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/escape/Cargo.toml)
 - [`crates/gccheck/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/gccheck/Cargo.toml)
 - [`crates/goobj/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/goobj/Cargo.toml)
 - [`crates/inline/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/inline/Cargo.toml)
 - [`crates/llvm/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/Cargo.toml)
 - [`crates/llvm/build.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/build.rs)
-- [`crates/llvm/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/llvm/src/lib.rs)
+- [`crates/llvm/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/llvm/src/lib.rs)
 - [`crates/load/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/load/Cargo.toml)
 - [`crates/lower/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/lower/Cargo.toml)
 - [`crates/pgo/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/pgo/Cargo.toml)
 - [`crates/regex/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/regex/Cargo.toml)
 - [`crates/rt/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/Cargo.toml)
-- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/lib.rs)
+- [`crates/rt/src/lib.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/lib.rs)
 - [`crates/rt/src/level.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/level.rs)
-- [`crates/rt/src/symtab.rs`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/rt/src/symtab.rs)
+- [`crates/rt/src/symtab.rs`](https://github.com/ryogrid/dyigo/blob/6b7e8bccae56b0e8a162f1d59193a0e1b18c9b08/crates/rt/src/symtab.rs)
 - [`crates/syntax/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/syntax/Cargo.toml)
 - [`crates/testdir/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/testdir/Cargo.toml)
 - [`crates/tir/Cargo.toml`](https://github.com/ryogrid/dyigo/blob/1bcf467c9ce80f5a49afee2dfee9712011f7a639/crates/tir/Cargo.toml)
@@ -137,7 +137,7 @@ Build-time knobs that users and other code depend on:
 |---|---|---|
 | `DYIGO_LLVM_LIB` | `crates/llvm/build.rs:main` | Full path of the `libLLVM` 18 `.so` file. It is tried before the built-in directories, and `rerun-if-env-changed` reruns the script when it changes. |
 | `DYIGO_RT` | `crates/driver/src/main.rs` (link step) | Overrides the path of `libdyigo_rt.a`. By default it is `current_exe().parent()/libdyigo_rt.a`. |
-| `cargo build` / `cargo build --release` | README "Building" | Puts `dyigo`, `dyigo-testdir` and `libdyigo_rt.a` together in `target/debug` or `target/release` |
+| `cargo build` / `cargo build --release` | README "Installing and using it on your own code" | Puts `dyigo`, `dyigo-testdir` and `libdyigo_rt.a` together in `target/debug` or `target/release` |
 
 The build script's output lines are its whole interface to Cargo:
 
@@ -258,10 +258,10 @@ All other members are libraries. The pages for each stage start at [4 Syntax: Sc
 
 - **Only LLVM 18 is supported.** `SUPPORTED` is hard-coded as `"18"` in `crates/llvm/build.rs`. The search covers only `libLLVM.so.18.1` and `libLLVM-18.so` in three Linux directories, `/usr/lib/llvm-18/lib`, `/usr/lib/x86_64-linux-gnu` and `/usr/lib64`. Other platforms or layouts need `DYIGO_LLVM_LIB`. If nothing matches, the build script panics with `libLLVM 18 not found; install libllvm18 or set DYIGO_LLVM_LIB to the .so file`.
 - **`DYIGO_LLVM_LIB` is not validated.** It is just the first candidate. If that path does not exist, the script quietly falls back to the system directories instead of reporting an error.
-- **The runtime must be built with the compiler.** The driver has no Cargo dependency on `dyigo-rt`. Building only the driver (`cargo build -p dyigo`) therefore leaves no `libdyigo_rt.a` next to the binary, and linking fails with `runtime library ... not found; build the whole workspace first`. The README notes the same thing for release builds: the binary "needs the library `libdyigo_rt.a` next to it, and this source tree".
-- **The source tree is needed at run time.** The README says a release compiler needs "this source tree" as well as `libdyigo_rt.a`. This page's sources don't show which files it reads. The standard-library overlay is one likely candidate; see [14 Standard Library Overlay](14-Standard-Library-Overlay.md).
-- **The `reference/go` submodule** is declared with `ignore = dirty` in `.gitmodules`, and the README's build steps start with `git submodule update --init`.
-- **External toolchain prerequisites** listed in the README: Rust, a C compiler, `lld` (the driver passes `-fuse-ld=lld`), and the LLVM 18 shared library with no development files.
+- **The runtime must be built with the compiler.** The driver has no Cargo dependency on `dyigo-rt`. Building only the driver (`cargo build -p dyigo`) therefore leaves no `libdyigo_rt.a` next to the binary, and linking fails with `runtime library ... not found; build the whole workspace first`. The README notes the same thing: the compiler "finds `libdyigo_rt.a` next to its own executable", and a symbolic link to the binary works "because the runtime library is found next to the real file".
+- **The source tree is needed at run time.** The README says to keep the clone where it is: the compiler "finds `reference/go`, `overlay/` and `target/oracle` through the path of the clone, fixed at build time". For the overlay, see [14 Standard Library Overlay](14-Standard-Library-Overlay.md).
+- **The `reference/go` submodule** is declared with `ignore = dirty` in `.gitmodules`, and the README's build steps run `git submodule update --init` (about 1 GB) before `cargo build --release`, followed by `tools/build-oracle.sh`, which builds gc 1.27.4 into `target/oracle`.
+- **External toolchain prerequisites** listed in the README: Rust (stable), a C compiler, `lld` (the driver passes `-fuse-ld=lld`), the LLVM 18 shared library with no development files, and an installed Go (1.24.6 or later) to build gc's tools once. dyigo uses gc's `cgo` tool and assembler from `target/oracle`; without them, programs that need `cgo` (such as those using `net` or `os/user`) or third-party `.s` files fail to build, unless `CGO_ENABLED=0` is set or the tools are named with `DYIGO_CGO` and `DYIGO_ASM`.
 - **Version lockstep.** Every crate inherits `version = "0.1.0"` from `[workspace.package]`, so `Cargo.lock` lists all 16 workspace packages at `0.1.0`. The 8 registry packages make up the total of 24.
 
 Sources:
@@ -294,4 +294,4 @@ Sources:
 - `crates/tir/Cargo.toml`
 - `crates/types2/Cargo.toml`
 
-<sub>Generated by deepwiki-with-muse from `dyigo` @ `1bcf467c9`</sub>
+<sub>Generated by deepwiki-with-muse from `dyigo` @ `6b7e8bcca`</sub>

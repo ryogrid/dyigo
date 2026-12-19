@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: re-pointed changed-file links to the new commit, noted std packages with the MANIFEST asm rule (P-256) keep gc assembly, cgo for net and os/user, set_optimize before emit, full zen3 feature list, and updated quoted-type line numbers

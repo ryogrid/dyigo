@@ -2,4 +2,4 @@
 # transport: task packet
 # rc: 0
 
-
+EDITED: updated README-derived facts (section name, runtime-lookup quote, clone-path note for reference/go, overlay/ and target/oracle, added Go 1.24.6+ prerequisite and tools/build-oracle.sh / cgo tooling notes) and re-pointed links for the 6 changed files to the new blob base
